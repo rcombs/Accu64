@@ -39,10 +39,12 @@ enum {
     RIT_SPLIT_HEAD, RIT_SPLIT_MIDDLE, RIT_SPLIT_TAIL, RIT_SPLIT_SP_TAIL,
     RIT_BANK_HEAD_NEAR, RIT_BANK_HEAD_FAR, RIT_BANK_TAIL_NEAR, RIT_BANK_TAIL_FAR,
     RIT_BANK_TRAIN_NEAR, RIT_BANK_TRAIN_FAR,
+    RIT_TAIL_GRID_BASE, RIT_TAIL_GRID_HALF, RIT_TAIL_GRID_PERIOD, RIT_TAIL_GRID_CONTROL,
     RIT_CADENCE_EARLY_DWELL = 360, RIT_CADENCE_STANDBY_FLOOR = 28, RIT_CADENCE_SETTLED_FLOOR = 31,
     /* The hot handler adds about 24 Count after this deadline. Its
        shortest body is about 324 Count, making the added dwell ~1200. */
     RIT_PAIR_COMMAND_DEADLINE = 1500,
+    RIT_TAIL_GRID_DEADLINE = 896, RIT_TAIL_GRID_STEP = 24,
     RIT_PHASE_STORE_BASE = 2460, RIT_PHASE_STORE_STEP = 12,
     RIT_PHASE_EARLY_READ_EPC = 0xa40015c8u,
     RIT_PHASE_ANCHOR_WRITE_EPC = 0xa40015d0u,
@@ -263,6 +265,32 @@ struct rit_cadence_record {
     uint32_t settled_start, first_pc, middle_pc, read_stride, dwell, port;
 };
 
+struct rit_tail_grid_record {
+    struct rit_phase_record phase;
+    struct rit_reply_hit epoch;
+    uint32_t warm_start;
+    struct rit_cadence_trace warm;
+    uint32_t settled_start;
+    struct rit_cadence_trace settled;
+};
+
+struct rit_grid_saved {
+    struct rit_reply_hit hit[5];
+    uint32_t epoch_trap[4];
+    uint32_t nonce;
+    uint32_t leave;
+};
+
+_Static_assert(offsetof(struct rit_grid_saved, epoch_trap) == RIT_GRID_ENTRY - RIT_GRID_RETAIN &&
+               offsetof(struct rit_grid_saved, nonce) == RIT_GRID_NONCE - RIT_GRID_RETAIN &&
+               offsetof(struct rit_grid_saved, leave) == RIT_GRID_LEAVE - RIT_GRID_RETAIN &&
+               RIT_GRID_IPL3_FIRST == ACCU_IPL3_COUNT_ADDRESS + offsetof(struct accu_ipl3_count, first) &&
+               RIT_GRID_EPOCH_WATCH == ((ACCU_IPL3_MODE_ADDRESS & 0x1fffffffu) | 1u) &&
+               RIT_GRID_LATE >= RIT_CADENCE_HOT + RIT_CADENCE_HOT_BYTES &&
+               RIT_GRID_SAVE + 40 <= ACCU_SCRATCH_BASE + 0x20000000u + ACCU_semantic_trap_OFFSET &&
+               RIT_GRID_LATE + RIT_GRID_LATE_BYTES <= RIT_GRID_SAVE - 0x20000000u,
+               "RIT1 same-epoch serial witness layout");
+
 struct rit_long_trace {
     uint32_t close[4][3], min_gap, max_gap, min_offer, max_offer, integrity, reads, release;
 };
@@ -297,6 +325,7 @@ struct rit_packet {
         struct rit_bank_train_record bank_train;
         struct rit_cadence_record cadence;
         struct rit_long_record long_cadence;
+        struct rit_tail_grid_record tail_grid;
     };
 };
 
@@ -325,6 +354,7 @@ struct rit_early_record {
 #define RIT_RELAY_HIT (*(volatile struct rit_reply_hit *)RIT_REPLY_RELAY_HIT)
 #define RIT_PHASE_PROGRAM (*(volatile struct rit_phase_program *)RIT_PHASE_PLAN)
 #define RIT_PHASE_HITS ((volatile struct rit_reply_hit *)RIT_PHASE_RECORD)
+#define RIT_GRID_SAVED (*(volatile struct rit_grid_saved *)RIT_GRID_RETAIN)
 #define RIT_CADENCE_TRACE (*(volatile struct rit_cadence_trace *)RIT_CADENCE_RECORD)
 #define RIT_LONG_TRACE (*(volatile struct rit_long_trace *)RIT_CADENCE_RECORD)
 #define RIT_BANK_META_RECORD ((volatile struct rit_bank_meta *)RIT_BANK_META)
@@ -443,6 +473,7 @@ extern const uint32_t rit_reply_hot[], rit_reply_hot_end[];
 extern const uint32_t rit_reply_relay[], rit_reply_relay_end[];
 extern const uint32_t rit_phase_vector[], rit_phase_vector_end[];
 extern const uint32_t rit_phase_hot[], rit_phase_hot_end[];
+extern const uint32_t rit_grid_vector[], rit_grid_vector_end[], rit_grid_late[], rit_grid_late_end[];
 extern const uint32_t rit_split_hot[], rit_split_hot_end[];
 extern const uint32_t rit_split_close[], rit_bank_hot[], rit_bank_hot_end[], rit_bank_jump[];
 extern const uint32_t rit_bank_train_hot[], rit_bank_train_hot_end[];
@@ -514,6 +545,11 @@ static bool rit_bank_train_profile(unsigned profile)
     return profile == RIT_BANK_TRAIN_NEAR || profile == RIT_BANK_TRAIN_FAR;
 }
 
+static bool rit_tail_grid_profile(unsigned profile)
+{
+    return profile >= RIT_TAIL_GRID_BASE && profile <= RIT_TAIL_GRID_CONTROL;
+}
+
 static bool rit_split_profile(unsigned profile)
 {
     return profile >= RIT_SPLIT_HEAD && profile <= RIT_BANK_TRAIN_FAR;
@@ -567,7 +603,6 @@ static bool rit_prepare_cadence(unsigned profile)
                           rit_cadence_long_call, sizeof(uint32_t));
     *(volatile uint32_t *)RIT_CADENCE_ACTIVE = profile != RIT_CADENCE_SHAM && profile != RIT_CADENCE_LONG_SHAM;
     *(volatile uint32_t *)RIT_CADENCE_DWELL = rit_cadence_dwell(profile);
-    RIT_CADENCE_TRACE = (struct rit_cadence_trace){0};
     return true;
 }
 
@@ -575,7 +610,8 @@ static bool rit_phase_profile(unsigned profile)
 {
     return (profile >= RIT_PHASE_ANCHORED && profile < RIT_PHASE_ANCHORED + RIT_PHASE_VISITS) ||
            (profile >= RIT_PHASE_UNANCHORED && profile < RIT_PHASE_UNANCHORED + RIT_PHASE_VISITS) ||
-           rit_turnaround_profile(profile) || rit_pair_profile(profile) || rit_split_profile(profile);
+           rit_turnaround_profile(profile) || rit_pair_profile(profile) || rit_split_profile(profile) ||
+           rit_tail_grid_profile(profile);
 }
 
 static unsigned rit_phase_plan(unsigned profile, struct rit_phase_program *plan)
@@ -584,6 +620,22 @@ static unsigned rit_phase_plan(unsigned profile, struct rit_phase_program *plan)
         .cursor = RIT_PHASE_PLAN + offsetof(struct rit_phase_program, step),
         .slot = RIT_PHASE_RECORD + rit_phase_start_slot(profile) * RIT_PHASE_HIT_BYTES,
     };
+    if (rit_tail_grid_profile(profile)) {
+        /* Preserve the #4057/94 prefix and let the original command
+           store and polls run. No extra PIF or SI transaction precedes IPL3. */
+        if (profile == RIT_TAIL_GRID_CONTROL) {
+            plan->step[0] = (struct rit_reply_step){RIT_REPLY_TAIL_EPC, RIT_RELOCATION_WATCH, 0};
+            plan->step[1] = (struct rit_reply_step){RIT_RELOCATION_EPC, RIT_GRID_EPOCH_WATCH, 0};
+            return 2;
+        }
+        const unsigned dwell = RIT_TAIL_GRID_DEADLINE + (profile - RIT_TAIL_GRID_BASE) * RIT_TAIL_GRID_STEP;
+        plan->step[0] = (struct rit_reply_step){RIT_REPLY_TAIL_EPC, RIT_REPLY_READ_WATCH, 0};
+        plan->step[1] = (struct rit_reply_step){RIT_PHASE_EARLY_READ_EPC, RIT_PHASE_ANCHOR_WRITE_WATCH, 0};
+        plan->step[2] = (struct rit_reply_step){RIT_PHASE_ANCHOR_WRITE_EPC, RIT_REPLY_READ_WATCH, 0};
+        plan->step[3] = (struct rit_reply_step){RIT_REPLY_READ_EPC, RIT_REPLY_WRITE_WATCH, dwell};
+        plan->step[4] = (struct rit_reply_step){RIT_REPLY_NEXT_WRITE_EPC, RIT_GRID_EPOCH_WATCH, 0};
+        return 5;
+    }
     if (rit_split_profile(profile)) {
         const struct rit_progress_cut *const cut = rit_split_cut(profile);
         unsigned count = 0;
@@ -888,7 +940,8 @@ static bool rit_cadence_watch_ok(struct rit_packet *p, const struct rit_early_re
            tail.leave - tail.trap[0] < stock.trap[0] - tail.trap[0];
 }
 
-static bool rit_repeat_cadence(struct rit_packet *p, const uint32_t *entry, uint32_t *start, void *trace, size_t bytes)
+static bool rit_repeat_cadence(struct rit_packet *p, unsigned profile, const uint32_t *entry,
+                               uint32_t *start, void *trace, size_t bytes)
 {
     /* Run the identical installed body once the warm loader has
        completed. Stop VI and mask IE during the settled comparison. */
@@ -896,8 +949,9 @@ static bool rit_repeat_cadence(struct rit_packet *p, const uint32_t *entry, uint
     accu_on_cleanup(accu_probe_restore_video);
     C0_WRITE_STATUS(p->cpu_status & ~0xff01u);
     const bool ready = accu_probe_quiet_ntsc_video() && !accu_refresh_devices_busy() &&
-                       rit_prepare_cadence(p->profile);
+                       rit_prepare_cadence(profile);
     if (ready) {
+        RIT_CADENCE_TRACE = (struct rit_cadence_trace){0};
         const uint32_t settled = C0_COUNT();
         while (C0_COUNT() - settled < 32768) {}
         const uintptr_t body = RIT_CADENCE_HOT + 4 * (entry - rit_cadence_hot);
@@ -908,6 +962,42 @@ static bool rit_repeat_cadence(struct rit_packet *p, const uint32_t *entry, uint
     RIT_CADENCE_TRACE = (struct rit_cadence_trace){0};
     C0_WRITE_STATUS(p->cpu_status);
     return ready;
+}
+
+static bool rit_grid_trace_ordered(const struct rit_cadence_trace *t, uint32_t start, uint32_t budget)
+{
+    uint32_t previous = 0;
+    const uint32_t end = t->release - start;
+    for (unsigned i = 0; i < RIT_CADENCE_READS; ++i) {
+        const uint32_t age = t->close[i][0] - start;
+        if (age <= previous || age >= end)
+            return false;
+        previous = age;
+    }
+    return end < budget;
+}
+
+static void rit_read_tail_grid(struct rit_packet *p, const struct rit_early_record *early)
+{
+    struct rit_tail_grid_record *const r = &p->tail_grid;
+    const struct rit_reply_hit *const epoch = &r->epoch;
+    r->warm_start = early->cadence.start;
+    r->warm = RIT_CADENCE_TRACE;
+    const uint32_t entry = epoch->trap[0], epc = epoch->trap[2];
+    if (epc < 0xa4000040u || epc >= 0xa4001000u ||
+        !rit_reply_hit_ok(epoch, epc, p->count_before) ||
+        entry - p->ipl3_first >= p->budget || p->count_before - p->ipl3_first >= p->budget ||
+        r->warm_start - entry >= epoch->leave - entry ||
+        r->warm.release - entry >= epoch->leave - entry ||
+        !rit_grid_trace_ordered(&r->warm, r->warm_start, p->budget))
+        p->failed |= RIT_BAD_ANCHOR;
+    if (p->failed)
+        return;
+    if (!rit_repeat_cadence(p, RIT_CADENCE_TIGHT, rit_cadence_body, &r->settled_start,
+                            &r->settled, sizeof r->settled))
+        p->failed |= RIT_BAD_SETUP;
+    else if (!rit_grid_trace_ordered(&r->settled, r->settled_start, p->budget))
+        p->failed |= RIT_BAD_ANCHOR;
 }
 
 static void rit_read_cadence(struct rit_packet *p, const struct rit_early_record *early)
@@ -927,7 +1017,7 @@ static void rit_read_cadence(struct rit_packet *p, const struct rit_early_record
         p->failed |= RIT_BAD_ANCHOR;
     if (p->failed)
         return;
-    if (!rit_repeat_cadence(p, rit_cadence_body, &r->settled_start, &r->settled, sizeof r->settled))
+    if (!rit_repeat_cadence(p, p->profile, rit_cadence_body, &r->settled_start, &r->settled, sizeof r->settled))
         p->failed |= RIT_BAD_SETUP;
     else if (!rit_cadence_trace_ok(&r->settled, r->settled_start, r->dwell, RIT_CADENCE_SETTLED_FLOOR, sham))
         p->failed |= RIT_BAD_ANCHOR;
@@ -947,7 +1037,7 @@ static void rit_read_long(struct rit_packet *p, const struct rit_early_record *e
         return;
     if (!rit_long_trace_ok(&r->warm, r->latch.start, RIT_CADENCE_STANDBY_FLOOR, sham))
         p->failed |= RIT_BAD_ANCHOR;
-    if (!rit_repeat_cadence(p, rit_cadence_long_body, &r->settled_start, &r->settled, sizeof r->settled))
+    if (!rit_repeat_cadence(p, p->profile, rit_cadence_long_body, &r->settled_start, &r->settled, sizeof r->settled))
         p->failed |= RIT_BAD_SETUP;
     else if (!rit_long_trace_ok(&r->settled, r->settled_start, RIT_CADENCE_SETTLED_FLOOR, sham))
         p->failed |= RIT_BAD_ANCHOR;
@@ -959,22 +1049,32 @@ static void rit_read_phase(struct rit_packet *p, const struct rit_early_record *
     const unsigned count = rit_phase_plan(p->profile, &plan);
     const bool split = rit_split_profile(p->profile);
     const unsigned slot = rit_phase_start_slot(p->profile);
-    struct rit_phase_record *phase = split ? &p->split.phase : &p->phase;
+    const bool grid = rit_tail_grid_profile(p->profile);
+    const bool grid_seen = grid && RIT_GRID_SAVED.nonce == p->retained.nonce;
+    struct rit_phase_record *phase = split ? &p->split.phase : grid ? &p->tail_grid.phase : &p->phase;
     phase->hits = early->reply_hits;
     phase->initial_watchlo = early->progress_watchlo;
     phase->exit_ops = RIT_PHASE_EXIT_OPS;
     for (unsigned i = 0; i < count; ++i) {
-        phase->hit[i] = RIT_PHASE_HITS[slot + i];
-        RIT_PHASE_HITS[slot + i] = (struct rit_reply_hit){0};
+        phase->hit[i] = grid_seen ? RIT_GRID_SAVED.hit[i] : RIT_PHASE_HITS[slot + i];
+        if (!grid_seen)
+            RIT_PHASE_HITS[slot + i] = (struct rit_reply_hit){0};
+    }
+    if (grid_seen) {
+        for (unsigned i = 0; i < 4; ++i)
+            p->tail_grid.epoch.trap[i] = RIT_GRID_SAVED.epoch_trap[i];
+        p->tail_grid.epoch.leave = RIT_GRID_SAVED.leave;
+        RIT_GRID_SAVED.nonce = 0;
     }
     const struct rit_reply_hit *last = &phase->hit[count - 1];
     memcpy(p->trap, last->trap, sizeof p->trap);
     p->watch_site = split ? rit_split_cut(p->profile)->watchlo :
-                    rit_pair_profile(p->profile) ? RIT_RELOCATION_WATCH : RIT_REPLY_READ_WATCH;
+                    rit_pair_profile(p->profile) || p->profile == RIT_TAIL_GRID_CONTROL ? RIT_RELOCATION_WATCH :
+                    grid ? RIT_REPLY_WRITE_WATCH : RIT_REPLY_READ_WATCH;
     p->watch_end = last->leave;
     if (early->receipt != p->retained.inverse || !p->watch_restored ||
         phase->hits != count || phase->initial_watchlo != rit_phase_initial_watch(p->profile) ||
-        !(p->flags & RIT_CHECKPOINTS) || !(p->flags & RIT_POLL_EPC)) {
+        !(p->flags & RIT_CHECKPOINTS) || !(p->flags & RIT_POLL_EPC) || (grid && !grid_seen)) {
         p->failed |= RIT_BAD_WATCH;
         return;
     }
@@ -987,6 +1087,8 @@ static void rit_read_phase(struct rit_packet *p, const struct rit_early_record *
             next - hit->trap[0] > p->ipl3_first - hit->trap[0])
             p->failed |= RIT_BAD_WATCH;
     }
+    if (grid && !p->failed)
+        rit_read_tail_grid(p, early);
 }
 
 static void rit_read_reply(struct rit_packet *p, const struct rit_early_record *early,
@@ -1285,14 +1387,15 @@ static void rit_wait_reset_watch(struct rit_packet *p)
     const bool si = rit_si_profile(p->profile);
     const bool entry = rit_entry_profile(p->profile);
     const bool cadence = rit_cadence_profile(p->profile);
+    const bool grid = rit_tail_grid_profile(p->profile);
     const uint32_t *const runner = entry ? rit_entry_runner : reply ? rit_reply_runner : si ? rit_si_runner :
                                    progress ? rit_progress_runner : rit_reset_runner;
     const uint32_t *const runner_end = entry ? rit_entry_runner_end : reply ? rit_reply_runner_end :
                                      si ? rit_si_runner_end :
                                      progress ? rit_progress_runner_end : rit_reset_runner_end;
-    const uint32_t *const vector = cadence ? rit_cadence_vector : entry ? rit_entry_vector : phase ? rit_phase_vector :
+    const uint32_t *const vector = cadence ? rit_cadence_vector : grid ? rit_grid_vector : entry ? rit_entry_vector : phase ? rit_phase_vector :
                                   reply_dispatch ? rit_reply_vector : rit_reset_vector;
-    const uint32_t *const vector_end = cadence ? rit_cadence_vector_end : entry ? rit_entry_vector_end : phase ? rit_phase_vector_end :
+    const uint32_t *const vector_end = cadence ? rit_cadence_vector_end : grid ? rit_grid_vector_end : entry ? rit_entry_vector_end : phase ? rit_phase_vector_end :
                                       reply_dispatch ? rit_reply_vector_end : rit_reset_vector_end;
     const size_t bytes = (vector_end - vector) * sizeof(uint32_t);
     const size_t runner_bytes = (runner_end - runner) * sizeof(uint32_t);
@@ -1301,6 +1404,7 @@ static void rit_wait_reset_watch(struct rit_packet *p)
     const size_t relay_bytes = (rit_reply_relay_end - rit_reply_relay) * sizeof(uint32_t);
     const uint32_t *const phase_code = split ? rit_split_hot : rit_phase_hot;
     const size_t phase_bytes = ((split ? rit_split_hot_end : rit_phase_hot_end) - phase_code) * sizeof(uint32_t);
+    const size_t grid_bytes = (rit_grid_late_end - rit_grid_late) * sizeof(uint32_t);
     const bool bank_train = rit_bank_train_profile(p->profile);
     const uint32_t *const bank_code = bank_train ? rit_bank_train_hot : rit_bank_hot;
     const size_t bank_bytes = ((bank_train ? rit_bank_train_hot_end : rit_bank_hot_end) - bank_code)
@@ -1310,6 +1414,7 @@ static void rit_wait_reset_watch(struct rit_packet *p)
         (reply_dispatch && (dispatch_bytes > RIT_REPLY_HOT + 0x20000000u - RIT_REPLY_DISPATCH ||
                             hot_bytes > RIT_REPLY_HOT_BYTES || relay_bytes > RIT_REPLY_RELAY_BYTES)) ||
         (phase && phase_bytes > RIT_PHASE_HOT_BYTES) || (bank && bank_bytes > bank_limit) ||
+        (grid && grid_bytes > RIT_GRID_LATE_BYTES) ||
         (p->cpu_status & RIT_EXCEPTION_MODE)) {
         p->failed |= RIT_BAD_SETUP;
         return;
@@ -1346,6 +1451,7 @@ static void rit_wait_reset_watch(struct rit_packet *p)
             p->failed |= RIT_BAD_SETUP;
             return;
         }
+        RIT_CADENCE_TRACE = (struct rit_cadence_trace){0};
     } else if (phase) {
         struct rit_phase_program plan;
         rit_phase_plan(p->profile, &plan);
@@ -1355,6 +1461,14 @@ static void rit_wait_reset_watch(struct rit_packet *p)
             RIT_PHASE_HITS[i] = (struct rit_reply_hit){0};
         }
         accu_install_code((void *)RIT_PHASE_HOT, phase_code, phase_bytes);
+        if (grid) {
+            RIT_GRID_SAVED.nonce = 0;
+            if (!rit_prepare_cadence(RIT_CADENCE_TIGHT)) {
+                p->failed |= RIT_BAD_SETUP;
+                return;
+            }
+            accu_install_code((void *)RIT_GRID_LATE, rit_grid_late, grid_bytes);
+        }
         if (bank) {
             const uintptr_t hook = RIT_PHASE_HOT + 4 * (rit_split_close - rit_split_hot);
             accu_install_code((void *)RIT_BANK_HOT, bank_code, bank_bytes);
@@ -1525,6 +1639,8 @@ static void reset_timing(struct accu_result *result)
         bytes += sizeof p->bank;
     else if (rit_split_profile(p->profile))
         bytes += sizeof p->split;
+    else if (rit_tail_grid_profile(p->profile))
+        bytes += sizeof p->tail_grid;
     else if (rit_phase_profile(p->profile))
         bytes += sizeof p->phase;
     else if (rit_entry_profile(p->profile))
@@ -1555,6 +1671,7 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_SPLIT_HEAD, RIT_SPLIT_SP_TAIL, 1, "Same-boot DPC to DMEM Watch intervals and SP_STATUS prefix"},
     {RIT_BANK_HEAD_NEAR, RIT_BANK_TAIL_FAR, 1, "Same-boot Watch intervals with passive BANK anchors"},
     {RIT_BANK_TRAIN_NEAR, RIT_BANK_TRAIN_FAR, 1, "Same-boot tail Watch with two full BANK trains"},
+    {RIT_TAIL_GRID_BASE, RIT_TAIL_GRID_CONTROL, 1, "Warm final PIF read deadlines and settled serial reference"},
 };
 static const struct accu_parameters reset_parameters = {
     .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),

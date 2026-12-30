@@ -22,6 +22,7 @@
     .globl rit_reply_relay, rit_reply_relay_end
     .globl rit_phase_vector, rit_phase_vector_end
     .globl rit_phase_hot, rit_phase_hot_end
+    .globl rit_grid_vector, rit_grid_vector_end, rit_grid_late, rit_grid_late_end
     .globl rit_split_hot, rit_split_hot_end
     .globl rit_split_close, rit_bank_hot, rit_bank_hot_end, rit_bank_jump
     .globl rit_bank_train_hot, rit_bank_train_hot_end
@@ -419,6 +420,25 @@ rit_phase_vector:
     j       RIT_PHASE_HOT
      sw     $k1,0($k0)
 rit_phase_vector_end:
+
+rit_grid_vector:
+    mfc0   $k1,$9
+    lui    $k0,RIT_PHASE_SLOT>>16
+    lw     $k0,(RIT_PHASE_SLOT&0xffff)($k0)
+    nop
+    sw     $k1,0($k0)
+    mfc0   $k1,$18
+    lui    $k0,RIT_GRID_EPOCH_WATCH>>16
+    ori    $k0,$k0,RIT_GRID_EPOCH_WATCH&0xffff
+    bne    $k0,$k1,1f
+     lui   $k0,RIT_PHASE_SLOT>>16
+    lw     $k0,(RIT_PHASE_SLOT&0xffff)($k0)
+    j      RIT_GRID_LATE
+     nop
+1:  lw     $k0,(RIT_PHASE_SLOT&0xffff)($k0)
+    j      RIT_PHASE_HOT
+     nop
+rit_grid_vector_end:
 
     .macro rit_phase_worker warm_record, close
     /* VR4300 UM §6.4.17. Capture the precise Watch before rearming.
@@ -1117,6 +1137,85 @@ rit_cadence_long_end:
 rit_cadence_long_call:
     /* Replace only the installed tail's BAL for these two profiles. */
     .word 0x04110000 | (((rit_cadence_long_body-rit_cadence_call-4)/4)&0xffff)
+
+    .balign 32
+rit_grid_late:
+    /* The last in-flight Watch matches the standard Stage 1 ledger
+       store. Disarm before consuming the record or touching SI. The
+       ordinary 5-hit handler, including its exit sequence, is shared
+       byte for byte with the older phase arms. */
+    mtc0   $zero,$18
+    nop
+    lui    $k1,RIT_GRID_SAVE>>16
+    sd     $t0,(RIT_GRID_SAVE&0xffff)+0($k1)
+    sd     $t1,(RIT_GRID_SAVE&0xffff)+8($k1)
+    sd     $t2,(RIT_GRID_SAVE&0xffff)+16($k1)
+    sd     $t3,(RIT_GRID_SAVE&0xffff)+24($k1)
+    sd     $ra,(RIT_GRID_SAVE&0xffff)+32($k1)
+    lw     $t0,0($k0)
+    lw     $t1,-4($k0)
+    lui    $k0,RIT_GRID_IPL3_FIRST>>16
+    lw     $t2,(RIT_GRID_IPL3_FIRST&0xffff)($k0)
+    mfc0   $t3,$14
+    subu   $t1,$t2,$t1
+    subu   $t2,$t0,$t2
+    lui    $k1,0x0010
+    sltu   $t1,$t1,$k1
+    sltu   $t2,$t2,$k1
+    and    $t1,$t1,$t2
+    lui    $k0,0xa400
+    subu   $t2,$t3,$k0
+    sltiu  $t2,$t2,0x1000
+    and    $t1,$t1,$t2
+    beqz   $t1,3f
+     mfc0  $t2,$13
+    lui    $k0,0x8000
+    ori    $k0,$k0,0x7c
+    and    $k0,$t2,$k0
+    ori    $k1,$zero,0x5c
+    bne    $k0,$k1,3f
+     lui   $k0,RIT_GRID_ENTRY>>16
+    sw     $t0,(RIT_GRID_ENTRY&0xffff)+0($k0)
+    sw     $t2,(RIT_GRID_ENTRY&0xffff)+4($k0)
+    sw     $t3,(RIT_GRID_ENTRY&0xffff)+8($k0)
+    mfc0   $t0,$12
+    lui    $t1,RIT_PHASE_RECORD>>16
+    ori    $t1,$t1,RIT_PHASE_RECORD&0xffff
+    sw     $t0,(RIT_GRID_ENTRY&0xffff)+12($k0)
+    addiu  $t2,$k0,RIT_GRID_RETAIN&0xffff
+    addiu  $t3,$t2,RIT_GRID_HITS_BYTES
+1:  lw     $t0,0($t1)
+    addiu  $t1,$t1,4
+    sw     $t0,0($t2)
+    addiu  $t2,$t2,4
+    bne    $t2,$t3,1b
+     nop
+    lui    $k0,RIT_CADENCE_HOT>>16
+    ori    $k0,$k0,RIT_CADENCE_HOT&0xffff
+    addiu  $k0,$k0,rit_cadence_body-rit_cadence_hot
+    jalr   $k0
+     nop
+    lui    $k0,RIT_RETAIN>>16
+    lw     $t0,(RIT_RETAIN&0xffff)+RIT_NONCE($k0)
+    mfc0   $t1,$18
+    lui    $k1,RIT_GRID_NONCE>>16
+    sw     $t0,(RIT_GRID_NONCE&0xffff)($k1)
+    sw     $t1,(RIT_EARLY_RECORD&0xffff)+RIT_EARLY_DISARMED($k0)
+    mfc0   $t0,$9
+    nop
+    nop
+    sw     $t0,(RIT_GRID_LEAVE&0xffff)($k1)
+    sync
+3:  lui    $k1,RIT_GRID_SAVE>>16
+    ld     $t0,(RIT_GRID_SAVE&0xffff)+0($k1)
+    ld     $t1,(RIT_GRID_SAVE&0xffff)+8($k1)
+    ld     $t2,(RIT_GRID_SAVE&0xffff)+16($k1)
+    ld     $t3,(RIT_GRID_SAVE&0xffff)+24($k1)
+    ld     $ra,(RIT_GRID_SAVE&0xffff)+32($k1)
+    eret
+     nop
+rit_grid_late_end:
+
 
     .balign 16
 rit_reset_runner:

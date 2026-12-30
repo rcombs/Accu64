@@ -27,6 +27,9 @@ REPLY_RELAY_HIT = Struct(">5I")
 PHASE = Struct(">28I")
 ENTRY = Struct(">20I")
 CADENCE = Struct(">70I")
+TAIL_GRID_SETTLED = Struct(">29I")
+TAIL_GRID_EPOCH = Struct(">5I")
+TAIL_GRID_CASES = {0xA8: 896, 0xA9: 920, 0xAA: 944, 0xAB: None}
 CADENCE_DWELLS = {0x98: 0, 0x99: 0, 0x9A: 360, 0x9B: 408}
 LONG_CADENCE = Struct(">49I")
 LONG_CASES = (0x9C, 0x9D)
@@ -134,6 +137,7 @@ def decode(raw):
     reply_relay = reply_case is not None and reply_case[1] == 4
     phase_case = phase_setting(profile)
     pair_case = PAIR_CASES.get(profile)
+    tail_grid = profile in TAIL_GRID_CASES
     entry_case = profile in ENTRY_CASES
     cadence_case = profile in CADENCE_DWELLS
     long_case = profile in LONG_CASES
@@ -142,7 +146,7 @@ def decode(raw):
     bank_ordinals = bool(bank_age and version >= 3)
     bank_train = profile in BANK_TRAIN_CASES
     early_watch = (profile in (4, 5, 6) or progress or reply_case or phase_case or pair_case or
-                   entry_case or cadence_case or long_case or split_case)
+                   entry_case or cadence_case or long_case or split_case or tail_grid)
     if (magic != b"RIT1" or version not in (1, 2, 3, 4) or (version == 3 and not bank_ordinals)
             or (version == 4) != bank_train
             or not (profile in range(1, 7) or early_watch)
@@ -150,6 +154,7 @@ def decode(raw):
             or len(raw) != PACKET.size + (CALL.size if call else SI.size if staged_si else
                                           REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
                                           PHASE.size if phase_case or pair_case else ENTRY.size if entry_case else
+                                          PHASE.size + TAIL_GRID_EPOCH.size + 2 * TAIL_GRID_SETTLED.size if tail_grid else
                                           CADENCE.size if cadence_case else LONG_CADENCE.size if long_case else
                                           PHASE.size + SPLIT_OBSERVATION.size +
                                           (BANK_OBSERVATION.size if bank_age else 0) +
@@ -248,6 +253,8 @@ def decode(raw):
         phase_payload["phase"] = phase
     elif pair_case:
         phase_payload["pair"] = decode_pair(raw, pair_case, first, failed)
+    elif tail_grid:
+        phase_payload["tail_grid"] = decode_tail_grid(raw, profile, first, failed)
     elif cadence_case:
         phase_payload["cadence"] = decode_cadence(raw, profile)
     elif long_case:
@@ -479,6 +486,48 @@ def decode_pair(raw, setting, first_ipl3, failed):
     return pair
 
 
+def decode_tail_grid(raw, profile, first, failed):
+    deadline = TAIL_GRID_CASES[profile]
+    *records, hits, initial, exit_ops = PHASE.unpack_from(raw, PACKET.size)
+    epoch_offset = PACKET.size + PHASE.size
+    epoch = dict(zip(("entry", "cause", "epc", "status", "leave"), TAIL_GRID_EPOCH.unpack_from(raw, epoch_offset)))
+    count = 2 if deadline is None else 5
+    stages = [dict(zip(("entry", "cause", "epc", "status", "leave"), records[i:i+5]))
+              for i in range(0, 5 * count, 5)]
+    def train(offset):
+        start, *words = TAIL_GRID_SETTLED.unpack_from(raw, offset)
+        closes = [words[i:i+3] for i in range(0, 24, 3)]
+        halves = list(map(count_half, closes))
+        # Unwrap each close in the same Count epoch as this train's opening.
+        residues = [None if half is None else (2 * (start + elapsed(close[0], start)) + half) % 96
+                    for close, half in zip(closes, halves)]
+        return dict(start=start, closes=closes, halves=halves, middle=words[24:27], release=words[27],
+                    intervals_cpu=[tap_clocks(a, b) for a, b in zip(closes, closes[1:])],
+                    close_residues_cpu_mod96=residues,
+                    close_grid_cpu_mod96=residues[0] if len(set(residues)) == 1 else None)
+
+    warm_offset = epoch_offset + TAIL_GRID_EPOCH.size
+    warm = train(warm_offset)
+    settled = train(warm_offset + TAIL_GRID_SETTLED.size)
+    grid = dict(deadline=deadline, hits=hits, initial_watchlo=initial, instructions_before_eret=exit_ops,
+                stages=stages, epoch=epoch, warm=warm, settled=settled)
+    if not failed:
+        residue = warm["close_grid_cpu_mod96"]
+        first_close = warm["closes"][0][0]
+        first_close_unwrapped = warm["start"] + elapsed(first_close, warm["start"])
+        for hit, nxt in zip(stages, [*stages[1:], {"entry": first}]):
+            hit["body_count"] = elapsed(hit["leave"], hit["entry"])
+            hit["leave_to_next_count"] = elapsed(nxt["entry"], hit["leave"])
+            hit["leave_count_residue_mod48"] = hit["leave"] % 48
+            # The next natural access cannot take its precise Watch until
+            # the fixed store/SYNC/ERET exit tail finishes.
+            hit["eret_after_leave_bounds_count"] = [2, hit["leave_to_next_count"]]
+            if residue is not None:
+                lower = 2 * (first_close_unwrapped - elapsed(first_close, hit["leave"]))
+                hit["leave_vs_warm_close_cpu_mod96"] = [(lower + half - residue) % 96 for half in (0, 1)]
+    return grid
+
+
 def decode_split(raw, setting, first_ipl3, failed):
     name, final_watchlo, _, prefixed = setting
     *records, hits, initial_watchlo, exit_ops = PHASE.unpack_from(raw, PACKET.size)
@@ -696,6 +745,9 @@ def check(packet, nonce):
     if "pair" in packet:
         check_pair(packet)
         return
+    if "tail_grid" in packet:
+        check_tail_grid(packet)
+        return
     if "cadence" in packet:
         check_cadence(packet)
         return
@@ -846,6 +898,32 @@ def check_pair(packet):
     check_phase_hits(packet, pair, expected, RELOCATION[0])
     if deadline is not None and pair["command_body"] < deadline:
         raise ValueError("RIT1 command handler deadline failed")
+
+
+def check_tail_grid(packet):
+    grid = packet["tail_grid"]
+    deadline = grid["deadline"]
+    expected, final_watchlo = [REPLY_TAIL[1], RELOCATION[1]], RELOCATION[0]
+    if deadline is not None:
+        expected = [REPLY_TAIL[1], 0xa40015c8, 0xa40015d0, REPLY_READ[1], REPLY_NEXT_WRITE[1]]
+        final_watchlo = REPLY_NEXT_WRITE[0]
+    check_phase_hits(packet, grid, expected, final_watchlo)
+    if deadline is not None and grid["stages"][3]["body_count"] < deadline:
+        raise ValueError("RIT1 final PIF read deadline failed")
+    epoch, warm = grid["epoch"], grid["warm"]
+    first = packet["ipl3"]["first"]
+    before = packet["ipl3"]["before_count_reset"]
+    if (not 0xa4000040 <= epoch["epc"] < 0xa4001000 or epoch["cause"] & 0x8000007c != 0x5c
+            or epoch["status"] & 0x00400006 != 2
+            or not elapsed(epoch["entry"], first) < elapsed(warm["start"], first)
+                < elapsed(warm["release"], first) < elapsed(epoch["leave"], first)
+                < elapsed(before, first) < packet["budget"]):
+        raise ValueError("RIT1 serial witness did not run between first IPL3 and the Count reset")
+    for train in (warm, grid["settled"]):
+        ages = [elapsed(close[0], train["start"]) for close in train["closes"]]
+        if not (0 < ages[0] and ages == sorted(set(ages))
+                and ages[-1] < elapsed(train["release"], train["start"]) < packet["budget"]):
+            raise ValueError("RIT1 serial witness did not complete in order")
 
 
 def check_split(packet):

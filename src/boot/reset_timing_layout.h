@@ -159,6 +159,20 @@
 #define RIT_CADENCE_LONG_HI (RIT_CADENCE_SAVE + 0xe0)
 #define RIT_CADENCE_LONG_LO (RIT_CADENCE_SAVE + 0xe8)
 
+/* Stage 1 clears the MODE word at DMEM +0x28, after the first IPL3
+   stamp at +0x14 and before its old Count ledger. The preceding
+   ten-instruction relocation copy ends at +0x24. */
+#define RIT_GRID_EPOCH_WATCH 0x04000029
+#define RIT_GRID_IPL3_FIRST 0xa4000014
+#define RIT_GRID_LATE 0x801a2800
+#define RIT_GRID_LATE_BYTES 0x200
+#define RIT_GRID_SAVE 0xa01a2a00
+#define RIT_GRID_RETAIN RIT_BANK_TRAIN_ADDRESS
+#define RIT_GRID_HITS_BYTES (5 * RIT_PHASE_HIT_BYTES)
+#define RIT_GRID_ENTRY (RIT_GRID_RETAIN + RIT_GRID_HITS_BYTES)
+#define RIT_GRID_NONCE (RIT_GRID_ENTRY + 16)
+#define RIT_GRID_LEAVE (RIT_GRID_NONCE + 4)
+
 #define RIT_RESET_RUNNER 0xa01a0600
 #define RIT_RESET_SAVE 0xa01a0a00
 #define RIT_EMPTY_PROFILE 5
