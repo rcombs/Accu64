@@ -675,6 +675,33 @@ python3 -B tools/check_ri_dirty_full.py forward/mailbox.bin --reverse reverse/ma
 
 [Original-console qualification](qualification/memory.md#dfs1-local-launch-grid-and-independent-repeats)
 
+#### Full-store refresh crossover
+
+The on-demand DFS1 selectors `0x23` and `0x24` sweep the 8,192-line
+cold-entry stream in reciprocal order. Selectors `0x25` and `0x26`
+cut the same uninterrupted body around the first two refresh
+opportunities, at 511, 512 and 513 lines, and at 4,096 and 8,192 lines.
+Selectors `0x27` and `0x28` repeat the phase-4, 765-Count opening
+with independent cuts between 128 and 8,192 lines. Selectors `0x29`
+and `0x2a` keep that opening and cut at 207, 287, 367 and 447 lines,
+between the 128- and 511-line references. Each bank also has the
+original warm and cold 32-line quiet references.
+
+The crossover prepares the stopped VI state on entry and restores
+the saved registers. Each stream launches from its own BANK bracket.
+Phases 1 and 4 share the same RCP residue, and leads advance in
+three-Count steps. The decoder groups visits by the measured
+fractional strobe apertures, preserving uncertain RCP slot intervals.
+It projects through the last opportunity using independent ROS1
+markers, retains the actual post-drain BANK bit and its read bracket,
+and reports the possible opportunities consistent with that bit.
+There are no interior observations in the SW loop. The terminal
+families are observational. The ROM checks the launch and marker
+references, entry and drain timing, quiet duration, tags, and data.
+
+Send `RUN 2467 00000023` followed by `RAW 2467` through the ordinary
+menu. Decode the capture with `tools/check_ri_dirty_full.py --check`.
+
 #### First dirty eviction in a mixed train
 
 Cold #2467 selectors `0x13` and `0x14` sweep the first dirty
