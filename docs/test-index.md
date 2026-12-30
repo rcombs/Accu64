@@ -1177,7 +1177,7 @@ ID | Test | Run | Registration
 1513 | cpu.icache-redirect-collision | [`dispatch`](../src/icache/icache_redirect_collision.c#L246) | [`icache_redirect_collision.c`](../src/icache/icache_redirect_collision.c#L335)
 1514 | cpu.rdp-posted-store-phase | [`test`](../src/rdp/rdp_posted_phase.c#L407) | [`rdp_posted_phase.c`](../src/rdp/rdp_posted_phase.c#L501)
 1515 | rdp.second-yield-events | [`test`](../src/rdp/rdp_second_yield.inc#L979) | [`rdp_second_yield_events.c`](../src/rdp/rdp_second_yield_events.c#L14)
-1516 | rsp.cpu-foreground | [`accu_rsp_foreground_dispatch`](../src/rsp/rsp_vector_issue.c#L507) | [`rsp_foreground.c`](../src/rsp/rsp_foreground.c#L276)
+1516 | rsp.cpu-foreground | [`accu_rsp_foreground_dispatch`](../src/rsp/rsp_vector_issue.c#L508) | [`rsp_foreground.c`](../src/rsp/rsp_foreground.c#L277)
 1517 | sp512.nop.count | [`dma512_count_0`](../src/rdp/rdp_end_extensions.c#L3615) → [`dma512_count_arm`](../src/rdp/rdp_end_extensions.c#L3576) | [`rdp_end_extensions.c`](../src/rdp/rdp_end_extensions.c#L3684)
 1518 | sp512.rr-a.count | [`dma512_count_1`](../src/rdp/rdp_end_extensions.c#L3615) → [`dma512_count_arm`](../src/rdp/rdp_end_extensions.c#L3576) | [`rdp_end_extensions.c`](../src/rdp/rdp_end_extensions.c#L3685)
 1519 | sp512.rw-a.count | [`dma512_count_2`](../src/rdp/rdp_end_extensions.c#L3615) → [`dma512_count_arm`](../src/rdp/rdp_end_extensions.c#L3576) | [`rdp_end_extensions.c`](../src/rdp/rdp_end_extensions.c#L3686)

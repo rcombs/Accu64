@@ -4870,6 +4870,52 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sem1.z64 1516 00000038
 python3 -B tools/check_rsp_semaphore.py --check sem1.bin > decoded.json
 ```
 
+### SVW1 posted stores and SP semaphore visibility
+
+#1516 selectors `0x39` and `0x3a` traverse reciprocal orders.
+Every visit clears the SP semaphore, stages a fresh guarded marker,
+and launches the RSP through the existing RVP1 Count-bracketed
+release at the empty VI window. The two release sleds differ by
+two programmed CPU clocks. The copied and warmed CPU worker uses
+fixed store slots and a fixed dependent SP_SEMAPHORE read. Its
+arms offer zero, one, two or four adjacent DMEM words, or four
+words separated by 32 instruction slots. The last offered word
+is the marker at DMEM `0xa18`. The spaced arm also leaves
+39 instruction slots from the last store to the semaphore read.
+
+The RSP enters a variable-length NOP sled before two fixed
+observation slots. One slot can read the marker with a local LW,
+and the other can read and set SP_SEMAPHORE with MFC0. Both orders
+and matched single-slot observations use independent destinations.
+The first consumer follows four filler instructions. Additional
+controls omit the CPU semaphore read and run either local LW or
+MFC0 alone. There is no live device polling. Both observations are
+exported after the slots and the worker executes BREAK. The guest
+checks one-reader acquisitions and the final latch, marker and
+neighbor data, terminal SP and unchanged DMA registers. It keeps
+the crossover outcomes and raw launch and return stamps.
+[RSP Programmer’s Guide, p. 88](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=88)
+
+The displacement is a programmed RSP instruction count. The CPU
+stamps bound its release command and dependent read completion.
+The marker and semaphore returns constrain external visibility
+order. The R4300 flush-buffer guarantee applies at uncached read
+completion. The internal issue and admission edges remain unresolved.
+[R4300 specification §§5.7 and 7.6.1](https://ultra64.ca/files/documentation/silicon-graphics/SGI_R4300_RISC_Processor_Specification_REV2.2.pdf#page=35)
+
+On the original console, the adjacent 0, 1, 2 and 4-write arms
+span 35–36, 40–41, 50–51 and 69–70 CPU clocks, respectively,
+from the adjacent opening stamp through the dependent CPU return.
+Spacing the four writes restores 35–36. With adjacent posted stores,
+the marker-first LW advances the CPU-win boundary by two RSP
+slots relative to the same semaphore slot alone. A CPU win with
+the old marker occurs only when the marker LW runs first.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 svw1.z64 1516 00000039
+python3 -B tools/check_sysad_sp_visibility.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin
+```
+
 ## SRG1 incoming SP DMA read-pair granularity
 
 Select **sp.read-pair-granularity** on demand or send `RUN 1539`.
