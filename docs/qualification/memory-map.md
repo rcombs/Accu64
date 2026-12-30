@@ -5223,3 +5223,50 @@ host model observations. The ROM checks each rotation visit against
 its own edge count and conditional timing set.
 
 [Scoped receipts, exact ROMs, and original and native regrades](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-loop-first-store-rotation-7084f84d3c71-scoped/README.md>)
+
+## RBS1 BANK visibility, halted IMEM fetch and PI publication
+
+#1457 selectors `0x12c` and `0x12d` passed 512 visits per
+independent NTSC Expansion Pak direct-SC64 boot. The scope ran
+after ordinary boot with no Reset and automatic refresh enabled.
+It took 2.303 and 2.302 seconds inside the guest. The unchanged
+SPA1 `0x7c` holdout passed both waveform groups on the same base
+ROM.
+
+At the first opening phase, the independently fitted horizontal
+edge falls about 421–423 CPU clocks after opening. With the
+shorter 315-Count PI launch lead, the final PI word is still old
+in a read bracketed by CPU clocks 575 and 624. With the longer
+450-Count lead it is already new in the 379–420 bracket,
+before the fitted edge. Both physical orders retain the same
+three-clock fetch penalty in each of those PI placements and
+in the parked control. At the 414-Count lead in that same
+phase, active PI suppresses the three-clock penalty and the
+matched BANK visitor reports the old side in 16 Count. The
+parked BANK visitor sees the new side in 15 Count. The
+no-edge controls also contain live-minus-parked fetch increases
+of three clocks and BANK read increases of one or two Count.
+
+At the 395-Count lead in the first phase, both boots have
+identical PI offer brackets of −785…−783 CPU clocks across
+crossing and no-edge visits. The same RAM load opens at +439
+clocks from entry. It returns the new word at +564 or +566
+with the edge in range and the old word at +488 when the edge
+is outside the measured interval. These are data-visibility
+observations across different return apertures. The later
+crossing return could sample a publication shared by both
+visits. The exact PI write slot, internal BANK latch and RI
+memory grant remain unresolved.
+
+The final PI drain records raw opening and closing status
+and the terminal IRQ before the payload and ACK checks. All
+512 active PI visits across both boots saw completed status on
+the first post-guard read and preserved every word and guard.
+The earlier reverse scout packets recorded the same PI
+cohort's drain cutoff and are retained with the observer
+layout and recovery changes.
+
+The addressed request SHA-256 is
+`1acde2b5e4ea157993c89b1087f2f00a19343d221489eb5486b17ffeb1f2a15d`.
+[Fixture](../memory-map.md#independent-bank-sp-fetch-and-pi-publication-cuts) ·
+[ROMs, raw observations and held-out fits](</Volumes/TAS-Mini External/Accu64Validation/runs/ri-bank-versus-local-service-1acde2b5e4ea-scoped/README.md>)
