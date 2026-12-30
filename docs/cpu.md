@@ -2861,6 +2861,53 @@ reply. These profiles are selected on a cold boot to establish
 the neutral PIF packet and clean SI state.
 [VR4300 Count and uncached transfers](https://hack64.net/docs/VR43XX.pdf)
 
+#### Serial phase of the neutral PIF write
+
+SPS1 selectors `0x08` and `0x09` move the opening through each CPU
+clock of the 96-clock serial period in reciprocal order. Each
+visit keeps the guarded DPC phase and measures the opening against
+the preceding dependent PIF read. The original slot-76 launch
+remains in the sweep. Earlier windows leave one extra serial
+period between the BANK poll and launch so the same Count gate can
+reach every phase.
+
+A separate arm replaces the SW with a Count read at its PC. Its
+bracket encloses the cached issue at +3 CPU clocks from the final
+opening stamp and the IMEM issue at +89, +88, or +90 for the three
+CPU/RCP residues. The other arms keep the neutral store and
+either take one independent register sample or execute the
+original untapped reply. The cache and IMEM paths have distinct
+baseline reply times. Compare the one-period step in each path
+after aligning their SW-PC brackets to the same serial epoch.
+
+The earliest observed posted reply rises one serial period around
+SW-PC phase 60 in both placements. Starting the cached body one
+warm instruction earlier adds one CPU clock before the same SW
+PC. Its reply step follows that clock and returns to the same
+phase when indexed by the SW-PC cut. These observations support
+a common serial acceptance aperture. The Count cut bounds CPU
+issue, and the register taps bracket completion. The instant the
+store is accepted on the serial interface remains unresolved.
+
+The ROM grades the SW-PC bracket, the original slot-76 active
+IMEM taps, independent settled SI_STATUS and MI.SI samples, and
+the untapped reply floors. The late-offer floor adds one serial
+period starting at projected SW-PC phase 66, a six-clock guard
+past the observed edge. Nearby taps and excess whole periods are
+recorded as observations. A three-clock shift of the earlier
+serial reference can move both reply cuts by one RCP cycle. For
+the shifted scopes, the reply floor allows this correction only
+when the main and later cuts report the same shift. The packet
+keeps the unadjusted timing. The ordinary Default row uses the
+RDRAM matrix. The PIF arms require the cold selected fixture's
+neutral packet and clean SI state.
+[Original-console qualification](qualification/cpu.md#sps1-neutral-pif-serial-aperture)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sps-aperture.z64 4066 8
+python3 -B tools/check_sp_serial_aperture.py mailbox.bin --check --json aperture.json
+```
+
 ### MI mask reads and the context-store dependency
 
 **#2458 MIM1** compares MI_VERSION, MI_INTR and MI_INTR_MASK with the
