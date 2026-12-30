@@ -3545,6 +3545,58 @@ python3 -B tools/check_ifetch_sp_pause_turn.py --check forward/mailbox.bin rever
 python3 -B tools/check_ifetch_sp_pause_turn.py --compare forward/mailbox.bin reverse/mailbox.bin
 ```
 
+#### Sustained SP instruction and data trains
+
+#1457 SML1 executes an original repeated CPU loop at `0xa4001800`
+with RSP halted and display closed. H_SYNC and both LEAP fields are
+3093, V_SYNC is 525, and automatic refresh stays enabled. It runs
+after ordinary startup. Selectors `120/121` run the SMT1-shaped
+schedule in opposite orders. Selectors `122/123` move the second
+SW and both LWs one slot later at the same loop length.
+
+The 16-instruction trip includes the branch and its delay slot.
+The mixed arm has SWs at trip slots 0 and 2 and LWs at slots 5 and 6.
+The shifted arm uses 0, 3, 6 and 7. Independent fixed-register ALUs
+occupy the unused slots. The fetch-only arm uses ALUs at all four
+data slots, and the paired-load arm enables the original LWs.
+The two guarded data pairs sit at `0xa4001400` and `0xa4001600`.
+The final load results, store data, guards, loop counter, instruction
+image and saved device settings are checked by the guest.
+
+The guarded DPC reference and Count triplets resolve the CPU opening
+and closing clocks. A separate BANK bracket controls the launch age.
+Four ROS1 markers before and four after each visit constrain its
+opportunity ranks and local rate independently of the measured
+duration. Rank labels use Count gaps so a missed public BANK toggle
+can skip a rank without changing the inferred cadence. The loop has
+no interior timing or RI reads.
+
+One- and two-trip quiet controls check the exact 480, 534 and
+552 CPU clocks per trip. Those spans include the backedge. The
+enclosing cost is 482 clocks plus 0, 2 or 1 clock at DPC phase
+0, 1 or 2 modulo three. There are active trains for roughly 8, 64
+and 256 horizontal opportunities, plus short independent closes at
+the late launch. Each inferred opportunity applies the SMT1 service
+windows at the current instruction position. A possible three-clock
+stall shifts the position used at the next opportunity.
+
+The ROM grades exact quiet durations and the fetch-only and
+paired-load conditional sets. It propagates all independently
+projected per-rank outcomes. The host decoder can also hold one
+compatible epoch and rate fixed throughout each trajectory. It
+retains both paths at timing boundaries and reports all admitted
+durations before comparing them with the observed duration.
+The mixed compositions remain observations where the repeated
+schedule exceeds these predictions.
+[VR4300 User’s Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[RCP VI horizontal timing registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L531)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sml-forward.z64 1457 120
+```
+
+[Original-console qualification](qualification/memory-map.md#sml1-sustained-sp-instruction-and-data-trains)
+
 #### Single store and load at short separation
 
 SMT1 version 3 keeps the halted IMEM image at `0xa4001800` and the
