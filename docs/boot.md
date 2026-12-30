@@ -1886,6 +1886,27 @@ python3 -B tools/check_reset_timing.py mailbox.bin --check
 
 [Console qualification](qualification/boot.md#rit1-full-tail-bank-trains)
 
+#### Full BANK trains for the head and middle Watches
+
+#4057 selectors `0xac` and `0xad` use the `0x9f` middle DMEM
+Watch at physical granule `0x04000800` and EPC `0xa40011f8`.
+Selector `0xae` uses the `0x9e` head Watch at `0x04000040` and
+EPC `0xa40011ac`. The middle visits keep the 768- and 1,513-Count
+launch targets from `0xa6/0xa7`. The head uses 768 Count. All use
+the same DPC starter, both 129-transition BANK trains and the same
+post-vector drain as the tail controls. Both BANK observers run outside
+the original DPC-to-DMEM path.
+
+The returned Count interval ends at the original precise Watch
+entry. Compare it with the independently fit BANK rank and launch
+age, holding the recorded VI and RI configuration together. A short
+head interval may admit a wider video-clock range. Its conditional
+native comparisons should retain that range and the measured launch
+age. The ROM checks the original guards and capture integrity.
+Clock fits and cross-engine timing remain observational.
+
+[Console qualification](qualification/boot.md#rit1-head-and-middle-bank-trains)
+
 ### PIF reply timing
 
 Selectors `0x12`–`0x18` use the same reset-tail Watch and the same
