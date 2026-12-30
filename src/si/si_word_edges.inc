@@ -3,18 +3,21 @@
 enum {
     SWE_FORWARD = 0x10, SWE_REVERSE, SWE_MAGIC = 0x53574531, /* SWE1 */
     SWE_EPOCH = 16800, SWE_EARLY = 1700, SWE_REGISTER_GUARD = 2600, SWE_LATE_CUT = 4300,
+    SWE_SETTLED = 5376, SWE_BEFORE_STEP = 94, SWE_AFTER_STEP = 96, SWE_LATE_SLOT = 114,
+    SWE_INTERIOR = 1900, SWE_PRIOR_RETURN = 13440, SWE_PERIOD = 96,
+    SWE_TAP_OFFSET = 7, SWE_REPLY_FLOOR = 5568 - (SWE_EARLY + SWE_TAP_OFFSET),
 };
 enum { SWE_STATUS, SWE_MI, SWE_REPLY, SWE_NO_STORE, SWE_NO_READ, SWE_STORE_CUT_ARM };
 
 /* Programmed CPU clocks. The prior read offer is held fixed when the
    store is translated. Each history move is an integral PIF period. */
-static const uint16_t swe_histories[] = {5376, 2688, 2304, 5376};
-static const uint8_t swe_slots[] = {94, 96, 114};
+static const uint16_t swe_histories[] = {SWE_SETTLED, 2688, 2304, SWE_SETTLED};
+static const uint8_t swe_slots[] = {SWE_BEFORE_STEP, SWE_AFTER_STEP, SWE_LATE_SLOT};
 static const uint16_t swe_register_cuts[][16] = {
     /* Settled, before and after the access-phase step. */
     {SWE_EARLY, 1840, 1868, 1870, 1872, 1888, 1890, 1892,
-     1898, 1900, 1902, 1918, 1928, 1930, 1960, SWE_REGISTER_GUARD},
-    {SWE_EARLY, 1900, 1920, 1930, 1932, 1934, 1936, 1938,
+     1898, SWE_INTERIOR, 1902, 1918, 1928, 1930, 1960, SWE_REGISTER_GUARD},
+    {SWE_EARLY, SWE_INTERIOR, 1920, 1930, 1932, 1934, 1936, 1938,
      1940, 1942, 1944, 1946, 1948, 1960, 2020, SWE_REGISTER_GUARD},
     /* Move the previous dependent read through the recovery window. */
     {SWE_EARLY, 1970, 1990, 2018, 2020, 2022, 2038, 2040,
@@ -193,23 +196,76 @@ static unsigned swe_sample(struct swe_packet *p, struct swe_row *r)
     return flags;
 }
 
-static void swe_grade(struct accu_result *result, const struct swe_packet *p)
+static bool swe_interior(const struct swe_row *r)
+{
+    return r->history == SWE_SETTLED && r->slot >= SWE_AFTER_STEP &&
+           ((r->cut == SWE_INTERIOR && (r->arm == SWE_STATUS || r->arm == SWE_MI)) ||
+            (r->cut == SWE_EARLY && (r->arm == SWE_REPLY || r->arm == SWE_NO_STORE)));
+}
+
+static bool swe_settled_opening(const struct swe_row *r, uint32_t origin)
+{
+    const struct slr_trace *const t = &r->t;
+    const unsigned half = reference_phase(t, origin) & 1;
+    const unsigned open = 2 * (t->after_offer - t->reference[0]);
+    const unsigned returned = 2 * (t->idle - t->reference[0]);
+    const unsigned before_store = 2 * (t->offer - t->reference[0]);
+    /* The two Count halves project the settled PIF origin to the same
+       serializer phase. An eligibility deferral can move the prior reply
+       one period. Both returns precede the separate SW gate by >3300 CPU
+       clocks, and both gates still use the original PIF reference. */
+    return open == SWE_EPOCH - SWE_SETTLED + 4 + 2 * half &&
+           (returned == SWE_PRIOR_RETURN || returned == SWE_PRIOR_RETURN + SWE_PERIOD) &&
+           before_store == SWE_EPOCH + r->slot + 2;
+}
+
+static void swe_grade(struct accu_result *result, struct swe_packet *p)
 {
     for (unsigned i = 0; i < p->count; ++i) {
-        const struct swe_row *const r = &p->rows[i];
+        struct swe_row *const r = &p->rows[i];
         const struct slr_trace *const t = &r->t;
+        int floor = 1957;
+        if (swe_interior(r)) {
+            const unsigned side = p->parameter == SWE_REVERSE ? 0 : SWE_CELLS - 1;
+            const struct swe_row *const cut = &p->rows[i / SWE_CELLS * SWE_CELLS + side];
+            const uint32_t sw_delay = cut->extra.store_cut - cut->t.offer;
+            const unsigned phase = reference_phase(t, p->origin);
+            const unsigned cut_phase = reference_phase(&cut->t, p->origin);
+            /* At 96, the two resolved late-side residues place the SW-PC
+               substitution at +157 or +158 CPU clocks. At 114 even the
+               earlier Count half and 29-tick cut put it at +173, clear
+               of the step and within the same serial service period. */
+            const bool late_side = r->slot == SWE_LATE_SLOT ||
+                                   ((phase == 0 || phase == 3) && phase == cut_phase && sw_delay == 30);
+            /* The SW-PC substitution has its own check on every group.
+               Attribute misses to SI only when that control reaches the
+               measured interior at this slot. */
+            if (late_side && (sw_delay == 29 || sw_delay == 30)) {
+                if (!swe_settled_opening(r, p->origin) || !swe_settled_opening(cut, p->origin))
+                    r->flags |= BAD_PHASE;
+                else if (r->arm == SWE_STATUS && !(t->value & IO_BUSY))
+                    r->flags |= BAD_STATUS;
+                else if (r->arm == SWE_MI && (t->value & MI_SI))
+                    r->flags |= BAD_IRQ;
+                else if (r->arm == SWE_REPLY)
+                    floor = SWE_REPLY_FLOOR;
+            }
+        }
         if (r->arm == SWE_STORE_CUT_ARM) {
             /* Same cached delay slot and IMEM target as SLP2/SPS1. */
             accu_timing_check(result, r->extra.store_cut - t->offer, 29, 30);
         } else if (r->arm == SWE_REPLY || r->arm == SWE_NO_STORE) {
             const int open_half = r->extra.open_middle - t->reply_open - 1;
             const int close_half = r->extra.close_middle - t->reply_close - 1;
-            const int clocks = 2 * (int)(t->reply_close - t->reply_open) + close_half - open_half - 7;
+            const int clocks = 2 * (int)(t->reply_close - t->reply_open) + close_half - open_half - SWE_TAP_OFFSET;
             /* The original PUR1 read floor includes the dependent use.
                Eligibility delays can move the return a whole period. */
-            accu_timing_check(result, clocks, 1957, 10000);
+            accu_timing_check(result, clocks, floor, 10000);
         }
+        p->flags |= r->flags;
     }
+    if (p->flags)
+        accu_exact(result, p->flags, 0);
 }
 
 static void swe_sweep(struct accu_result *result, unsigned parameter)
