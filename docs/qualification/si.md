@@ -5198,6 +5198,32 @@ The addressed request SHA-256 is
 [Fixture](../si.md#independent-si-word-release-irq-and-read-recovery) ·
 [ROMs, packets, signed comparisons and native pins](</Volumes/TAS-Mini External/Accu64Validation/runs/si-word-admission-versus-completion-11ed47308529-scoped/README.md>)
 
+### Settled SWE1 interior
+
+The revised #4059 `0x10` and `0x11` each passed 624 visits on
+separate NTSC Expansion Pak direct-SC64 cold boots. The forward
+run resolved DPC-relative phase 0. The reverse resolved phase 5
+and placed the slot-114 SW-PC cut at +173–174 CPU clocks. In both
+runs slot 114 kept IO_BUSY set and MI.SI clear at +1907. The
+dependent posted read issued at +1707 closed at +5568. The paired
+no-store visit closed at +3744. Hardware slot 94 closed at +5472
+in phase 0 and at +5568 in phase 5, so it remains a control.
+
+The a755 research executable fails both selectors on the revised
+ROM. In the phase-3 comparison against the retained hardware, slot
+96 shares the prior opening at 11429–11430, prior return at
+13439–13440, pre-SW stamp at 16897–16898 and SW-PC substitution at
+16957–16958. Its status and MI observations close at +1931 and
++1920 in both captures. The console still has `0xbb3` and clear
+MI.SI. The emulator has `0x1000` and asserted MI.SI. The console
+reply closes at +5568 and the emulator reply at +5472. The exact
+pairs use the measured prior-return class, guarded DPC phase and
+independent SW-PC cut. Across the two candidate boots and the
+retained console observations, slot 114 supports the interior
+bound, including the observed one-period prior-read deferral.
+
+[ROMs, receipts, retained scout and exact phase comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/si-settled-interior-release-d52457240dd8-scoped/README.md>)
+
 ## SLW1 RSP competition at a settled SI word
 
 All 3,438 new original-console visits pass across ten reciprocal
