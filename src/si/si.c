@@ -52,7 +52,7 @@ enum {
 };
 enum { SIC_ID = 2529, SIC_SCOPE = 28, SIR_PAUSED_SCOPE = 32, SIR_ENABLED_SCOPE = 36, PWC_SCOPE = 44,
        PXR_SCOPE = 56, PXS_SCOPE = 0x100, PPC_COMPACT = 0xd0, PPC_FULL = 0xd4,
-       SNW_FORWARD = 0x15c, SNW_REVERSE = 0x160 };
+       SNW_FORWARD = 0x15c, SNW_REVERSE = 0x160, PXV_FORWARD = 0x1d8, PXV_REVERSE = 0x1dc };
 
 static volatile uint32_t *const si = (void *)0xa4800000u;
 static volatile uint32_t *const mi_irq = (void *)0xa4300008u;
@@ -1993,6 +1993,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {SNW_FORWARD, SNW_REVERSE, 4, "Neutral PIF word turn"},
     {PFR_FORWARD, PFR_REVERSE, 4, "Settled PIF reads"},
     {SRT_FORWARD, PUI_REVERSE, 4, "SI serial"},
+    {PXV_FORWARD, PXV_REVERSE, 4, "PIF first variable interrupt offer"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2628,7 +2629,7 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         si_rd64_steered_scope(result, profile);
         return;
     }
-    if (profile == PXR_SCOPE || profile == PXS_SCOPE) {
+    if (profile == PXR_SCOPE || profile == PXS_SCOPE || profile == PXV_FORWARD || profile == PXV_REVERSE) {
         si_pif_write_crossover_scope(result);
         return;
     }

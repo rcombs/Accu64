@@ -14,6 +14,7 @@ from scope_mailbox import decode as mailbox_decode
 HEADER = Struct(">14I")
 ROWS = {2: Struct(">33I"), 3: Struct(">55I")}
 PXR_SEARCH_LIMITS = (128, 2048)
+PXV_SELECTORS = (0x1d8, 0x1dc)
 
 
 # Interrupt eligibility, in background word times. x = eligible, - = blocked,
@@ -53,7 +54,12 @@ def signatures(position):
 def paths(position, distance):
     """Yield possible eligibility strings starting at the write's first candidate."""
     if position >= 75:
-        yield (RETURN + HEAD)[position - 74 + distance:]
+        first_block = 79 + len(HEAD) + 1 + len(CALL)
+        if position + distance >= first_block:
+            for long in (False, True):
+                yield block(long, False)[position + distance - first_block:]
+        else:
+            yield (RETURN + HEAD)[position - 74 + distance:]
         return
     # Zero, one, two, or at least three further I/O iterations.
     # The longest observation after the seam ends in the second block.
@@ -82,16 +88,27 @@ def selector(k):
     return (169 - k, 37) if k >= 166 else ({3: 2, 4: 1}.get(k, 0), 11)
 
 
-def row_data(row, index, count, steered):
+def variable_trigger(cell):
+    position = 76 - cell // 6
+    dma = cell % 2
+    distance = 82 + cell // 2 % 3 + 76 - position
+    return position, (distance + 9 - dma) * PERIOD, dma
+
+
+def row_data(row, index, count, steered, variable=False, reverse=False):
     visit, age, phase, dma, flags = row[:5]
     t = row[12:]
-    cell = min(index, count - index - 1)
+    if variable:
+        half = count // 2
+        cell = half - 1 - index % half if visit else index % half
+    else:
+        cell = min(index, count - index - 1)
     k = max(1, age // PERIOD - 9 + (dma and phase >= PERIOD))
     target, other = t[21:23] if len(t) > 21 else (None, None)
     position = nominal = None
     offer_age, distance = age, k
     if steered:
-        nominal, wanted_age, width = trigger(cell)
+        nominal, wanted_age, width = (variable_trigger if variable else trigger)(cell)
         if (age, dma, phase) != (wanted_age, width, 48 + visit):
             raise ValueError("Wrong PXS1 treatment")
         position = nominal
@@ -108,7 +125,7 @@ def row_data(row, index, count, steered):
         raise ValueError("Terminal intervals do not identify a common admission")
     delay, = possible
     gap = clocks(t, 0, t[3:6], 0)
-    if gap != 2 * offer_age + phase or visit != (index >= count // 2):
+    if gap != 2 * offer_age + phase or visit != ((index >= count // 2) ^ reverse):
         raise ValueError("Wrong opening or traversal")
     result = dict(visit=visit, age=age, phase=phase, dma=dma, flags=flags, clocks=gap,
                   busy=t[12:14], irq=t[14:16], distance=distance, delay=delay, slot=(base + delay) * PERIOD + 24)
@@ -145,23 +162,29 @@ def row_data(row, index, count, steered):
 
 
 def decode(raw):
+    selector = None
     if raw.startswith(b"ASMB"):
         box, raw = mailbox_decode(raw)
-        if box["status"] or box["id"] != 559 or box["raw_magic"] not in ("PXS1", "PXR1"):
-            raise ValueError("Expected a #559 PXS1 or PXR1 mailbox")
+        selector = box["parameter"]
+        if box["status"] or box["id"] != 559 or box["raw_magic"] not in ("PXS1", "PXR1", "PXV1"):
+            raise ValueError("Expected a #559 PIF admission mailbox")
     if len(raw) < HEADER.size:
         raise ValueError("Short PIF trace")
     magic = raw[:4]
     _, version, stride, count, expected, flags, full, elapsed, *_ = HEADER.unpack_from(raw)
-    steered = magic == b"PXS1"
-    if (magic not in (b"PXR1", b"PXS1") or version not in ROWS or stride != ROWS[version].size
-            or (steered and version != 3) or expected != (52 if steered else 96 if full else 40)
+    variable = magic == b"PXV1"
+    steered = magic in (b"PXS1", b"PXV1")
+    if (magic not in (b"PXR1", b"PXS1", b"PXV1") or version not in ROWS or stride != ROWS[version].size
+            or (steered and version != 3) or expected != (24 if variable else 52 if steered else 96 if full else 40)
             or count != expected or len(raw) != HEADER.size + count * stride):
         raise ValueError("Unexpected PIF trace layout or incomplete run")
+    reverse = variable and bool(ROWS[version].unpack_from(raw, HEADER.size)[0])
+    if variable and selector is not None and selector != PXV_SELECTORS[reverse]:
+        raise ValueError("Wrong PXV1 selector or starting order")
     rows = []
     for i, row in enumerate(ROWS[version].iter_unpack(raw[HEADER.size:])):
         try:
-            rows.append(row_data(row, i, count, steered))
+            rows.append(row_data(row, i, count, steered, variable, reverse))
         except ValueError as error:
             raise ValueError(f"Visit {i}: {error}") from error
     return dict(magic=magic.decode(), version=version, flags=flags, elapsed=elapsed, rows=rows)

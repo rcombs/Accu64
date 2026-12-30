@@ -5,6 +5,9 @@
 enum {
     PXS_MAGIC = 0x50585331, /* PXS1 */
     PXS_NEAR = 3 * 3 * 2, PXS_CELLS = PXS_NEAR + 4 * 2,
+    PXV_MAGIC = 0x50585631, /* PXV1 */
+    PXV_CELLS = 3 * 2 * 2, PXV_FIRST = 82, PXV_GUARD = 76,
+    PXV_BLOCK = 79 + 70 + 1 + 5,
     PXR_MAGIC = 0x50585231, /* PXR1 */
     PXR_DIRECT = 0, PXR_DMA, PXR_WIDTHS,
     PXR_PHASES = 2, PXR_VISITS = 2,
@@ -240,6 +243,46 @@ static unsigned pxr_observed_slot(const volatile struct pxr_trace *t)
     return (lo + hi) / (2 * SIR_PERIOD_COUNT);
 }
 
+static unsigned pxv_entry(unsigned cell)
+{
+    return 1 - cell / (3 * PXR_WIDTHS);
+}
+
+/* Absolute position 79 starts the 70-word header. Its one-word
+   lead and five-word call put the first block at position 155.
+   The k=2 and k=3 PXS1 cuts from guard 76 reach eligible 78 and
+   blocked 79 respectively. PXV1 reaches block offsets 3, 4 and 5.
+   With only five possible blocked words, 18 admissions fit in
+   the 28-word prefix even when every optional word is blocked. */
+static PXR_TEXT bool pxv_grade(const volatile struct pxr_row *r, unsigned cell)
+{
+    const volatile struct pxr_trace *const t = &r->trace;
+    const unsigned entry = pxv_entry(cell);
+    const unsigned actual = t->target == pxs_history[entry][0] ? entry : entry ^ 1;
+    const unsigned base = (r->width == PXR_DMA ? 57 : 27) + PXV_BLOCK - (75 + actual);
+    const unsigned first = PXV_GUARD + PXV_FIRST + cell / PXR_WIDTHS % 3 - PXV_BLOCK;
+    const unsigned optional = (1u << 4) | (1u << 9) | (1u << 13) | (1u << 21) | (1u << 24);
+    if ((t->mask & 0x0fffffffu) != t->target && (t->mask & 0x0fffffffu) != t->other)
+        return false;
+
+    /* An admission advances the background position by one word after
+       service. Score the terminals and every close on the same path. */
+    const struct accu_result checkpoint = accu_timing_checkpoint();
+    for (unsigned blocked = optional; ; blocked = (blocked - 1) & optional) {
+        unsigned position = first + ((blocked >> first) & 1);
+        bool passed = pxr_slot(t, base + position);
+        for (unsigned i = 0; passed && i < 17; ++i) {
+            ++position;
+            position += (blocked >> position) & 1;
+            const unsigned at = (base + 37 + 30 * i + position) * SIR_PERIOD_COUNT;
+            passed = accu_timing_in_range(t->recovery[i] - t->reference[0], at - 2, at + 2);
+        }
+        if (passed || !blocked)
+            return passed;
+        accu_timing_restore(checkpoint);
+    }
+}
+
 static unsigned pxs_entry(unsigned cell)
 {
     if (cell >= PXS_NEAR)
@@ -299,6 +342,14 @@ static PXR_TEXT void pxr_grade(volatile struct pxr_packet *p)
         volatile struct pxr_row *const r = &p->row[i];
         const volatile struct pxr_trace *const t = &r->trace;
         const bool dma = r->width == PXR_DMA;
+        if (p->magic == PXV_MAGIC) {
+            const unsigned cell = r->visit ? cells - 1 - i % cells : i % cells;
+            if (!pxv_grade(r, cell)) {
+                r->flags |= OWNER_TIMING;
+                p->flags |= OWNER_TIMING;
+            }
+            continue;
+        }
         if (p->magic == PXS_MAGIC) {
             const unsigned cell = r->visit ? p->count - 1 - i : i;
             if (!pxs_grade(r, pxs_entry(cell))) {
@@ -349,9 +400,11 @@ static PXR_TEXT void pxr_grade(volatile struct pxr_packet *p)
 static PXR_TEXT unsigned pxr_sweep(uint32_t *compact_count)
 {
     const bool compact = compact_count != NULL;
-    const bool steered = !compact && accu_test_argument() == PXS_SCOPE;
+    const unsigned profile = compact ? 0 : accu_test_argument();
+    const bool steered = profile == PXS_SCOPE;
+    const bool variable = profile == PXV_FORWARD || profile == PXV_REVERSE;
     const unsigned ages = compact ? sizeof pxr_compact_ages / sizeof *pxr_compact_ages : PXR_AGES;
-    const unsigned cells = steered ? PXS_CELLS : PXR_PHASES * PXR_WIDTHS * ages;
+    const unsigned cells = variable ? PXV_CELLS : steered ? PXS_CELLS : PXR_PHASES * PXR_WIDTHS * ages;
     const uint32_t start = count_now();
     void *const buffer = ACCU_SCRATCH(probe_packet);
     volatile struct pxr_packet *const p = UncachedAddr(buffer);
@@ -361,7 +414,7 @@ static PXR_TEXT unsigned pxr_sweep(uint32_t *compact_count)
     memset((void *)p, 0, packet_bytes);
     volatile const uint32_t *const ri = (void *)0xa4700010u;
     volatile const uint32_t *const vi = (void *)0xa4400000u;
-    p->magic = steered ? PXS_MAGIC : PXR_MAGIC;
+    p->magic = variable ? PXV_MAGIC : steered ? PXS_MAGIC : PXR_MAGIC;
     p->version = 3;
     p->stride = sizeof p->row[0];
     p->expected = PXR_VISITS * cells;
@@ -384,10 +437,17 @@ static PXR_TEXT unsigned pxr_sweep(uint32_t *compact_count)
     }
     for (unsigned i = 0; i < p->expected; ++i) {
         volatile struct pxr_row *const row = &p->row[p->count++];
-        const unsigned cell = i < cells ? i : 2 * cells - 1 - i;
-        row->visit = i >= cells;
+        row->visit = (i >= cells) ^ (profile == PXV_REVERSE);
+        const unsigned cell = row->visit ? cells - 1 - i % cells : i % cells;
         row->width = cell % PXR_WIDTHS;
-        if (steered) {
+        if (variable) {
+            const unsigned entry = pxv_entry(cell);
+            const unsigned k = PXV_FIRST + cell / PXR_WIDTHS % 3 + 1 - entry;
+            row->age = (k + 9 - row->width) * SIR_PERIOD_COUNT;
+            row->phase = SIR_PERIOD_COUNT + row->visit;
+            row->trace.target = pxs_history[entry][0];
+            row->trace.other = pxs_history[entry][1];
+        } else if (steered) {
             /* k=3, 2, 1 across the direct/DMA pairs, then k=167. */
             const unsigned entry = pxs_entry(cell);
             if (cell >= PXS_NEAR) {
@@ -401,13 +461,6 @@ static PXR_TEXT unsigned pxr_sweep(uint32_t *compact_count)
             row->phase = SIR_PERIOD_COUNT + row->visit;
             row->trace.target = pxs_history[entry][0];
             row->trace.other = pxs_history[entry][1];
-            if (row->width == PXR_DMA) {
-                const unsigned alternate = pxs_alternate(entry);
-                row->trace.recovery[1] = pxs_history[alternate][0];
-                row->trace.recovery[2] = pxs_history[alternate][1];
-                row->trace.recovery[3] = 2 * pxs_alternate_age(row, entry) + row->phase;
-                row->trace.recovery[4] = alternate < entry ? 2 * 31 * SIR_PERIOD_COUNT : 0;
-            }
         } else {
             const unsigned index = cell / (PXR_PHASES * PXR_WIDTHS);
             row->age = compact ? pxr_compact_ages[index] :
@@ -427,6 +480,14 @@ static PXR_TEXT unsigned pxr_sweep(uint32_t *compact_count)
                A run as long as the search budget cannot lock the worker. */
             if (row->width == PXR_DMA && row->age == 480 && row->phase < SIR_PERIOD_COUNT)
                 row->trace.other = PXR_LIMIT;
+        }
+        if ((steered || variable) && row->width == PXR_DMA) {
+            const unsigned entry = variable ? pxv_entry(cell) : pxs_entry(cell);
+            const unsigned alternate = pxs_alternate(entry);
+            row->trace.recovery[1] = pxs_history[alternate][0];
+            row->trace.recovery[2] = pxs_history[alternate][1];
+            row->trace.recovery[3] = 2 * pxs_alternate_age(row, entry) + row->phase;
+            row->trace.recovery[4] = alternate < entry ? 2 * 31 * SIR_PERIOD_COUNT : 0;
         }
         row->flags = pxr_observe(row, work);
         p->flags |= row->flags;

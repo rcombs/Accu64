@@ -150,3 +150,14 @@ class AdmissionTests(unittest.TestCase):
     def test_settled_adjacent_control(self):
         self.assertEqual({s.index("x") for s in pif.paths(63, 167)}, {0})
         self.assertEqual({s.index("x") for s in pif.paths(64, 167)}, {0, 1, 2})
+
+    def test_first_variable_word_from_either_terminal_guard(self):
+        first_pair = ({(0, 0), (0, 1)}, {(0, 0), (1, 0)}, {(0, 0)})
+        for cell in range(12):
+            guard, age, dma = pif.variable_trigger(cell)
+            distance = age // pif.PERIOD - 9 + dma
+            self.assertEqual(guard + distance, 158 + cell // 2 % 3)
+            pairs = {(d, e) for path in pif.paths(guard, distance)
+                     for d, e in ((0, 0), (0, 1), (1, 0), (1, 1))
+                     if pif.compatible(path, "-" * d + "x" + "-" * e + "x")}
+            self.assertEqual(pairs, first_pair[cell // 2 % 3])
