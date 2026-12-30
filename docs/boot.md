@@ -1907,6 +1907,41 @@ Clock fits and cross-engine timing remain observational.
 
 [Console qualification](qualification/boot.md#rit1-head-and-middle-bank-trains)
 
+#### Transfer of the BANK cutoff to a short DPC reissue
+
+#4057 selectors `0xc0`–`0xc3` retain the two BANK trains and the common
+DPC handler exit. The next Watch covers the same DPC load at
+`0xa40010c0`. The CPU restarts the original IMEM fetch and the precise
+data Watch samples the second vector before the load takes effect. It
+disarms the Watch and returns to the original access. The four launch
+ages walk a short interval near the following BANK cutoff. Each uses
+an independent cold boot and physical Reset.
+
+The first stamp at the second vector bounds the reissued fetch from
+above. The interval includes exception entry, so this is a short
+sentinel for the actual restart path. The first untrapped acquisition
+used by a long-loop replay needs its own timing relation to this marker.
+The ROM checks the precise Watch sequence, original warm reentry,
+nonce, deadline and complete BANK brackets. The early/late phase and
+any change between the short sentinel visits are observational.
+
+The host uses the hardware ROS1 return and visibility classes with
+the RIT1 `MFC0` / `LW` / dependent `OR` / `MFC0` aperture. It enumerates
+the unavailable Count halves and CPU/RCP rotations, trains on a fixed
+interleave of edges, and retains predictions for the remaining ranks,
+including separate 14- and 15-Count read-width holdouts. The raw bounds
+and the alternate fit with untied Count halves remain available. A
+shared delay measured solely from the public read brackets has an
+unresolved common offset. The ROS1-shaped bound is conditional on
+transferring the measured response class to this warm aperture.
+[ROS1 RI return calibration](qualification/timing-state.md#ros1-exact-six-slot-return-and-independently-permuted-holdout)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 bank-reissue.z64 4057 c0
+python3 -B tools/check_reset_timing.py mailbox.bin --check
+python3 -B tools/analyze_reset_bank_phase.py mailbox.bin
+```
+
 ### PIF reply timing
 
 Selectors `0x12`–`0x18` use the same reset-tail Watch and the same
