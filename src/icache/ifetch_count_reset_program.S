@@ -8,7 +8,7 @@
     .section .rodata.uncached_count_reset,"a",@progbits
     .balign 32
     .globl scr_runner, scr_phase_target, scr_strobe_gate, scr_bank_age, scr_ledger_capture
-    .globl scr_bank_poll, scr_absolute_gate, scr_warm_limit
+    .globl scr_bank_poll, scr_absolute_gate, scr_absolute_operand, scr_warm_limit
     .globl scr_edge_ri_capture, scr_absolute_ri, scr_absolute_prime
     .globl scr_done_store, scr_restore_regs
     .globl scr_after_close, scr_spill, scr_post_ri, scr_post_vi
@@ -208,6 +208,7 @@ scr_absolute_gate:
     bnez    $t0,.Lrestore
      move   $s5,$s3
 scr_absolute_ri:
+scr_absolute_operand:
     move    $s2,$zero
     li      $t0,SCR_PRIME | 0x20000000
 scr_absolute_prime:

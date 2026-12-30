@@ -477,6 +477,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_sp_cart_horizontal.inc"
 #include "ifetch_ri_bus.inc"
 #include "ifetch_sp_train.inc"
+#include "ifetch_sp_incoming.inc"
 #include "ifetch_dmem_copy.inc"
 
 static void test(struct accu_result *result)
@@ -491,6 +492,10 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
+    if (parameter >= SIP_IMEM_FORWARD && parameter <= SIP_PAUSE_DMEM_REVERSE) {
+        sip_run(result, parameter);
+        return;
+    }
     if (parameter == RBS_FORWARD || parameter == RBS_REVERSE) {
         rbs_run(result, parameter);
         return;
@@ -706,6 +711,7 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SML_ROT_FORWARD, SML_ROT_SPACED_REVERSE, 1, "SML1 one-opportunity full-group rotations"},
     {SML_ROT_SEAM_FORWARD, SML_ROT_SEAM_REVERSE, 1, "SML1 straight and taken unrolled seams"},
     {SML_ROT_ENDS_FORWARD, SML_ROT_ENDS_REVERSE, 1, "SML1 entry and exit opportunities"},
+    {SIP_IMEM_FORWARD, SIP_PAUSE_DMEM_REVERSE, 1, "SIP1 SP instruction and data memory turnaround"},
     {RBS_FORWARD, RBS_REVERSE, 1, "RBS1 PI publication, horizontal SP fetch and BANK visibility"},
 };
 
