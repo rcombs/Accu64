@@ -5403,6 +5403,39 @@ the new SRL1 ROMs, a724 and m725 passed both orders and showed marker
 displacement of 12 ticks for dense taps and 4–8 ticks for spaced taps.
 Interior slot and state differences remain in the packets.
 
+## SRP1 SP length observation prefix
+
+[SRP1](../rsp.md#srp1-length-observation-prefix-cost) passed all
+624 visits in each order on separate direct NTSC Expansion Pak
+boots. Each order includes 120 independent RI strobes and gives
+600 paired contrasts from 504 SP visits. The scratch worker checks
+the DPC-relative release at `0x80216794`, and all SP visits retain
+the intended BANK event. The strobe cutoff intervals reach at most
+12 master ticks in the forward order and 9 in reverse.
+
+With the target absent, the tested prefixes close the marker in
+the same Cause poll as their controls. Adding the target after
+two adjacent reads delays the marker by 4–12 master ticks with
+DMA enabled. Changing the prefix to SP_STATUS preserves that
+phase-specific band. The no-DMA slot-22 pair gives delays of
+8, 4 and 8 ticks in phases 1, 2 and 4. Every active train brackets
+the old and terminal length with slots 12 and 40.
+
+In reverse order at source `0x1e0000`, pad 0, phase 4 and BANK 1,
+the SP_STATUS prefix reads `0xff8` at target slot 22 and the
+RD_LEN prefix reads `0`. Both close at +8 master ticks relative
+to the NOP marker. Their cutoff brackets are `[-781, -774]` and
+`[-782, -775]`. The target issue times remain unresolved.
+The sealed `a734` and `m735` SRL1 regrade reproduces the
+archived difference at slot 22. The SRL1 reciprocal holdouts,
+compact `/0` and normal #2856 dispatch pass. Five compact RD_LEN
+reads differ from the archive within the existing old/new overlap.
+Both captures pass their in-ROM bounds.
+
+The addressed request SHA-256 is
+`a6ec96f8b49aeee62e19ce59daa0e48a528b01b6ec5ead66c2ee94ce3fb6f464`.
+[Scoped ROMs, raw packets and paired timing](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-length-prefix-cost-a6ec96f8b49a-scoped/README.md>)
+
 ## SPS1 SP local word and BUSY clearance
 
 The [SPS1 fixture](../rsp.md#sps1-sp-local-word-and-busy-clearance)
