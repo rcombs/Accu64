@@ -43,8 +43,9 @@ enum {
     RIT_BANK_MIDDLE_NEAR = 0xac, RIT_BANK_MIDDLE_FAR, RIT_BANK_TRAIN_HEAD,
     RIT_STORE_GRID_FIRST = 0xaf, RIT_STORE_GRID_LAST = 0xb6,
     RIT_STORE_GRID_SI_BASE, RIT_STORE_GRID_SI_HALF, RIT_STORE_GRID_SI_PERIOD,
-    RIT_BANK_REISSUE_FIRST = 0xc0, RIT_BANK_REISSUE_LAST = 0xc3,
+    RIT_BANK_REISSUE_FIRST = 0xc0, RIT_BANK_REISSUE_EDGE = 0xc4, RIT_BANK_REISSUE_LAST = 0xc5,
     RIT_BANK_REISSUE_AGE = 2472, RIT_BANK_REISSUE_STEP = 6,
+    RIT_BANK_REISSUE_EDGE_AGE = 2534, RIT_BANK_REISSUE_EDGE_STEP = 8,
     RIT_CADENCE_EARLY_DWELL = 360, RIT_CADENCE_STANDBY_FLOOR = 28, RIT_CADENCE_SETTLED_FLOOR = 31,
     /* The hot handler adds about 24 Count after this deadline. Its
        shortest body is about 324 Count, making the added dwell ~1200. */
@@ -551,8 +552,11 @@ static bool rit_bank_reissue_profile(unsigned profile)
 
 static unsigned rit_bank_age(unsigned profile)
 {
-    if (rit_bank_reissue_profile(profile))
-        return RIT_BANK_REISSUE_AGE + (profile - RIT_BANK_REISSUE_FIRST) * RIT_BANK_REISSUE_STEP;
+    if (rit_bank_reissue_profile(profile)) {
+        if (profile < RIT_BANK_REISSUE_EDGE)
+            return RIT_BANK_REISSUE_AGE + (profile - RIT_BANK_REISSUE_FIRST) * RIT_BANK_REISSUE_STEP;
+        return RIT_BANK_REISSUE_EDGE_AGE + (profile - RIT_BANK_REISSUE_EDGE) * RIT_BANK_REISSUE_EDGE_STEP;
+    }
     return profile & 1 ? RIT_BANK_FAR : RIT_BANK_NEAR;
 }
 

@@ -1909,13 +1909,14 @@ Clock fits and cross-engine timing remain observational.
 
 #### Transfer of the BANK cutoff to a short DPC reissue
 
-#4057 selectors `0xc0`–`0xc3` retain the two BANK trains and the common
+#4057 selectors `0xc0`–`0xc5` retain the two BANK trains and the common
 DPC handler exit. The next Watch covers the same DPC load at
 `0xa40010c0`. The CPU restarts the original IMEM fetch and the precise
 data Watch samples the second vector before the load takes effect. It
-disarms the Watch and returns to the original access. The four launch
-ages walk a short interval near the following BANK cutoff. Each uses
-an independent cold boot and physical Reset.
+disarms the Watch and returns to the original access. The first four
+ages walk the second vector around the following BANK cutoff. The
+two later ages aim the handler's closing stamp itself at that cutoff.
+Each uses an independent cold boot and physical Reset.
 
 The first stamp at the second vector bounds the reissued fetch from
 above. The interval includes exception entry, so this is a short
