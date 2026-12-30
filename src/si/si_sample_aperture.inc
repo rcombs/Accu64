@@ -128,12 +128,17 @@ static SSA_TEXT void ssa_visit(volatile struct ssa_packet *p, unsigned visit, un
     spt_retire(r, p->original, error);
 }
 
-static SSA_TEXT unsigned ssa_grade_sweep(struct accu_result *result, volatile struct ssa_row *rows)
+static SSA_TEXT unsigned ssa_read_clocks(unsigned place, bool mi, unsigned phase)
 {
     static const uint8_t clocks[SSA_PLACES][SSA_READERS][3] SSA_DATA = {
         {{31, 32, 31}, {21, 21, 20}},
         {{204, 203, 202}, {195, 194, 193}},
     };
+    return clocks[place][mi][phase % 3];
+}
+
+static SSA_TEXT unsigned ssa_grade_sweep(struct accu_result *result, volatile struct ssa_row *rows)
+{
     const bool mi = rows->shot.arm & 2;
     const unsigned history = rows->shot.arm & 1;
     const unsigned place = rows->shot.place;
@@ -147,7 +152,7 @@ static SSA_TEXT unsigned ssa_grade_sweep(struct accu_result *result, volatile st
     for (unsigned i = 0; i < SSA_SWEEP; ++i) {
         volatile struct ssa_row *const row = &rows[i];
         volatile struct spt_row *const r = &row->shot;
-        const uint32_t expected = clocks[place][mi][r->phase % 3];
+        const uint32_t expected = ssa_read_clocks(place, mi, r->phase);
         accu_timing_check(result, r->clocks, expected, expected);
         if (r->clocks != expected)
             r->flags |= SSA_BAD_DURATION;

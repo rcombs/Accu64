@@ -1,6 +1,7 @@
 #include "si_serial_refill.h"
 #include "si_serial_poll_turn.h"
 #include "si_sample_aperture.h"
+#include "si_sample_late_layout.h"
 #include "si_posted_dpc_layout.h"
 #include "cpu/count_phase_gate.inc"
 #include "rdram/sru_refresh_poll.inc"
@@ -14,6 +15,7 @@
     .globl spt_image, spt_end, spt_store, spt_idle, spt_independent, spt_adjacent, spt_separated
     .globl spt_poll_body, spt_poll_end
     .globl spt_store_publish, ssa_tail, ssa_end, ssa_body, ssa_body_end
+    .globl spt_offer_gate, ssa_trace, ssl_offer, ssl_after_store, ssl_after_read, ssl_end
     .globl sdt_reader_setup, sdt_tail, sdt_end, sdt_head, sdt_probe, sdt_probe_end, sdt_ops
 
     .macro spt_taps first,middle,last
@@ -136,6 +138,7 @@ sdt_reader_setup:
     sw      $t1,SPT_RI($a0)
     addiu   $v0,$fp,SPT_QUIET_AGE
 .Ltarget:
+spt_offer_gate:
     bal     .Lhalf_gate
      move   $v1,$s0
 
@@ -287,8 +290,10 @@ ssa_tail:
     jalr    $s7
      nop
     spt_taps $t4,$t5,$t6
+ssa_trace:
     lui     $t9,0xa470
     lw      $s3,16($t9)
+.Lssa_spill:
     spt_record SPT_OFFER,$s5,$s0,$s6
     sw      $fp,SPT_STORE_CLOSE($a0)
     spt_record SPT_STAMPS,$k0,$k1,$t3
@@ -362,6 +367,88 @@ sdt_tail:
      sw     $t0,SPT_DONE($a0)
     .balign 32
 sdt_end:
+
+/* The late-sample scope changes only the original gate branch and
+   the two branches out of the SSA1 store and return paths. */
+ssl_offer:
+    srl     $t0,$s4,SSL_PHASE_SHIFT
+    andi    $t0,$t0,SSL_PHASE_MASK
+    addu    $t0,$t0,$s0
+    srl     $t1,$t0,1
+    addu    $v0,$v0,$t1
+    lui     $ra,SSF_CODE>>16
+    ori     $ra,$ra,(SSF_CODE & 0xffff)+(.Loffer-spt_image)
+    b       .Lhalf_gate
+     andi   $v1,$t0,1
+
+ssl_after_store:
+    andi    $t4,$s4,SSL_PILOT
+    beqz    $t4,ssa_tail
+     nop
+    /* A separate control can sample SI through the cached caller.
+       Keep it in registers until the final MI aperture is closed. */
+    move    $fp,$t3
+    move    $s0,$t1
+    move    $s6,$t2
+    srl     $t4,$s4,SSA_GATE_SHIFT
+    addiu   $t4,$t4,-SSL_PILOT_LEAD
+    subu    $v1,$s0,$s5
+    addiu   $v1,$v1,-1
+    addu    $t4,$t4,$v1
+    srl     $v0,$t4,1
+    addu    $v0,$v0,$s5
+    bal     .Lhalf_gate
+     andi   $v1,$t4,1
+    mfc0    $t7,$9
+    lw      $t8,24($s2)
+    mfc0    $a1,$9
+    move    $t1,$s0
+    move    $t2,$s6
+    b       ssa_tail
+     move   $t3,$fp
+
+ssl_after_read:
+    /* The SI-only poll starts immediately after the primary triplet
+       and before any trace store. Keep both sets of brackets in GPRs
+       until the first idle read. MI is a subsequent observation. */
+    move    $s7,$zero
+    move    $s1,$zero
+    move    $s3,$zero
+    addiu   $s2,$s5,4096
+.Lssl_poll:
+    lui     $a3,0xa480
+    mfc0    $t9,$9
+    lw      $v0,24($a3)
+    mfc0    $at,$9
+    andi    $a3,$v0,3
+    beqz    $a3,.Lssl_done
+     subu   $a3,$at,$s2
+    move    $s7,$t9
+    move    $s1,$at
+    bltz    $a3,.Lssl_poll
+     move   $s3,$v0
+.Lssl_done:
+    /* Save the final SI read before reusing its temporaries for MI.
+       The subsequent MI read checks eventual delivery. */
+    spt_record SPT_POST,$t9,$v0,$at
+    lui     $a3,0xa430
+    mfc0    $t9,$9
+    lw      $v0,8($a3)
+    mfc0    $at,$9
+    spt_record SPT_MI,$t9,$v0,$at
+    sw      $s7,SPT_RETURNED($a0)
+    sw      $s1,SPT_POLL_STAMPS+8($a0)
+    sw      $s3,SPT_VALUES+8($a0)
+    andi    $t9,$s4,SSL_PILOT
+    beqz    $t9,.Lssl_ri
+     nop
+    spt_record SPT_PRE,$t7,$t8,$a1
+.Lssl_ri:
+    lui     $t9,0xa470
+    b       .Lssa_spill
+     lw     $s3,16($t9)
+    .balign 32
+ssl_end:
 
 sdt_head:
     mfc0    $v0,$9

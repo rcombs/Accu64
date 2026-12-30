@@ -288,6 +288,7 @@ static void ssf_capture(struct accu_result *result)
 #include "si_serial_sp_fetch.inc"
 #include "si_serial_poll_turn.inc"
 #include "si_sample_aperture.inc"
+#include "si_sample_late.inc"
 #include "si_serial_first_return.inc"
 
 /* Does an accepted direct PIF word change unrelated cache refill after
@@ -330,6 +331,10 @@ static void si_serial_refill(struct accu_result *result)
         p->flags = SSF_BAD_SETUP;
         accu_exact(result, p->flags, 0);
         accu_after_cleanup(ssf_capture);
+        return;
+    }
+    if (profile == SSL_FORWARD || profile == SSL_REVERSE) {
+        ssl_run(result, profile, origin, p->saved_word, p->initial_status);
         return;
     }
     if (profile) {
@@ -424,3 +429,16 @@ static void si_serial_refill(struct accu_result *result)
 }
 
 #undef SSF_PACKET
+
+static const struct accu_parameter_range ssf_ranges[] = {
+    {SFO_FORWARD, SFO_REVERSE, 1, "Serial refill reciprocal scope"},
+    {SFE_SCOPE, SFE_SCOPE, 1, "Serial fetch and sample aperture"},
+    {SSL_FORWARD, SSL_REVERSE, 1, "SI write slot and local interrupt sample"},
+};
+
+static const struct accu_parameters ssf_parameters = {
+    .ranges = ssf_ranges,
+    .range_count = sizeof ssf_ranges / sizeof ssf_ranges[0],
+};
+
+const struct accu_test_meta accu_meta_2871 = {.parameters = &ssf_parameters};
