@@ -5216,6 +5216,48 @@ and `06044d1bea04156b5609504ed23a860270038b0634ec1163c43687f099fd667e`.
 The addressed request SHA-256 is
 `d6a3be068786fe63a699b83ca05eda5f44ab8b36ac77fda8c6f1235ed9fa01af`.
 
+## SOP1 fixed-PC Default retirement flanks
+
+On the original NTSC Expansion Pak console, the unchanged #2856
+compact passed 168 visits and took 171.395 ms in the USB menu
+preflight. Both disputed +8 pad-zero slot-24 reads returned
+`0xff8`. Two calibration boots of the controlled SOP1 worker
+read old at that tap with CPU phase 1, BANK 0 and no extra
+launch clocks. The release was 5,539 CPU clocks after the last
+new-BANK read. A three-clock-later visit in the same phase and
+BANK read new with the same coarse Cause aperture of
+1,056–1,072 quarter Count. The old SOP1 cut scorer rejects the
+earlier physical result.
+
+The calibrated dense observer also read new at the earlier
+5,539-clock lead in that phase and BANK. Its release-to-BANK and
+Cause apertures overlapped the coarse zero. The final reverse
+sweep found more old +8 slot-24 values with that lead, in
+phase 1 with the coarse observer and phase 4 with the dense
+observer, both at BANK 1. The exact internal retirement cut
+and its relation to refresh remain unresolved.
+
+The final ROM passed all 180 visits in each compact order
+and all 768 visits in each full order. The unselected #2856
+Default row passed in 194.048 ms from USB command to test end.
+Every order covers all six CPU issue phases and both BANK
+polarities. Default uses the original Cause grid and checks
+old through slot 23 at +5, new at slot 25 at +8, and new at
+slots 22 and 24 at +10 with pad one. The full scope also
+checks the marker using the dense two-clock Cause aperture.
+At +8, the ROM retains both valid slot-24 words as telemetry.
+
+The ROM replay rejects wrong phase at each visit, misplaced
+markers in both observer modes, and early or late length
+values at the scored flanks. It also rejects a stale DMA
+cursor, corrupt payload or guard, and a retained IRQ after
+acknowledgement. Both pinned native builds read old at the
+same three compact new flanks. Physical controls with matching
+phase, BANK, release lead and Cause aperture read `0xff8`
+at all three. The TAS-Mini validation archive
+`sop1-phase-complete-default-550d069cd67e-scoped` retains the
+raw capture matrix, selected ROMs and scorer replay.
+
 ## SMP1 isolated SP interrupt marker
 
 Two additional direct SummerCart64 NTSC Expansion Pak boots
