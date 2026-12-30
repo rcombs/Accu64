@@ -3394,7 +3394,7 @@ python3 -B tools/check_pi_delivery_refresh.py capture.bin --check
 #### PI refresh prefix ladder
 
 #1443 profiles `0xC7` and `0xC8` measure all 32 successive
-128-byte prefixes at +2144 and +2170 Count from the rising RI
+128-byte prefixes at +2144 and +2172 Count from the rising RI
 BANK sample. The source is cartridge `0x1006c980`, the destination
 is physical `0x1e8800` and Domain 1 uses `40/12/07/03`.
 The quiet offer precedes the final-buffer refresh crossover and the
