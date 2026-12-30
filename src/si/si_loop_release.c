@@ -335,6 +335,7 @@ static void grade(struct accu_result *result, struct slr_packet *p)
 #include "si_release_redirect.inc"
 #include "si_target_supply.inc"
 #include "si_supply_context.inc"
+#include "si_guarded_offer.inc"
 #include "si_word_competition.inc"
 
 static void si_loop_release(struct accu_result *result)
@@ -366,6 +367,10 @@ static void si_loop_release(struct accu_result *result)
     }
     if (argument == SCX_FORWARD || argument == SCX_REVERSE) {
         scx_sweep(result, argument);
+        return;
+    }
+    if (argument == GSO_FORWARD || argument == GSO_REVERSE) {
+        gso_sweep(result, argument);
         return;
     }
     if (argument >= SLW_WITNESS_FORWARD && argument <= SLW_LOCAL_REVERSE) {
@@ -422,6 +427,7 @@ static const struct accu_parameter_range ranges[] = {
     {RSC_FORWARD, RSC_REVERSE, 1, "Cached SI store timing before or in the redirect delay slot"},
     {SUL_FORWARD, SUL_REVERSE, 1, "SI release with independent first and second target cache lines"},
     {SCX_FORWARD, SCX_REVERSE, 1, "SI reply and release apertures across a shifted reference"},
+    {GSO_FORWARD, GSO_REVERSE, 1, "Cached SI store and recovery from a recognized PIF guard"},
     {SLW_WITNESS_FORWARD, SLW_WITNESS_REVERSE, 1, "Independent RSP register and DMA visibility witnesses"},
     {SLW_COMMAND_FORWARD, SLW_COMMAND_REVERSE, 1, "Cached SI word release across RSP register offers"},
     {SLW_DATA_FORWARD, SLW_DATA_REVERSE, 1, "Cached SI word release across SP DMA returns"},

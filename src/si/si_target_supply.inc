@@ -71,18 +71,9 @@ static unsigned sul_check_tags(const struct sul_row *row)
     return 0;
 }
 
-static unsigned sul_check_opening(const struct sul_row *row, unsigned route, uint32_t origin)
+static unsigned sul_check_target(const struct sul_row *row, unsigned route, int half)
 {
-    const struct swe_row *const r = &row->sample;
-    const struct slr_trace *const t = &r->t;
-    const int half = reference_phase(t, origin) & 1;
-    const int prior = 2 * (int32_t)(t->idle - t->reference[0]);
-    /* The independent gate can stay fixed through multiple whole
-       periods of prior-read deferral. Preserve the realized class. */
-    if (2 * (int32_t)(t->offer - t->reference[0]) != SWE_EPOCH + (int)r->slot + 2 ||
-        prior < SWE_PRIOR_RETURN || (prior - SWE_PRIOR_RETURN) % SWE_PERIOD)
-        return BAD_PHASE;
-
+    const struct slr_trace *const t = &row->sample.t;
     const int first = 2 * (int32_t)(row->stamps[0] - t->offer);
     const int second = 2 * (int32_t)(row->stamps[1] - t->offer);
     if (row->state == SUL_WARM) {
@@ -98,6 +89,21 @@ static unsigned sul_check_opening(const struct sul_row *row, unsigned route, uin
         return SUL_BAD_TIMING;
     }
     return 0;
+}
+
+static unsigned sul_check_opening(const struct sul_row *row, unsigned route, uint32_t origin)
+{
+    const struct swe_row *const r = &row->sample;
+    const struct slr_trace *const t = &r->t;
+    const int half = reference_phase(t, origin) & 1;
+    const int prior = 2 * (int32_t)(t->idle - t->reference[0]);
+    /* The independent gate can stay fixed through multiple whole
+       periods of prior-read deferral. Preserve the realized class. */
+    if (2 * (int32_t)(t->offer - t->reference[0]) != SWE_EPOCH + (int)r->slot + 2 ||
+        prior < SWE_PRIOR_RETURN || (prior - SWE_PRIOR_RETURN) % SWE_PERIOD)
+        return BAD_PHASE;
+
+    return sul_check_target(row, route, half);
 }
 
 static unsigned sul_grade(const struct sul_row *row, const struct rsc_arm *arm,

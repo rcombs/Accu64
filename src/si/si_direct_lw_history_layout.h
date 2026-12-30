@@ -25,6 +25,10 @@
 #define DLH_RI_PAUSED 16
 #define DLH_PAUSE_START 20
 #define DLH_PAUSE_END 24
+/* DLH1 v3 records an enabled interval in the same live slots. */
+#define DLH_RI_AFTER DLH_RI_PAUSED
+#define DLH_SAMPLE_START DLH_PAUSE_START
+#define DLH_SAMPLE_END DLH_PAUSE_END
 #define DLH_ORIGIN 28
 #define DLH_GUARD_RING 32
 #define DLH_VISITS (DLH_GUARD_RING + DLH_GUARDS * 16)

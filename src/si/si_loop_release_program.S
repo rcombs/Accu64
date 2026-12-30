@@ -1,7 +1,10 @@
 #include "si_loop_release_layout.h"
 #include "si_word_edges_layout.h"
 #include "si_target_supply_layout.h"
+#include "si_guarded_offer_layout.h"
+#include "si_direct_lw_history_layout.h"
 #include "si_serial_phase.inc"
+#include "si_pxs_history.inc"
 #include "rdram/sru_refresh_poll.inc"
 
     .set push
@@ -361,10 +364,15 @@ slp_cached_end:
     .globl swe_worker, swe_end, swe_store, swe_observe, swe_read
     .globl swe_status, swe_mi, swe_sham, swe_cut
     /* Both workers share the same store PC, epoch gates, and observer. */
-    .macro swe_image name, routes, supply=0
+    .macro swe_image name, routes, supply=0, guarded=0
 \name\()_worker:
+    .if \guarded
+    b       .Lswe_offer\@
+     move   $t8,$ra
+    .else
     b       .Lswe_prior\@
      nop
+    .endif
     /* Preserve the cached SLP2 SW PC and its IMEM target at +8. */
 .Lswe_offer\@:
     mfc0    $t0,$9
@@ -418,9 +426,11 @@ slp_cached_end:
     addu    $v1,$v1,$k1
     srl     $v0,$v1,1
     addu    $v0,$v0,$s3
-    .if \supply
+    .if \supply && !\guarded
     .globl sul_observer_base
 sul_observer_base:
+    .elseif \guarded
+gso_observer_base:
     .endif
     lui     $k1,0xa430
     bal     .Lswe_gate\@
@@ -440,6 +450,35 @@ sul_observer_base:
     .if \supply
     sw      $s6,SUL_TARGET_STAMPS($a0)
     sw      $s7,SUL_TARGET_STAMPS+4($a0)
+    .endif
+    .if \guarded
+    /* Keep the first observer bracket in t5/t6 and its payload in
+       v0. Four independent word reads follow within a serial word
+       of the preceding close. The live trace was warmed in full. */
+    .globl gso_recovery
+gso_recovery:
+    nop
+     nop
+    li      $a1,SLR_PIF
+    addiu   $s6,$a0,GSO_RECOVERY
+    addiu   $s7,$a0,GSO_TRACE_BYTES
+.Lgso_read\@:
+    si_count_taps $t1,$a2,$k0
+    lw      $v1,4($a1)
+    or      $v1,$v1,$zero
+    si_count_taps $t3,$t4,$a3
+    sw      $t1,0($s6)
+    sw      $a2,4($s6)
+    sw      $k0,8($s6)
+    sw      $t3,12($s6)
+    sw      $t4,16($s6)
+    sw      $a3,20($s6)
+    sw      $v1,24($s6)
+    addiu   $s6,$s6,GSO_READ_BYTES
+    bne     $s6,$s7,.Lgso_read\@
+     nop
+    .globl gso_skip_recovery
+gso_skip_recovery:
     .endif
     move    $t0,$t2
     b       .Lswe_return\@
@@ -473,6 +512,11 @@ sul_observer_base:
 
     .globl sul_worker, sul_end, sul_store, sul_read, sul_jump, sul_after_jump
     swe_image sul, 1, 1
+    .globl gso_worker, gso_end, gso_store, gso_read, gso_jump, gso_after_jump, gso_observe
+    .globl gso_observer_base
+    swe_image gso, 1, 1, 1
+
+#include "si_guarded_offer_caller.inc"
 
     .globl sul_target_image, sul_target_image_end, sul_status
 sul_target_image:

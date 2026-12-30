@@ -1,3 +1,5 @@
+#include "si_pxs_history.h"
+
 #define DLH_TEXT __attribute__((noipa, section(".text.accu64.after_scopes.final.460.si_direct_lw_history")))
 
 enum {
@@ -13,12 +15,12 @@ struct dlh_sample {
     uint32_t open[3], close[3], data, reserved;
 };
 
-struct dlh_guard {
-    uint32_t close[3], data;
-};
-
 struct dlh_live {
-    uint32_t payload, steps, history, ri_before, ri_paused, pause_start, pause_end, origin;
+    uint32_t payload, steps, history, ri_before;
+    union { uint32_t ri_paused, ri_after; };
+    union { uint32_t pause_start, sample_start; };
+    union { uint32_t pause_end, sample_end; };
+    uint32_t origin;
     struct dlh_guard guard[DLH_GUARDS];
     struct dlh_sample sample[DLH_READS];
 };
@@ -78,29 +80,7 @@ static DLH_TEXT bool dlh_quiet(const struct dlh_bus *b)
 
 static DLH_TEXT const uint32_t *dlh_reference(const struct dlh_live *t, unsigned entry)
 {
-    if (t->steps < DLH_GUARDS - 1)
-        return NULL;
-
-    /* Rebuild the signature from the retained ring, oldest to newest. */
-    uint32_t history = 0;
-    const struct dlh_guard *previous = &t->guard[(t->steps + 1) % DLH_GUARDS];
-    if (!puc_taps(previous->close) || previous->data != t->payload)
-        return NULL;
-    for (unsigned i = 2; i <= DLH_GUARDS; ++i) {
-        const struct dlh_guard *const g = &t->guard[(t->steps + i) % DLH_GUARDS];
-        const uint32_t ticks = g->close[0] - previous->close[0];
-        const unsigned periods = (ticks + DLH_PERIOD / 4) / (DLH_PERIOD / 2);
-        if (!puc_taps(g->close) || g->data != t->payload || periods < 31 || periods > 33 ||
-            ticks - periods * (DLH_PERIOD / 2) + 2 > 4)
-            return NULL;
-        history = (history << (periods - 30)) | ((1u << (periods - 31)) - 1);
-        previous = g;
-    }
-    if ((history & 0x0fffffff) != t->history ||
-        (t->history != pxs_history[entry][0] && t->history != pxs_history[entry][1]))
-        return NULL;
-
-    return previous->close;
+    return si_pxs_reference(t->guard, t->steps, t->payload, t->history, pxs_history[entry]);
 }
 
 static DLH_TEXT unsigned dlh_grade(struct dlh_row *r, const struct prb_group *w)
@@ -130,8 +110,8 @@ static DLH_TEXT unsigned dlh_grade(struct dlh_row *r, const struct prb_group *w)
     unsigned flags = 0;
     if ((unsigned)age - r->age >= DLH_PHASES || advance != (int)r->step ||
         r->phase != r->phase_requested || aperture < 32 || aperture > 64 ||
-        (t->ri_before ^ t->ri_paused) != DLH_RI_ENABLE ||
-        first->open[0] - t->pause_start < 256 || t->pause_end - t->pause_start > 24000)
+        !(t->ri_before & DLH_RI_ENABLE) || ((t->ri_before ^ t->ri_after) & ~DLH_RI_BANK) ||
+        first->open[0] - t->sample_start < 256 || t->sample_end - t->sample_start > 24000)
         flags |= DLH_PHASE;
 
     /* Resolve whole words from the original reference. The phase
@@ -188,7 +168,7 @@ static DLH_TEXT void si_direct_lw_history(struct accu_result *result, unsigned p
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet), sizeof *p);
     memset(p, 0, sizeof *p);
     p->magic = DLH_MAGIC;
-    p->version = 2;
+    p->version = 3;
     p->profile = profile;
     p->stride = sizeof(struct dlh_row);
     p->pc = DLH_CODE + 4 * (dlh_lw - dlh_image);

@@ -129,24 +129,12 @@ static int swe_half(uint32_t first, uint32_t middle, uint32_t last)
     return last - first == 3 && (hop == 1 || hop == 2) ? (int)hop - 1 : -1;
 }
 
-static unsigned swe_sample_visit(struct swe_row *r, bool posted, uint32_t tag,
+static unsigned swe_finish_visit(struct swe_row *r, bool posted, uint32_t tag,
                                  uint32_t starting_status, const uint32_t saved[WORDS])
 {
-    struct slr_trace *const t = &r->t;
-    t->worker = SLR_CACHED;
-    t->train = SWE_EPOCH + r->slot;
-    t->age = (SWE_EPOCH - r->history) / 2;
-    t->old = SWE_EPOCH + r->cut;
-    t->tag = tag;
-    r->ri_before = *ri;
-    if ((*si_status & (DMA_BUSY | IO_BUSY | SI_IRQ)) || (*mi & MI_SI))
+    const struct slr_trace *const t = &r->t;
+    if (!drain())
         return BAD_SETUP;
-    owner.changed = posted;
-    const unsigned error = ((unsigned (*)(struct slr_trace *))SLR_CALLER)(t);
-    r->ri_after = *ri;
-    if (error || !drain())
-        return BAD_SETUP;
-
     r->done_status = *si_status;
     r->done_mi = *mi;
     unsigned flags = 0;
@@ -181,6 +169,27 @@ static unsigned swe_sample_visit(struct swe_row *r, bool posted, uint32_t tag,
     r->ack_mi = *mi;
     if ((r->ack_status ^ starting_status) & SI_ERROR)
         flags |= BAD_STATUS;
+    return flags;
+}
+
+static unsigned swe_sample_visit(struct swe_row *r, bool posted, uint32_t tag,
+                                 uint32_t starting_status, const uint32_t saved[WORDS])
+{
+    struct slr_trace *const t = &r->t;
+    t->worker = SLR_CACHED;
+    t->train = SWE_EPOCH + r->slot;
+    t->age = (SWE_EPOCH - r->history) / 2;
+    t->old = SWE_EPOCH + r->cut;
+    t->tag = tag;
+    r->ri_before = *ri;
+    if ((*si_status & (DMA_BUSY | IO_BUSY | SI_IRQ)) || (*mi & MI_SI))
+        return BAD_SETUP;
+    owner.changed = posted;
+    const unsigned error = ((unsigned (*)(struct slr_trace *))SLR_CALLER)(t);
+    r->ri_after = *ri;
+    if (error)
+        return BAD_SETUP;
+    unsigned flags = swe_finish_visit(r, posted, tag, starting_status, saved);
     if (r->extra.late)
         return flags | BAD_PHASE;
     if (t->marker != saved[2] || r->extra.prior_value != saved[2])

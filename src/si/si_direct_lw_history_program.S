@@ -1,5 +1,6 @@
 #include "si_direct_lw_history_layout.h"
 #include "si_serial_phase.inc"
+#include "si_pxs_history.inc"
 
     .set push
     .set noreorder
@@ -58,21 +59,7 @@ dlh_image:
     move    $s3,$t4
     beqz    $s6,.Lnext
      addiu  $t0,$t0,-(31*DLH_PERIOD/2-2)
-    sltiu   $t1,$t0,5
-    bnez    $t1,.Lmatch
-     sll    $s5,$s5,1
-    addiu   $t0,$t0,-DLH_PERIOD/2
-    sltiu   $t1,$t0,5
-    bnez    $t1,.Lblocked
-     addiu  $t0,$t0,-DLH_PERIOD/2
-    sltiu   $t1,$t0,5
-    beqz    $t1,.Loff_grid
-     nop
-    sll     $s5,$s5,1
-    ori     $s5,$s5,1
-.Lblocked:
-    sll     $s5,$s5,1
-    ori     $s5,$s5,1
+    si_pxs_accumulate $t0,$t1,$s5,.Lmatch,.Loff_grid
 .Lmatch:
     sltiu   $t0,$s6,DLH_GUARDS-1
     bnez    $t0,.Lnext
@@ -94,19 +81,12 @@ dlh_image:
 .Lfound:
     sw      $s6,DLH_STEPS($a0)
     sw      $t1,DLH_HISTORY($a0)
-    /* Disable future refreshes only after the local reference. The
-       scheduled opening leaves time for a refresh already in flight.
-       Do not read RI during the five-read train. */
+    /* Keep refresh enabled. A matched PIF guard does not identify a
+       safe RI store window. Sample RI at the endpoints only. */
     lw      $s2,0($s1)
     sw      $s2,DLH_RI_BEFORE($a0)
-    lui     $t0,DLH_RI_ENABLE>>16
-    xor     $s7,$s2,$t0
     mfc0    $t0,$9
-    sw      $s7,0($s1)
-    sync
-    lw      $t1,0($s1)
-    sw      $t1,DLH_RI_PAUSED($a0)
-    sw      $t0,DLH_PAUSE_START($a0)
+    sw      $t0,DLH_SAMPLE_START($a0)
 
     /* Select the requested DPC-relative LW phase without moving the
        offer into another PIF word. The word age is a multiple of
@@ -169,9 +149,9 @@ dlh_lw:
     li      $v0,DLH_LATE_GATE
 .Lrestore:
     mfc0    $t0,$9
-    sw      $s2,0($s1)
-    sync
-    sw      $t0,DLH_PAUSE_END($a0)
+    lw      $t1,0($s1)
+    sw      $t1,DLH_RI_AFTER($a0)
+    sw      $t0,DLH_SAMPLE_END($a0)
     b       .Lreturn_registers
      nop
 .Lpayload_error:

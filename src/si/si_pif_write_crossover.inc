@@ -166,9 +166,11 @@ static PXR_TEXT bool pxr_slot(const volatile struct pxr_trace *t, unsigned slot)
 
 /* A 28-word suffix just before the main loop. Each row accepts
    both I/O paths. Bit zero is the last word before the guard. */
+#include "si_pxs_history.h"
+
 static const uint32_t pxs_history[][2] = {
-    {0x0850201, 0x0950215}, {0x10a0402, 0x12a042a},
-    {0x2140804, 0x2540854}, {0x4281008, 0x4a810a8},
+    SI_PXS_HISTORY_75, SI_PXS_HISTORY_76,
+    SI_PXS_HISTORY_77, SI_PXS_HISTORY_78,
     {0x2500850, 0x2500950}, {0x4a010a0, 0x4a012a0},
 };
 
@@ -265,11 +267,7 @@ static unsigned pxs_alternate_age(const volatile struct pxr_row *r, unsigned ent
    InterruptA can be zero, one or two periods later. */
 static int pxs_next(int pos)
 {
-    const uint32_t blocked = 3u | (1u << 5) | (1u << 8) | (1u << 12) |
-                             (1u << 21) | (1u << 24) | (1u << 26);
-    while (pos >= 0 && (blocked & (1u << pos)))
-        ++pos;
-    return pos;
+    return si_pxs_next(pos);
 }
 
 static PXR_TEXT bool pxs_grade(const volatile struct pxr_row *r, unsigned entry)
