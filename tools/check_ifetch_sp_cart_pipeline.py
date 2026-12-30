@@ -54,7 +54,8 @@ def decode(data):
                          drain=[pre_sync, post_sync], value=value, source=source, dest=dest, done=bool(done),
                          bank_age=[delta(opening[2], edge[1]), delta(opening[2], edge[0])],
                          open_to_entry=delta(entry, opening[2]), open_to_exit=delta(terminal, opening[2]),
-                         exit_to_return=delta(closing[0], terminal), return_to_drain=delta(post_sync, closing[0]),
+                         exit_to_return=delta(closing[0], terminal), exit_to_drain=delta(post_sync, terminal),
+                         return_to_drain=delta(post_sync, closing[0]),
                          sync_count=delta(post_sync, pre_sync),
                          return_clocks=2 * delta(closing[0], opening[2]) + close_half - open_half))
     return dict(selector=selector, flags=flags, elapsed=elapsed, origin=origin, expected=expected,

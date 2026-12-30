@@ -4150,6 +4150,76 @@ phases, and data witnesses for host comparison.
 
 [Console qualification](qualification/memory-map.md#cwh1-dense-cartridge-launch-and-return)
 
+
+### Halted-IMEM cartridge copy duration and equal prefixes
+
+CPD1 uses #1457 selectors `150` and `151` after a standard boot.
+Both worker layouts enter halted IMEM at `0xa4001800` and use the
+same final return PC. One puts the DMEM SW in the branch delay
+slot and redirects to the second trip with zero, one or two
+independent fetch slots before its cartridge LW. The other uses
+six consecutive instruction slots per word and puts the SW in
+one of its last three slots. It has no redirect between words.
+The PI LW stays at the same PC within each matched group. At
+each SW position, the loaded operand, independent prime,
+same-slot NOP and register-operation arms keep the rest of
+the instruction sequence fixed.
+
+The caller blanks scanout across an empty field, parks VI, and
+uses H_SYNC and LEAP 4095 with automatic refresh enabled. It
+measures the rising BANK bracket before launch and uses the
+guarded DPC Count reference for the six launch residues. Both
+Count triplets, the worker entry and terminal taps, and the
+cached return's two SYNC taps survive in the packet. The
+specified interval spans the last opening tap through the
+first cached return tap. The ROM grades the worker terminal
+and the SYNC taps independently. It verifies fixed PI timing
+`40/12/07/03`, both ending addresses, the loaded value, all
+destination words and guards, and the entire IMEM image.
+
+The matrix covers 1, 2, 4, 8 and 16 words. First and repeated
+two- and sixteen-word copies use the same worker image and
+PI source, a new BANK alignment, and separately guarded
+destinations with the same alignment. The short-to-long
+difference is checked for both calls. The open-to-return
+score also checks each copy against its own absolute duration,
+so drift shared by both calls still fails. The reference uses
+30 CPU clocks per IMEM slot, 213 added by the same-page PI LW,
+and three for the DMEM SW. An adjacent SW-to-PI-LW adds
+another three per handoff. A gap removes this handoff cost.
+The taken loop pays another 30 CPU clocks for each inserted
+slot. The last word has no following LW.
+
+Separate launches replace the first instruction fetched after
+the SW, the following cartridge LW, or its successor with a
+Count-and-return suffix. Each cut preserves its preceding
+instructions. The first-fetch comparison includes a
+four-clock increase from opening to return with a store.
+With a gap, the cut before the second load shows a three-clock
+shift. The cut after the second LW includes six
+clocks for the adjacent case and three with a gap. The
+independent prime and loaded operands give the same quiet
+timing. These are CPU-visible timings at the cut and return.
+The internal address offer and cartridge reply edges remain
+unresolved at this resolution.
+
+A sweep at later BANK ages and the 64-word copies with and
+without an IMEM caller retain brackets and data checks. Their
+crossing durations are observational. Quiet eligibility is
+computed from the opening bracket and predicted timing so
+an unexpectedly long visit cannot remove its own score.
+Absolute PI timing is tied to the known direct SummerCart64
+configuration. The ROM still grades data on other cartridge
+configurations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cpd-forward.z64 1457 150
+python3 -B tools/scope_mailbox.py select accu64.z64 cpd-reverse.z64 1457 151
+python3 -B tools/check_ifetch_sp_cart_pipeline.py forward/mailbox.bin --result forward/receipt.json
+```
+
+[Console qualification](qualification/memory-map.md#cpd1-halted-imem-cartridge-copy)
+
 ### UWR1 Count before a warm redirect
 
 **#2516 UWR1** follows the uncached wrapper in #1528 and the
