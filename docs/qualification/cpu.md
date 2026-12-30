@@ -9930,6 +9930,27 @@ observational.
 
 [Scoped ROMs, packets and signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-watch-timing-grade-89fcec3d834d-scoped/README.md>)
 
+### IWP1 portable BANK crossing
+
+Two reciprocal direct-SC64 boots passed all 840 visits apiece for #4058
+selectors `8` and `9`. The unchanged `2` holdout passed 44 visits.
+At matching guarded launch and measured closing phases, the register
+slot moves the first resumed IMEM Count from 52–53 to 90–93 Count
+between the programmed `−232` and `−64` offsets. The paired increase is
++37…+39 forward and +39…+40 reverse. The hot jump and ERET controls
+move 0 Count in both directions. The two-hit IMEM visitor independently
+moves +38…+40 and +36…+41 Count with a register-held closing stamp.
+
+This reproduces the large near-edge step before the first resumed IMEM
+Count without the uncached closing store or a second exception. The
+uncached store still changes the absolute IMEM bracket. The raw BANK
+intervals straddle the near edge in some phases and do not identify the
+internal grant. The six retained warm packets bound the original fetch
+between the closing and second-vector stamps. Their absolute warm
+acquisition timing remains unresolved.
+
+[ROMs, independent packets, matched contrasts and prior warm fit](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-reissue-to-first-service-384dc51dcb25-scoped/README.md>)
+
 ## SRW1 phase-matched CPU read-to-store handback
 
 [#4062 SRW1](../cpu.md#cpu-read-to-store-handback) passed all 1,800
