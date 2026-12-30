@@ -3723,6 +3723,51 @@ checks apply to all visits.
 python3 -B tools/check_ifetch_sp_slip.py mailbox.bin --check --rows
 ```
 
+#### Second-edge SP acquisition cuts
+
+#1457 SLT1 uses the SLP1 entry and return code with alternating
+twelve- and sixteen-instruction trips. The cut images copy successive
+pairs at a fixed instruction alignment and preserve the long trip's
+taken branch and delay slot. Each launch runs through a complete
+prefix before the first Count read at its own cut. Complete copied and
+original loop arms provide controls for the copied branch targets.
+
+| Selectors | Scope |
+| --- | --- |
+| `148/149` | Stock cadence, cut before the long-trip load and after the load, XOR, store and following ALU |
+| `14a/14b` | Same operation cuts at H_SYNC and LEAP 2047, a 2048-dot line with scanout closed |
+| `14c/14d` | Four, 16 and 256 stock opportunities in the original loop, plus early fetch-only controls |
+| `14e/14f` | Stock cadence, cuts around the second crossing before the redirect and long-trip load |
+
+Each pair runs reciprocal visit order. Stock cuts sweep requested ages
+1958 through 1962 CPU clocks at DPC-relative phase 5 with fixed edge
+ordinal parity. The packet also retains the guard-relative BANK polarity.
+Independent and dependent XOR arms share the dependent
+prefix and perform the same number of DMEM accesses. The displaced arm
+moves the load, XOR and store one instruction later. The sham replaces
+the store with a register operation. The subject trip's store uses a
+second guarded word, making it visible independently of all earlier
+stores. Separate one-edge visits hold the opening schedule and terminate
+before the second edge. The short paused/enabled control uses the same
+bounded RI guard and recovery as SLP1.
+
+The ROM checks data, instruction image, trip counter, checksum, SP and
+RI state, independently witnessed openings and restoration. It grades
+quiet cuts and fetch-only visits where the entire edge bracket selects
+one qualified timing. The decoder compares observed mixed results at
+the same guard-relative polarity where both edge brackets overlap, preserving both durations
+when the same cell yields multiple outcomes. It also applies the
+short-window fetch model to 4, 16 and 256 opportunities using the
+independently measured period and carries each possible displacement
+into the next edge. A second prediction seeds the trajectory with
+measured two-edge mixed runs whose brackets overlap the holdout's
+first two edges. Both predictions test the transfer of the fetch
+rule to later mixed accesses.
+
+```sh
+python3 -B tools/check_ifetch_sp_two_edge.py --check --rows forward/mailbox.bin reverse/mailbox.bin
+```
+
 #### SP instruction and data memory turnaround
 
 #1457 SIP1 reuses the ten-trip straight instruction layout from

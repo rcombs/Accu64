@@ -85,17 +85,53 @@ def fetch_windows(interval, phase):
     return stalls
 
 
-def predict_train(packet, row, carry):
+def predict_train(packet, row, carry, *, skip=0, seeds=(0,)):
     # No measured total enters this recurrence. Marginal edge
     # projections can overcount mutually incompatible trajectories.
-    live = {0}
-    for lo, hi in edge_intervals(packet, row):
+    live = set(seeds)
+    for index, (lo, hi) in enumerate(edge_intervals(packet, row)):
+        if index < skip:
+            continue
         next_live = set()
         for accrued in live:
             shift = 2 * accrued if carry else 0
             next_live.update(accrued + s for s in fetch_windows((lo - shift, hi - shift), row["phase"]))
         live = next_live
     return sorted(live)
+
+
+def overlap(a, b):
+    return max(a[0], b[0]) <= min(a[1], b[1])
+
+
+def mixed_transfer(packets):
+    """Seed the prediction from matched two-edge original-loop rows.
+
+    Continue with the fetch exposure rule only as a transfer hypothesis.
+    Keep each seed allowed by the measured brackets and report absent
+    controls rather than borrowing a different launch or BANK parity.
+    """
+    short = defaultdict(list)
+    holdouts = []
+    for packet in packets:
+        for row in packet["rows"]:
+            if not row["arm"] or row["shape"] != 1 or row["cut_slot"]:
+                continue
+            key = (packet["horizontal"], row["arm"], row["phase"], row["age"], row["polarity"])
+            if row["edges"] == 2:
+                short[key].append(row)
+            elif row["edges"] > 2:
+                holdouts.append((packet, row, key))
+    comparisons = []
+    for packet, row, key in holdouts:
+        first, second = list(edge_intervals(packet, row))[:2]
+        seeds = sorted({r["excess"] for r in short[key]
+                        if overlap(r["guest_edge"], first) and overlap(r["last_edge"], second)})
+        prediction = predict_train(packet, row, True, skip=2, seeds=seeds)
+        comparisons.append(dict(profile=packet["profile"], row=row["index"], arm=row["arm"], edges=row["edges"],
+                                polarity=row["polarity"], seeds=seeds, predicted=prediction, observed=row["excess"],
+                                overlap=row["excess"] in prediction if seeds else None))
+    return comparisons
 
 
 def expected(packet, row):
@@ -157,16 +193,13 @@ def compare_sweeps(packets):
                 key = (packet["horizontal"], row["phase"], row["parity"], row["age"], row["cut_slot"])
                 cells[key].append(row)
 
-    def overlaps(first, second, field):
-        a, b = first[field], second[field]
-        return max(a[0], b[0]) <= min(a[1], b[1])
-
     report = []
     for (cadence, phase, parity, age, cut), rows in sorted(cells.items()):
         times = defaultdict(lambda: defaultdict(set))
         for row in rows:
             if any(other["arm"] == 2 and row["polarity"] == other["polarity"] and
-                   overlaps(row, other, "guest_edge") and overlaps(row, other, "last_edge") for other in rows):
+                   overlap(row["guest_edge"], other["guest_edge"]) and
+                   overlap(row["last_edge"], other["last_edge"]) for other in rows):
                 times[row["polarity"]][row["arm"]].add(row["excess"])
         for polarity, matched in sorted(times.items()):
             report.append(dict(cadence=cadence, phase=phase, parity=parity, polarity=polarity, age=age, cut=cut,
@@ -184,6 +217,7 @@ def main():
     try:
         packets = {str(path): decode(path.read_bytes(), args.markers) for path in args.packets}
         sweeps = compare_sweeps(packets.values())
+        mixed = mixed_transfer(packets.values())
         for packet in packets.values():
             if args.check:
                 packet["coverage"] = check(packet)
@@ -192,7 +226,7 @@ def main():
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
-    print(json.dumps(dict(packets=packets, sweeps=sweeps), indent=2))
+    print(json.dumps(dict(packets=packets, sweeps=sweeps, mixed_transfer=mixed), indent=2))
     return 0
 
 
