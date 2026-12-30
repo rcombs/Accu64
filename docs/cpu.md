@@ -2966,6 +2966,63 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sps-aperture.z64 4066 8
 python3 -B tools/check_sp_serial_aperture.py mailbox.bin --check --json aperture.json
 ```
 
+#### Instruction supply across the PIF write
+
+SPS1 selectors `0x0a`–`0x0f` route the same neutral post through
+a branch from warmed cached code or halted IMEM. Selectors
+`0x0a/0x0b` start with the SW in an IMEM branch delay slot.
+Selectors `0x0c/0x0d` start with the SW in the cached copy and
+include a transition from IMEM to that cached branch. Selectors
+`0x0e/0x0f` put the SW immediately before the IMEM branch.
+Each pair uses reciprocal order. The branch targets are bytewise
+copies in cached memory and IMEM. They return to the same
+warmed observer after one or five neutral target instructions.
+
+The preceding dependent PIF read supplies the serial reference.
+The runner waits at least 2,048 Count ticks after that reference
+before acquiring a fresh BANK bracket. The Count gate realizes
+all six guarded DPC openings in each selected serial window.
+Separate replacements measure the branch PC, SW PC
+and first target PC. Each replacement preserves the rest of
+its arm's instruction stream through that cut. The register
+arms take one SI_STATUS or MI.SI load. The untapped reply takes
+one PIF data load at the common cached gate, 439 CPU clocks
+after the opening stamp. No-store controls perform the same
+branches and reads.
+
+In the delay-slot fixture, switching the target from cached
+code to IMEM adds 58 clocks to the IMEM-source SW-PC cut.
+The shift is 56–58 clocks from a cached branch. The branch-PC
+replacement has no active target fetch, so its timestamp is
+an independent control. With the SW before the branch, both
+IMEM-source routes agree at +89, +88 and +90 clocks for the
+three CPU/RCP residues. A posted SW adds four clocks to the
+first IMEM target cut in the delay-slot fixture and three
+clocks in the SW-first fixture. The first instruction after
+the SW in that fixture is the IMEM branch. Its replacement
+captures a four-clock posted delay with either destination.
+The cached target cut has zero posted excess.
+
+The SW-first routes both reach the 5,483-clock early reply
+floor at projected offer 153 and the 5,579-clock floor from
+offer 156 in the sampled transition. These absolute spans
+use the common serial epoch and the same cached reply gate.
+The measurements separate the target fetch penalty from the
+earliest PIF reply. The short and long IMEM targets share
+their early reply floors. Individual taps and replies near
+the serial step remain observations. The ROM checks the
+independent Count cuts, matched sham and settled status,
+the original-slot busy taps on the IMEM delay-slot routes,
+and the one-period reply floor past the phase guard.
+The test uses the explicitly selected cold neutral-PIF
+fixture. The compact Default row times the RDRAM path.
+[Console qualification](qualification/cpu.md#sps1-instruction-supply-across-a-neutral-pif-write)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sps-after-offer.z64 4066 e
+python3 -B tools/check_sp_serial_aperture.py mailbox.bin --check --json after-offer.json
+```
+
 ### MI mask reads and the context-store dependency
 
 **#2458 MIM1** compares MI_VERSION, MI_INTR and MI_INTR_MASK with the
