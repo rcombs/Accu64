@@ -261,11 +261,12 @@ extern void accu_rsp_foreground_dispatch(struct accu_result *result);
 
 static const struct accu_parameter_range ranges_1516[] = {
     {RVI_SCOPE, SEM_SCOPE, 4, "Scope"},
+    {SVW_FORWARD, SVW_REVERSE, 1, "Posted stores, marker, and semaphore"},
 };
 
 static const struct accu_parameters parameters_1516 = {
     .ranges = ranges_1516,
-    .range_count = 1
+    .range_count = sizeof ranges_1516 / sizeof *ranges_1516,
 };
 
 const struct accu_test_meta accu_meta_1516 = {

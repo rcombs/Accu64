@@ -455,6 +455,7 @@ static void hfp_dispatch_other(struct accu_result *result);
 #include "rsp_halt_phase.inc"
 #include "rsp_cop2_issue.inc"
 #include "rsp_semaphore.inc"
+#include "rsp_semaphore_visibility.inc"
 
 static RFR_TEXT(dispatch_other) void rfr_dispatch_other(struct accu_result *result)
 {
@@ -512,6 +513,8 @@ RVI_TEXT(dispatch) void accu_rsp_foreground_dispatch(struct accu_result *result)
         rci_run(result);
     else if (accu_test_argument() == SEM_SCOPE)
         sem_run(result);
+    else if (accu_test_argument() == SVW_FORWARD || accu_test_argument() == SVW_REVERSE)
+        svw_run(result);
     else
         rvc_dispatch_other(result);
 }

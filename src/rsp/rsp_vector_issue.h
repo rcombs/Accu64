@@ -16,6 +16,8 @@
 #define HFP_SCOPE 48
 #define RCI_SCOPE 52
 #define SEM_SCOPE 56
+#define SVW_FORWARD 57
+#define SVW_REVERSE 58
 #define RVD_RELEASE_AGE 256
 #define RVD_WAIT_AGE 24576
 #define RVI_ITERATIONS 512
@@ -28,5 +30,13 @@
 #define RVI_ACC_SAVE 0x220
 #define RVI_ACC_INPUT 0x250
 #define RVI_SCALAR_SAVE 0x280
+
+#define SVW_DMEM 0xa00
+#define SVW_RESULT 0x140
+#define SVW_MARK_SLOT 24
+#define SVW_SAVED_R1 0x150
+#define SVW_SAVED_R2 0x154
+#define SVW_BODY_BYTES 0x400
+#define SVW_ABSENT 0xffff
 
 #endif

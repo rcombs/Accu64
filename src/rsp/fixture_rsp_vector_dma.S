@@ -621,6 +621,7 @@ accu_rsb_sled_end:
     .globl accu_rvp_cpu, accu_rvp_cpu_end, accu_rvp_release, accu_rvp_offer_a, accu_rvp_offer_b
     .globl accu_rvp_phase, accu_rvp_sled_end, accu_rvp_tap
     .globl accu_rvp_after_release, accu_rvp_wait, accu_rvp_tap_open
+    .globl accu_rvp_warm_limit
 accu_rvp_cpu:
     addiu   $sp,$sp,-80
     sd      $s0,0($sp)
@@ -645,6 +646,7 @@ accu_rvp_cpu:
     lw      $k0,32($a0)              /* 0: late; 1: before release; 2: after release */
 
     li      $t0,ACCU_SCRATCH_BASE+FG_CODE_OFFSET
+accu_rvp_warm_limit:
     addiu   $t1,$t0,FG_CODE_BYTES-32
 1:  cache   0x14,0($t0)
     bne     $t0,$t1,1b
