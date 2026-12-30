@@ -2115,6 +2115,46 @@ python3 -B tools/check_reset_timing.py mailbox.bin --check
 [Console qualification](qualification/boot.md#rit1-long-queued-pif-read-train) ·
 [SM5 boot wait loop](https://github.com/GenericHeroGuy/pif-sm5-rom/blob/69dfe40baeb806271e55a3bb69733ce08b1390c3/pif.sm5.asm#L606-L632)
 
+#### Final warm direct-read phase
+
+#4057 selectors `0xa8`–`0xaa` share the DMEM tail Watch and the early
+PIF read/store pair at `0xa40015c8` and `0xa40015d0`. They retain the
+late LW at `0xa4001600`, its following store at `0xa400162c` and the
+first IPL3 Count. Only the late LW handler deadline changes, from 896
+to 920 to 944 Count after its vector opens. The command store and stock
+polls run on their ordinary path. The packet contains each realized
+handler duration. Selector `0xab` uses the tail and relocation Watches
+with the same serial observer after IPL3 entry.
+
+The late observer Watches the stock Stage 1 MODE clear at physical
+`0x04000028`, beyond the relocation copy. This starts after the first
+IPL3 stamp and before Stage 1 writes the Count ledger and resets Count.
+It disarms, saves the earlier Watch stamps, then runs the existing
+eight dependent reads of physical `0x1fc007c0` before reissuing the
+MODE clear. The same read body runs again after the warm loader has
+finished. Each train contains Count triplets and excludes PIF data.
+The decoder reports the late Watch stamps against the measured
+return grid in the original Count epoch. The settled train has its
+own Count origin.
+
+The closing Count precedes the fixed four-instruction ERET tail,
+including an uncached stamp store and SYNC. The decoder retains
+the bracket from that stamp to the next precise Watch or first IPL3
+stamp. The physical ERET instant and the split of the late LW-to-store
+interval between the LW, stock polls and subsequent instructions stay
+unresolved. Polls are neither added nor individually counted. The ROM
+grades the Watch order, deadlines, disarm, warm completion and serial
+observer chronology. The return-grid and interval comparisons are
+observational.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-tail-grid.z64 4057 a8
+python3 -B tools/check_reset_timing.py mailbox.bin --check
+```
+
+[Console qualification](qualification/boot.md#rit1-final-warm-direct-read-phase) ·
+[VR4300 Count and Watch, §§6.3.3 and 6.4.17](https://hack64.net/docs/VR43XX.pdf#page=198)
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-poll.z64 4057 1
 python3 -B tools/scope_mailbox.py select accu64.z64 rit-irq.z64 4057 2
