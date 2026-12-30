@@ -3052,6 +3052,37 @@ The scope addresses
 [Fixture](../boot.md#final-warm-direct-read-phase) ·
 [Exact cartridges, packets and signed intervals](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-tail-serial-grid-cfb3c0f219fb-scoped/README.md>)
 
+## RIT1 long read train at the warm MODE clear
+
+Two reciprocal pairs of direct SC64 starts and physical Resets passed
+#4057 selectors `c6` and `c7`. The warm trains ran at the MODE-clear
+Watch EPC `0xa40000f8` in the original Count epoch. The settled repeats
+ran after the ordinary loader with a separate Count epoch. The existing
+`ab` warm placement control and `9c` pre-exchange long train passed on
+the same ROM. Test #4057 is on demand because it requires physical Reset.
+
+| Active visit | Warm duration, CPU clocks | Warm extra words over 95 × 28 | Settled duration, CPU clocks | Settled extra words over 95 × 31 |
+| --- | ---: | ---: | ---: | ---: |
+| Forward | 257,280 | 20 | 283,104 | 4 |
+| Reverse | 257,376 | 21 | 283,488 | 8 |
+
+Every warm gap was 28 or 29 serial words. Every settled gap was 31 or
+32. Both complete warm 95-gap sequences match the post-acknowledgement
+timer forecast. The eight checkpoints alone admit seven forecast vectors
+on the forward visit and four on the reverse. The annulled controls
+recorded 6,243 CPU clocks over 95 intervals in both epochs, with identical
+checkpoint intervals in both orders. The active reoffer taps were 17–59
+Count from the preceding close, followed by four CPU clocks to the LW.
+
+The scorer replay rejected an incorrect MODE-clear EPC, minimum gaps
+below the qualified floors, an off-grid suffix, a corrupted interior gap
+residue, and an active-size delay in the annulled arm. The observed
+vectors exclude fixed 28- and 31-word warm schedules on both boots.
+The ROM permits those fixed schedules under its floor and grid checks.
+The estimated frequency of timer deferrals stays outside the verdict.
+
+[Fixture](../boot.md#long-read-train-at-the-warm-mode-clear) · [Exact ROMs, packets, scorer replay and model comparison](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-post-ack-timer-train-2c233ea1799e-scoped/README.md>)
+
 ## RIT1 head and middle BANK trains
 
 Four independent direct-SC64 cold boots and physical Resets passed the
