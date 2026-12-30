@@ -1962,6 +1962,31 @@ The addressed request SHA-256 is
 `2b633d818068e1aadaf75d83b72d29d4401b8cf1603d1ef38ff46c279ae732df`.
 [Scoped ROMs, release brackets and guard disposition](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-local-release-width-2b633d818068-scoped/README.md>)
 
+## DVR1 local release on odd and even DMA beat counts
+
+Both [#2680 beat-count pairs](../memory.md#sp-local-release-at-odd-and-even-beat-counts)
+passed on direct NTSC Expansion Pak cold boots. Each short order
+passed 2,214 visits and each long order passed 2,286. Every order
+brackets 72 edges on consecutive cuts. The guarded DPC Count
+origin covers all six phases. Opening RI BANK brackets span
+416–434 Count ticks and overlap in the matched controls. The
+last closing stamp is +579 Count from the earliest possible BANK
+rise. The Count-only replay, instruction tag audit and terminal
+payload checks pass throughout.
+
+The 8/16, 24/32, 120/128 and 136/144-byte pairs share their local
+return curves at all matched cuts. BUSY clears one or two clocks
+earlier than the dry IMEM cut at 24 and 120 bytes. It clears at
+the dry IMEM cut at the other widths. The eight-byte source shift
+preserves both edges and the matched read clocks at 24, 32 and
+120 bytes, while the terminal DRAM cursor moves eight bytes.
+
+The reciprocal 2c/2d holdouts match their archived results.
+The compact guarded phase-1 scope and normal #2680 dispatch pass.
+The requested sealed a724 and m725 archive regrade reproduces
+their original BUSY and local-return disagreements in both orders.
+[Scoped ROMs, per-phase edges and native regrade](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-local-release-parity-6d4181d5ff9e-scoped/README.md>)
+
 ## HWP1 prior-page writeback and ordered read
 
 The #2508 parameter 2 matrix holds the final dirty writeback and
