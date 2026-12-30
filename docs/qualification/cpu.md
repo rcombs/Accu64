@@ -6660,6 +6660,50 @@ skips, and zero changes in verdict. The reordered
 The standalone test-end marker arrived after 118.556 ms.
 The host suite ran 180 tests with 10 optional skips.
 
+### FDH1 guarded six-phase schedule
+
+The pre-change main ROM passed all 256 visits on the original console.
+The prior phase values selected the two Count halves relative to a
+local Count read. The new phase witness uses the guarded DPC origin.
+The separate preparation gate crosses RCP classes between reciprocal
+visits to each measured launch phase. Default shifts the incoming
+phase by one clock. The expanded scopes shift it by five.
+The projected rising BANK brackets lie approximately 206–297 Count
+before the measured launches across the three final scopes. Every
+resident/dirty pair has common line-relative and BANK opening
+apertures. All six launch phases also share an aperture within
+each measured primer profile and visit order.
+
+The original NTSC Expansion Pak passed all 168 Default visits and
+384 visits in each of selectors `1` and `2`. Each result below
+holds in both Count halves of the indicated RCP-relative class and in
+both visit orders. Values are dirty-minus-resident CPU clocks for one
+iteration.
+
+| Primer and setup | Classes 0 and 3 | Classes 1 and 4 | Classes 2 and 5 |
+| --- | ---: | ---: | ---: |
+| Original, A same page, or B different page | 90 | 90 | 91 |
+| A different page | 97 | 98 | 98 |
+| B same page, fresh original, or empty vertical window | 82 | 83 | 83 |
+
+The original primer's Default SW and LW cuts add 37–38 and 87–88
+clocks, respectively. The two-iteration cut adds 172–174 clocks.
+The compact menu case passed in 133.114 ms.
+Replaying the ROM scorer with one clock removed from each otherwise
+valid first-iteration pair rejects all 144 substitutions. In the
+91-clock class the substituted 90 clocks also fail. An incorrect
+launch or preparation label and a mismatched BANK bracket fail their
+independent checks. The six legacy 89-clock emulator cells retain
+their original phase labels.
+
+The FDO1 selector `1` holdout passed all 384 visits. The reordered
+sequence #2446, #2445, #2439, #2441, #2446 passed, and both FDH1
+packets verified all 168 visits. Cold Default and warm ALL each
+reported 1,785 rows, with zero failures, unexpected skips, or changed
+outcomes against the matching main receipt.
+
+[Scoped ROMs, original-console packets and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/fdh1-phase-complete-default-f5439d0a-scoped/README.md>)
+
 ## FDO1 first dirty pair and VI origin
 
 Two independent direct-SummerCart64 cold boots of
