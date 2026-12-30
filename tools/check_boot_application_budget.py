@@ -122,6 +122,10 @@ def decode(data):
         from check_boot_train_bank import CALIBRATION_BYTES, decode_calibration
         calibration = decode_calibration(data[-CALIBRATION_BYTES:])
         data = data[:-CALIBRATION_BYTES]
+    if version == 19:
+        from check_boot_first_handoff import HANDOFF_BYTES, decode_handoff
+        handoff = decode_handoff(data[-HANDOFF_BYTES:])
+        data = data[:-HANDOFF_BYTES]
     if version == 12:
         if len(data) < cache_end + PREPARE_TRACE.size:
             raise ValueError("Missing BCD1 prepare trace")
@@ -130,7 +134,7 @@ def decode(data):
         data = data[:-PREPARE_TRACE.size]
         if arm not in PREPARE_PROFILES:
             raise ValueError("Invalid BCD1 prepare selector")
-    if version in (10, 11, 12, 13, 14, 15, 16, 17, 18) and len(data) >= cache_end:
+    if 10 <= version <= 19 and len(data) >= cache_end:
         from check_si_boot_phase import decode as decode_serial
         serial = decode_serial(data[cache_end:], continuous_count=version >= 11) if len(data) > cache_end else None
         data = data[:cache_end]
@@ -145,7 +149,7 @@ def decode(data):
                 12: CACHE_DRAIN_PROFILES[:1], 13: CACHE_DRAIN_PROFILES[:1],
                 14: CACHE_DRAIN_PROFILES[:1], 15: CACHE_DRAIN_PROFILES[:1],
                 16: CACHE_DRAIN_PROFILES[:1], 17: CACHE_DRAIN_PROFILES[:1],
-                18: CACHE_DRAIN_PROFILES[:1]}[version]
+                18: CACHE_DRAIN_PROFILES[:1], 19: CACHE_DRAIN_PROFILES[:1]}[version]
     selector = trace["selector"] if version == 12 else CONTINUOUS_PROFILE if version == 11 else profile
     if version == 13:
         selector = epoch["profile"]
@@ -159,6 +163,8 @@ def decode(data):
         selector = train["profile"]
     if version == 18:
         selector = calibration["profile"]
+    if version == 19:
+        selector = handoff["profile"]
     if (magic != b"BAP1" or profile not in profiles or not 0 < sp_count <= 12 or not 0 < pi_count <= 8
             or mailbox and mailbox["parameter"] != selector):
         raise ValueError("Invalid BCD1 application budget header")
@@ -223,6 +229,8 @@ def decode(data):
         packet["preenable_train"] = train
     if version == 18:
         packet["train_bank_calibration"] = calibration
+    if version == 19:
+        packet["first_handoff"] = handoff
     return packet
 
 

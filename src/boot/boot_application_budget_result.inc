@@ -5,6 +5,7 @@
 #ifdef ACCU64_BOOT_CACHE_DRAIN
 #include "si/si_boot_phase.h"
 #include "boot_thermal.h"
+#include "boot_first_handoff.inc"
 #endif
 
 struct count_budget_report {
@@ -27,7 +28,8 @@ struct count_cache_drain_report {
 enum { BAD_BUDGET_PATH = 32768, BAD_BUDGET_DMA = 65536, BAD_BUDGET_WAIT = 131072,
        BAD_BUDGET_PRECLEAR = 262144, BAD_BUDGET_FORECAST = 524288,
        BAD_BUDGET_CACHE_DRAIN = 1048576, BAD_BUDGET_SI = 2097152,
-       BAD_BUDGET_PREPARE = 4194304, BAD_BUDGET_HORIZONTAL = 8388608 };
+       BAD_BUDGET_PREPARE = 4194304, BAD_BUDGET_HORIZONTAL = 8388608,
+       BAD_BUDGET_HANDOFF = 16777216 };
 
 static bool budget_compare_gaps(const uint32_t stamp[4], unsigned inner, unsigned tail)
 {
@@ -336,6 +338,13 @@ static void count_budget_result(struct accu_result *result, unsigned profile)
         size += accu_si_boot_phase_copy(extended + 1, b->handoff, &serial_faults);
         if (serial_faults)
             failed |= BAD_BUDGET_SI;
+    }
+    if (accu_ipl3_handoff_profile(profile)) {
+        packet->base.version = 19;
+        struct bfh_packet *const replay = (void *)((uint8_t *)packet + size);
+        if (bfh_capture(replay, result, profile))
+            failed |= BAD_BUDGET_HANDOFF;
+        size += sizeof *replay;
     }
     if (accu_ipl3_prepare_profile(profile)) {
         const struct accu_ipl3_prepare trace = *(const volatile struct accu_ipl3_prepare *)ACCU_IPL3_PREPARE_ADDRESS;

@@ -90,6 +90,7 @@ $(boot_cart_app)/boot_count.c $(boot_cart_app)/boot_probe.c &: src/boot/boot_cou
 
 build/boot_count.o build/boot_probe.o: build/%.o: $(boot_cart_app)/%.c
 	$(N64_CC) $(CPPFLAGS) $(CFLAGS) -DACCU64_BOOT_CACHE_DRAIN -iquote src/boot -c -o $@ $(boot_cart_app)/$*.c
+build/boot_count.o: src/boot/boot_first_handoff.inc src/boot/boot_first_handoff_body.inc
 build/si_boot_phase.o: CFLAGS += -DACCU64_BOOT_CACHE_DRAIN
 endif
 build/si_boot_phase.o: build/boot-refresh-origin

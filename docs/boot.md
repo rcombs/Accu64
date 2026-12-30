@@ -929,6 +929,45 @@ python3 -B tools/analyze_boot_serial_lat.py diagnostic.z64 request.md seed.eep \
 
 [Original-console qualification](qualification/boot.md#continuous-count-pi-lat-displacement)
 
+### First handoff and second cartridge copy
+
+On a Mode 2 diagnostic, select cold #1355 `4D` or `4E` for reciprocal
+BFH1. Keep `31` as the continuous-Count control. The approved loader's
+first editable tap is at cartridge offset `0x1040`, after its second
+copy. BFH1 retains that stamp, the original-epoch SBP1 train and the two
+BANK groups. Neither the serial nor the BANK fit uses the stamp as a
+training input.
+
+After the original boot records have been saved, copied synthetic code
+executes in uncached SP RAM. It places the 10-word worker in low DMEM,
+redirects to that worker, and reads `0xfc0` bytes from the original
+cartridge addresses into DMEM starting at `0x40`. The worker redirects
+to a preinstalled stub at `0x28`. The transferred bytes are verified as
+data. The replay uses the original transfer width, address sequence,
+startup loop, and branch-delay shape. The final target, surrounding
+machine state and the observer differ from cold handoff. Report the
+inferred earlier slot and subslot age as conditional on this replay.
+
+The first stub slot alternates between a Count tap and an equal-size
+NOP. A second crossover independently replaces the exit `SYNC` with a
+NOP. The reported SYNC interval includes instruction fetch and observer
+time. The short DMEM leaf independently replaces its fourth instruction
+with Count write, Compare write or NOP. It retains both Count epochs
+and the interrupt and Compare guards. See VR4300 User's Manual
+§§6.3.3–6.3.4. The timed SP paths stay in straight-line SP RAM or the
+fixed DMEM loops without stack accesses, and restore the SP RAM image
+afterward. PI Domain 1 is recorded at the ELF entry and on both sides
+of the replay. Run `0x40, 0x50, 0x50, 0x40` as separate direct cold
+boots with forward/reverse replay order crossed. Replay timing, inferred
+slots, and phase variation are observational. The guest verdict checks
+the copy, chronology, quiet devices and timer effects.
+
+~~~sh
+python3 -B tools/check_boot_first_handoff.py \
+    base-forward/mailbox.bin lat-reverse/mailbox.bin \
+    lat-forward/mailbox.bin base-reverse/mailbox.bin control/mailbox.bin
+~~~
+
 ### Cold horizontal epoch from SP IMEM stalls
 
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=2` and select cold #1355 `41` or

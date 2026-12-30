@@ -237,6 +237,7 @@ enum {
     ACCU_IPL3_CACHE_DRAIN_NOW = 0x24, ACCU_IPL3_CACHE_DRAIN_WAIT = 0x25,
     ACCU_IPL3_BUDGET_CONTINUOUS = 0x31,
     ACCU_IPL3_PREPARE_TAPS = 0x32, ACCU_IPL3_PREPARE_SHAM = 0x33,
+    ACCU_IPL3_HANDOFF_FORWARD = 0x4d, ACCU_IPL3_HANDOFF_REVERSE = 0x4e,
     ACCU_IPL3_AUTO_MAGIC = 0x41554f31, /* AUO1 */
     ACCU_IPL3_AUTO_CODES = 64,
     ACCU_IPL3_AUTO_UNTAPPED = 0x0d, ACCU_IPL3_AUTO_SHAM = 0x0e,
@@ -251,11 +252,16 @@ static inline int accu_ipl3_prepare_profile(uint32_t profile)
     return profile == ACCU_IPL3_PREPARE_TAPS || profile == ACCU_IPL3_PREPARE_SHAM;
 }
 
+static inline int accu_ipl3_handoff_profile(uint32_t profile)
+{
+    return profile == ACCU_IPL3_HANDOFF_FORWARD || profile == ACCU_IPL3_HANDOFF_REVERSE;
+}
+
 static inline int accu_ipl3_budget_continuous(uint32_t profile)
 {
 #ifdef ACCU64_BOOT_CACHE_DRAIN
     return profile - ACCU_IPL3_BUDGET_CONTINUOUS <= ACCU_IPL3_PREPARE_SHAM - ACCU_IPL3_BUDGET_CONTINUOUS ||
-           profile - BHE_FORWARD <= BHC_REVERSE - BHE_FORWARD;
+           profile - BHE_FORWARD <= BHC_REVERSE - BHE_FORWARD || accu_ipl3_handoff_profile(profile);
 #else
     (void)profile;
     return 0;
