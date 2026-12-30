@@ -3080,3 +3080,51 @@ The scope addresses
 `403db12e53f6365fcd05bfa5970da3564c63b1ab460e83d5b8e2f5221949a8d1`.
 [Fixture](../boot.md#full-bank-trains-for-the-head-and-middle-watches) ·
 [Exact cartridges, packets and native replays](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-bank-interior-split-403db12e53f6-scoped/README.md>)
+
+## RIT1 early warm store dwell and first status poll
+
+Independent direct-SC64 Reset visits in both orders reproduced the
+three main cuts below. The late `0xa4001600` visitor keeps the same
+worker, addresses and 896-Count deadline as `0xa8`. Its measured
+body is 918–920 Count. The early store's closing stamp precedes the
+same four instructions and ERET in each arm.
+
+| Nominal early-store hold | Realized store body | Closing stamp to first SI_STATUS Watch | Closing stamp to late LW Watch | Store entry to late LW Watch |
+| --- | ---: | ---: | ---: | ---: |
+| Base | 342 | 91 | 1,575 | 1,917 |
+| +24 | 365 | 91 | 1,504 | 1,869 |
+| +48 | 389 | 91 | 1,574 | 1,963 |
+
+The status column comes from separate otherwise matched visitors
+that take only the first natural SI_STATUS Watch at `0xa40015dc`
+after the early store. All timings are CP0 Count. The 71-Count
+advance in the interval follows the first poll opening. The status
+loop has no architectural iteration counter. These cuts leave a
+change in physical poll count and a later service edge unresolved.
+
+The six-Count programmed grid brackets the return to the long
+interval between a 371-Count store body and a 377-Count body. The
+first gives a 1,504-Count gap at warm-grid residue 33–34 CPU clocks.
+The second gives 1,574 at residue 46–47. The low-deadline visitors
+all realize a 362-Count body and give 1,504, so they bracket the
+initial step against the 342-Count base without separating the
+nominal +6, +12 and +18 releases. The warm-grid phases are measured
+relative to the retained return train in the original Count epoch.
+Reverse `b2` reproduces the short interval. One warm close lands three
+CPU clocks apart from the other seven residues, leaving that visit's
+warm phase unresolved. Its valid Count intervals are preserved.
+
+The two reference `a8` emulators have 13 traced natural status
+reads and take 1,503 and 1,502 Count from the store stamp to the
+late LW Watch. The new baseline's overlapping warm-phase brackets
+still give 1,575. The separate controls retain the original warm
+and settled Count trains, nonce, disarm and first IPL3 evidence,
+and the cold-boot ledger is kept apart from the warm packet.
+The test remains an attended physical Reset case. An optional scout
+that omitted the early LW Watch tripped the EPC guard at `0xa400159c`,
+an earlier store on the same Watch granule as `0xa40015d0`. Its packet
+is archived and the selector was dropped. The `0xab` control keeps
+the intermediate accesses untrapped.
+
+[Fixture and run options](../boot.md#early-warm-store-dwell-and-first-natural-status-poll) ·
+[Exact inputs, packets, and signed timing comparison](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-natural-store-release-593e50b9d799-scoped/README.md>)
