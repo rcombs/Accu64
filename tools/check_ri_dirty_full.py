@@ -20,9 +20,37 @@ CUTS = (SHORT, 511, 512, 513, 1024, 4096, 8192)
 SHIFTED_CUTS = (SHORT, 511, 511, 512, 512, 513, 513, 1024, 4096, 8192, 8192)
 PHASES = (1, 4)
 LOCAL_PERIODS = 768
+CROSS_FULL, CROSS_CUT, CROSS_FOCUS, CROSS_EDGE = (35, 36), (37, 38), (39, 40), (41, 42)
+CROSS_LEADS = (759, 762, 765, 768, 771, 774, 777)
+CROSS_LENGTHS = (46, 47, 48, 49, 124, 125, 126, 127, 128, 511, 512, 513, 4096, 8192)
+FOCUS_LENGTHS = (128, 511, 512, 513, 2048, 4096, 8192)
+EDGE_LENGTHS = (128, 207, 287, 367, 447, 511, 8192)
+
+
+def crossover_plan(profile):
+    openings = list(product(CROSS_LEADS, PHASES))
+    for bank in range(2):
+        for cold in (0, 1):
+            yield bank, 4, QUIET, SHORT, cold, 0
+        if profile in CROSS_FULL:
+            for repeat in range(5):
+                for lead, phase in openings:
+                    yield bank, phase, lead, 8192, 1, int(repeat > 0)
+        elif profile in CROSS_CUT:
+            for lead, phase in openings[5:10]:
+                for lines in CROSS_LENGTHS:
+                    yield bank, phase, lead, lines, 1, 0
+        else:
+            cuts = EDGE_LENGTHS if profile in CROSS_EDGE else FOCUS_LENGTHS
+            for repeat in range(10):
+                for lines in cuts:
+                    yield bank, 4, QUIET - 3, lines, 1, int(repeat > 0)
 
 
 def schedule(version, profile):
+    if version == 4:
+        plan = list(crossover_plan(profile))
+        return plan if profile & 1 else plan[::-1]
     quiet = 512 if version == 1 else QUIET
     cuts = ((quiet, CUTS), (SHIFTED, SHIFTED_CUTS if version == 3 else CUTS))
     plan = [(bank, phase, lead, lines, cold, int(i > 0 and series[i - 1] == lines))
@@ -44,7 +72,8 @@ def decode(data):
     code, entry, store, target, origin, initial_ri, final_ri, busy_before, busy_after = h[8:17]
     plan = schedule(version, profile)
     marker_offset = HEADER.size + len(plan) * ROW.size
-    if (magic != b"DFS1" or version not in (1, 2, 3) or profile not in (31, 32) or expected != len(plan)
+    profiles = (*CROSS_FULL, *CROSS_CUT, *CROSS_FOCUS, *CROSS_EDGE) if version == 4 else (31, 32)
+    if (magic != b"DFS1" or version not in (1, 2, 3, 4) or profile not in profiles or expected != len(plan)
             or complete > expected or marker_count > 2 * MARKERS_PER_BANK
             or len(data) != marker_offset + marker_count * MARKER.size
             or mailbox and mailbox["parameter"] != profile):
@@ -54,7 +83,7 @@ def decode(data):
         bank, phase, lines, bad, first_lo, first_hi = w[:6]
         s = w[6:]
         lead, limit, epoch, options = s[:4]
-        second = bool(index % 2 if version == 3 else index % (2 * len(CUTS)))
+        second = False if version == 4 else bool(index % 2 if version == 3 else index % (2 * len(CUTS)))
         if ((bank, phase, lead, lines, options & 1, int(bool(options & 8))) != plan[index]
                 or limit != target + 16 * lines or bool(options & 2) != second):
             raise ValueError(f"Unexpected DFS1 plan at row {index}")
@@ -73,7 +102,7 @@ def decode(data):
     for index, w in enumerate(MARKER.iter_unpack(data[marker_offset:])):
         bad, *w = w
         bank, number = divmod(index, MARKERS_PER_BANK)
-        if profile == 32:
+        if not profile & 1:
             bank ^= 1
         phase, recorded_bank, offset = w[42], w[44], relative(w[45], 0)
         step = number // 3
@@ -91,7 +120,7 @@ def decode(data):
                 video=dict(saved=h[17:25], before=h[25:33], restored=h[33:41]), rows=rows, markers=marks)
 
 
-def project_counts(rows, clock):
+def project_counts(rows, clock, *, terminal_strobes=False):
     period_lo, period_hi = [4 * period for period in clock["strobe_period"]]
     for row in rows:
         if "strobes" not in row:
@@ -109,6 +138,19 @@ def project_counts(rows, clock):
                     (first_hi, period_hi), (first_lo, period_lo))]
             for mark, t in (("terminal", terminal), ("drain", drain_end))
         }
+        if terminal_strobes:
+            before, after, value = row["post"]
+            half_open = half(row["open"])
+            lo = 2 * relative(before, row["open"][2]) - half_open
+            hi = 2 * relative(after, row["open"][2]) - half_open + 1
+            parity = int(bool((value ^ row["anchor"][2]) & BANK))
+            min_count = sum(edge_hi / 2 < lo for _, edge_hi in row["strobes"])
+            max_count = sum(edge_lo / 2 <= hi for edge_lo, _ in row["strobes"])
+            row.update(
+                strobe_slots_from_open=[[ceil((bound - 1) / 3) for bound in edge] for edge in row["strobes"]],
+                post_bank=dict(value=value, clocks=[lo, hi], changed=bool(parity),
+                               possible_opportunities=[n for n in range(min_count, max_count + 1) if n % 2 == parity]),
+            )
 
 
 def project(report):
@@ -121,8 +163,9 @@ def project(report):
     for bank in range(2):
         rows = [r for r in report["rows"] if r["bank"] == bank]
         markers = [m for m in report["markers"] if m["bank"] == bank]
-        clock = clock_bounds(dict(rows=rows, markers=markers))
-        project_counts(rows, clock)
+        crossover = report["version"] == 4
+        clock = clock_bounds(dict(rows=rows, markers=markers), terminal_strobes=crossover)
+        project_counts(rows, clock, terminal_strobes=crossover)
         fits.append(clock)
 
     report["clock"] = dict(banks=fits)
@@ -155,7 +198,8 @@ def compare(key, left, right):
 
 def paired(forward, reverse):
     """Compare all reciprocal visits with the same plan, including independent repeats."""
-    if (forward["profile"], reverse["profile"]) != (31, 32) or forward["version"] != reverse["version"]:
+    if ((forward["profile"], reverse["profile"]) not in ((31, 32), CROSS_FULL, CROSS_CUT, CROSS_FOCUS, CROSS_EDGE) or
+            forward["version"] != reverse["version"]):
         raise ValueError("Expected matching DFS1 forward and reverse packet versions")
     rows = defaultdict(lambda: ([], []))
     for order, report in enumerate((forward, reverse)):
@@ -184,10 +228,16 @@ def local_comparisons(report):
 
 
 def check(report):
+    vi_words = 7 if report["version"] == 4 else 8
     if (report["flags"] or report["complete"] != report["expected"] or len(report["markers"]) != 366
-            or any(report["busy"]) or report["video"]["saved"] != report["video"]["restored"]
+            or any(report["busy"]) or report["video"]["saved"][:vi_words] != report["video"]["restored"][:vi_words]
             or report["result"] is not None and not passing_result(report["result"])):
         raise ValueError(f"DFS1 scope failed with flags {report['flags']:#x}")
+    if report["version"] == 4 and (
+            (report["code"], report["entry"], report["store"], report["target"]) !=
+            (0x801a6000, 0x801a6400, 0x801a6440, 0x80220580) or
+            report["video"]["before"] != (0, 0, 2047, 0, 0, 0x03ff0000, 1023, 0)):
+        raise ValueError("DFS1 crossover changed the qualified store layout or stopped VI settings")
     if "clock_error" in report:
         raise ValueError(report["clock_error"])
     if (report["clock"]["contradictions"] or report["clock"]["strobe_contradictions"]
@@ -211,6 +261,8 @@ def check(report):
                      and abs(relative(row["grid"], anchor)) <= 64) if row["pair_grid"] else row["grid"] == anchor
             if row["epoch"] != epoch or not valid:
                 raise ValueError(f"DFS1 row {row['index']} has an invalid local grid")
+        if report["version"] == 4 and (row["pair_grid"] or row["epoch"] or row["grid"] != row["anchor"][1]):
+            raise ValueError(f"DFS1 row {row['index']} did not launch from its own BANK edge")
         if report["version"] >= 2:
             quiet = row["lead"] == QUIET and row["lines"] == SHORT
             shifted = row["lead"] == SHIFTED and row["lines"] == SHORT

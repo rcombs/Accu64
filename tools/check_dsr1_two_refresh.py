@@ -113,7 +113,7 @@ def decode(data):
                 rows=rows, markers=markers)
 
 
-def clock_bounds(packet):
+def clock_bounds(packet, *, terminal_strobes=False):
     """Keep all stream anchors and each fifth marker's last edge out of the fit."""
     rows = [r for r in packet["rows"] if r["done"] == 1 and not r["flags"] & ~2048]
     markers = [r for r in packet["markers"] if r["stage"] and not r["flags"]]
@@ -168,11 +168,20 @@ def clock_bounds(packet):
     held_windows = project(strobe_training, strobe_rate, {edge[0] for _, edge in strobe_holdout})
     strobe_misses = [mark["index"] for mark, (n, lo, hi) in strobe_holdout
                      if held_windows[n][0] > hi * Q or held_windows[n][1] < lo * Q]
-    strobe_queries = {r["opportunity"] + step for r in rows for step in (0, 1)}
+    def strobe_steps(row):
+        # Include the first possible transition after the post-drain read.
+        if terminal_strobes:
+            through = row["terminal_clocks"] // (2 * PERIOD)
+            if through > 256:
+                raise ValueError("Store trace exceeds the supported projection window")
+            return range(through + 3)
+        return range(2)
+
+    strobe_queries = {r["opportunity"] + step for r in rows for step in strobe_steps(r)}
     strobe_windows = project(strobe_training, strobe_rate, strobe_queries)
     for row in rows:
         row["strobes"] = [[float(edge / Q - 2 * row["absolute_cpu"]) for edge in strobe_windows[row["opportunity"] + step]]
-                         for step in (0, 1)]
+                         for step in strobe_steps(row)]
     return dict(period=[rate / Q for rate in rates], training=len(training), withheld=len(withheld),
                 contradictions=misses, strobe_period=[float(rate / (4 * Q)) for rate in strobe_rate],
                 strobe_withheld=len(strobe_holdout), strobe_contradictions=strobe_misses)

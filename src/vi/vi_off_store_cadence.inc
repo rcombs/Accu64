@@ -334,7 +334,7 @@ static void refresh_field_test(struct accu_result *result)
         dsw_run(result, parameter);
     else if (parameter == DSH_FORWARD || parameter == DSH_REVERSE)
         dsh_run(result, parameter);
-    else if (parameter == DFS_FORWARD || parameter == DFS_REVERSE)
+    else if (parameter == DFS_FORWARD || parameter == DFS_REVERSE || dfs_crossover(parameter))
         dfs_run(result, parameter);
     else if (parameter == CFR_FORWARD || parameter == CFR_REVERSE)
         cfr_run(result, parameter);
@@ -357,6 +357,10 @@ static const struct accu_parameter_range vsc_parameters[] = {
     {DSH_FORWARD, DSH_REVERSE, 1, "Cold clean stream across two refresh opportunities"},
     {DFS_FORWARD, DFS_REVERSE, 1, "Cold full store stream"},
     {CFR_FORWARD, CFR_REVERSE, 1, "Pre-field clean load refill cadence"},
+    {DFS_CROSS_FULL_FORWARD, DFS_CROSS_FULL_REVERSE, 1, "Full store stream refresh crossover"},
+    {DFS_CROSS_CUT_FORWARD, DFS_CROSS_CUT_REVERSE, 1, "Store prefix refresh crossover"},
+    {DFS_CROSS_FOCUS_FORWARD, DFS_CROSS_FOCUS_REVERSE, 1, "Repeated store prefix refresh crossover"},
+    {DFS_CROSS_EDGE_FORWARD, DFS_CROSS_EDGE_REVERSE, 1, "Store prefix cuts between the second and sixth refreshes"},
 };
 static const struct accu_parameters vsc_schema = {
     .ranges = vsc_parameters, .range_count = ARRAY_COUNT(vsc_parameters),
