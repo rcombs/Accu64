@@ -22,10 +22,10 @@ enum {
     DRAWS = 16, DRAW_WORDS = 40, LIST_WORDS = DRAWS * DRAW_WORDS + 2,
     VISITS = 2, PLACES = 4, MODES = 2, SHAPES = 2, COHORT = PLACES * MODES,
     ROWS = VISITS * SHAPES * COHORT, FULL = 1,
-    SLOTS = 1024, CADENCE = 48, MID_AGE = 65536, TAIL_STEP = 128,
+    SLOTS = 1024, CADENCE = 48, MID_AGE = DF_CRP_MID_AGE,
     RESIDENT = 0, CLEAN = 1, DIRTY = 2, PAIR_MODES = 3,
     PAIR_ROWS = VISITS * PLACES * PAIR_MODES,
-    PAIR_CADENCE = 96, PAIR_MID_AGE = 114688, PAIR_BACKING = DF_CUT,
+    PAIR_CADENCE = 96, PAIR_MID_AGE = DF_CRP_PAIR_MID_AGE, PAIR_BACKING = DF_CUT,
     BANK_BITS = 0xf000, RI_BANK = 0x10000, RI_ENABLED = 0x20000, COMMAND_GUARD = 0x3af79168,
     BAD_SETUP = 1, BAD_PHASE = 2, BAD_WORK = 4, BAD_DP = 8, BAD_DATA = 16, BAD_PAIR = 32, BAD_TIMING = 64,
 };
@@ -71,6 +71,11 @@ struct packet {
     struct bank banks[PLACES];
     struct row rows[];
 };
+
+_Static_assert(DF_CRP_MID + sizeof(struct stamps) == DF_CRP_TERMINAL &&
+               DF_CRP_TERMINAL + sizeof(struct endpoint) == DF_CRP_IRQ &&
+               DF_CRP_IRQ + sizeof(struct endpoint) <= DF_LIVE_BYTES,
+               "Fixed-train observer uses its reserved scratch trace");
 
 #define PACKET (*(struct packet *)ACCU_SCRATCH(probe_packet))
 #define LIVE ACCU_SCRATCH_ARRAY(dense_fill_live, uint32_t)
@@ -337,87 +342,6 @@ static void inspect_surfaces(struct row *r, bool full)
         r->flags |= BAD_DATA;
 }
 
-static void observe(struct row *r, uint32_t mid_age)
-{
-    struct stamps *const s = &r->mid;
-    const uint32_t offer = WORD(r, DF_OFFER + 4);
-    const uint32_t end = PRESS_COMMAND + 4 * LIST_WORDS;
-    const uint32_t start = offer + mid_age;
-    uint32_t open, current, close;
-    /* The polling loop warms the same I-cache line as the CURRENT load.
-       Use the successful gate stamp to open its bracket and keep live
-       values in registers through the close. */
-    __asm__ volatile(
-        ".set push\n"
-        ".set noreorder\n"
-        ".balign 32\n"
-        "1: mfc0 %[open],$9\n"
-        "subu %[current],%[open],%[start]\n"
-        "bltz %[current],1b\n"
-        " nop\n"
-        "lw %[current],0(%[port])\n"
-        "or %[current],%[current],$zero\n"
-        "mfc0 %[close],$9\n"
-        ".set pop\n"
-        : [open] "=&r"(open), [current] "=&r"(current), [close] "=&r"(close)
-        : [start] "r"(start), [port] "r"(&dp[2])
-        : "memory");
-    s->current_lo = open;
-    s->current = current;
-    s->current_hi = close;
-    s->mi_lo = TICKS_READ();
-    s->mi = *mi;
-    s->mi_hi = TICKS_READ();
-    s->beam = vi[4];
-    s->status = dp[3];
-    /* The NOP list can retire during the train. Its first positive
-     * snapshot gives an upper bound with the offer as the lower bound. */
-    uint32_t cur_negative = WORD(r, DF_OFFER), irq_negative = cur_negative;
-    uint32_t cur_lo = 0, cur_hi = 0, irq_lo = 0, irq_hi = 0;
-    if (s->current == end) {
-        cur_lo = s->current_lo;
-        cur_hi = s->current_hi;
-    } else {
-        cur_negative = s->current_lo;
-    }
-    if (s->mi & MI_DP) {
-        irq_lo = s->mi_lo;
-        irq_hi = s->mi_hi;
-    } else {
-        irq_negative = s->mi_lo;
-    }
-
-    for (uint32_t age = mid_age + TAIL_STEP; age < PRESS_LIMIT && (!cur_hi || !irq_hi); age += TAIL_STEP) {
-        while ((int32_t)(TICKS_READ() - (offer + age)) < 0)
-            ;
-        const uint32_t a = TICKS_READ();
-        const uint32_t current = dp[2];
-        const uint32_t b = TICKS_READ();
-        const uint32_t c = TICKS_READ();
-        const uint32_t pending = *mi;
-        const uint32_t d = TICKS_READ();
-
-        if (!cur_hi) {
-            if (current == end) {
-                cur_lo = a;
-                cur_hi = b;
-            } else {
-                cur_negative = a;
-            }
-        }
-        if (!irq_hi) {
-            if (pending & MI_DP) {
-                irq_lo = c;
-                irq_hi = d;
-            } else {
-                irq_negative = c;
-            }
-        }
-    }
-    r->terminal = (struct endpoint){cur_negative, cur_lo, cur_hi};
-    r->irq = (struct endpoint){irq_negative, irq_lo, irq_hi};
-}
-
 static void run_row(struct row *r, bool full, bool paired)
 {
     if (!quiet() || !pressure_prime_surfaces(0x005041c8, PRESS_COLOR, PRESS_DEPTH, true)) {
@@ -477,7 +401,9 @@ static void run_row(struct row *r, bool full, bool paired)
 
     if (!offer)
         return;
-    observe(r, mid_age);
+    memcpy(&r->mid, &LIVE[DF_CRP_MID / 4], sizeof r->mid);
+    memcpy(&r->terminal, &LIVE[DF_CRP_TERMINAL / 4], sizeof r->terminal);
+    memcpy(&r->irq, &LIVE[DF_CRP_IRQ / 4], sizeof r->irq);
     r->pending = *mi;
     for (unsigned i = 0; i < 4; ++i)
         r->settled[i] = dp[i];

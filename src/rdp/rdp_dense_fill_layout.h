@@ -42,4 +42,12 @@
 #define DF_RESERVED 208
 #define DF_TRACE 224
 
+/* Fixed-train captures reuse the trace area after the last CPU access. */
+#define DF_CRP_MID DF_TRACE
+#define DF_CRP_TERMINAL (DF_CRP_MID + 32)
+#define DF_CRP_IRQ (DF_CRP_TERMINAL + 12)
+#define DF_CRP_MID_AGE 65536
+#define DF_CRP_PAIR_MID_AGE 114688
+#define DF_CRP_TAIL_STEP 128
+
 #endif

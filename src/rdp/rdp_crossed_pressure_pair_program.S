@@ -1,4 +1,5 @@
 #define DENSE_FIXED_TRAIN 1
+#define DENSE_MID_AGE DF_CRP_PAIR_MID_AGE
 #define DENSE_DISCARD_FINAL 1
 #define accu_rdp_dense_fill_image accu_crossed_pair_image
 #define accu_rdp_dense_fill_store accu_crossed_pair_store

@@ -262,6 +262,91 @@ accu_rdp_dense_fill_trace:
     sw      $t0,DF_BACKING_AFTER($s0)
     sw      $t1,DF_BACKING_AFTER+4($s0)
 #endif
+#ifdef DENSE_MID_AGE
+    /* Observe from the same warmed image as the train. Keep the endpoint
+       state in registers and use only warmed scratch for the midpoint. */
+    lw      $s4,DF_OFFER+4($s0)
+    lw      $a0,DF_OFFER($s0)
+    lw      $s6,DF_END($s0)
+    li      $s5,DENSE_MID_AGE
+    li      $s7,PRESS_LIMIT
+    addu    $s5,$s5,$s4
+    addu    $s7,$s7,$s4
+    move    $a3,$a0
+    move    $a2,$zero
+    move    $v1,$zero
+    move    $a1,$zero
+    move    $v0,$zero
+
+    .balign 32
+    gate    $s5
+    lw      $t2,8($s1)
+    or      $t2,$t2,$zero
+    count   $t4
+    sw      $t0,DF_CRP_MID($s0)
+    sw      $t2,DF_CRP_MID+4($s0)
+    sw      $t4,DF_CRP_MID+8($s0)
+    count   $t6
+    lw      $t5,8($s3)
+    count   $t7
+    lw      $t8,16($s2)
+    lw      $t9,12($s1)
+    sw      $t6,DF_CRP_MID+12($s0)
+    sw      $t5,DF_CRP_MID+16($s0)
+    sw      $t7,DF_CRP_MID+20($s0)
+    sw      $t8,DF_CRP_MID+24($s0)
+    sw      $t9,DF_CRP_MID+28($s0)
+    move    $t3,$t0
+    b       .Lcrossed_update_current
+     addiu  $s5,$s5,DF_CRP_TAIL_STEP
+
+    .balign 32
+.Lcrossed_tail:
+    gate    $s5
+    move    $t3,$t0
+    lw      $t2,8($s1)
+    count   $t4
+    count   $t6
+    lw      $t5,8($s3)
+    count   $t7
+    addiu   $s5,$s5,DF_CRP_TAIL_STEP
+.Lcrossed_update_current:
+    bnez    $a2,.Lcrossed_update_irq
+     nop
+    bne     $t2,$s6,.Lcrossed_still_current
+     nop
+    move    $a1,$t3
+    b       .Lcrossed_update_irq
+     move   $a2,$t4
+.Lcrossed_still_current:
+    move    $a0,$t3
+.Lcrossed_update_irq:
+    bnez    $v1,.Lcrossed_next
+     andi   $t5,$t5,0x20
+    beqz    $t5,.Lcrossed_no_irq
+     nop
+    move    $v0,$t6
+    b       .Lcrossed_next
+     move   $v1,$t7
+.Lcrossed_no_irq:
+    move    $a3,$t6
+.Lcrossed_next:
+    subu    $t0,$s5,$s7
+    bgez    $t0,.Lcrossed_done
+     sltu   $t0,$zero,$a2
+    sltu    $t1,$zero,$v1
+    and     $t0,$t0,$t1
+    beqz    $t0,.Lcrossed_tail
+     nop
+.Lcrossed_done:
+    sw      $a0,DF_CRP_TERMINAL($s0)
+    sw      $a1,DF_CRP_TERMINAL+4($s0)
+    sw      $a2,DF_CRP_TERMINAL+8($s0)
+    sw      $a3,DF_CRP_IRQ($s0)
+    sw      $v0,DF_CRP_IRQ+4($s0)
+    sw      $v1,DF_CRP_IRQ+8($s0)
+#endif
+
 .Lreturn:
     lw      $t0,DF_TAG_SAVE($s0)
     lw      $t1,DF_TAG_SAVE+4($s0)
