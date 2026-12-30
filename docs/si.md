@@ -3293,9 +3293,9 @@ scheduled offer and recovery read executes at the same LW address.
 PXS1's 28-bit signature selects position 76 or the position 75 control.
 Either incoming I/O path can reach those positions. Their signatures
 remain distinct in the capture, and their continuations agree across the
-range exercised here. After acquisition, the sampler pauses refresh,
-allows any in-flight refresh to finish and gates the direct offer
-without changing Count. The DPC origin and the three quiet SI_STATUS
+range exercised here. DLH1 version 3 keeps automatic refresh enabled
+and checks the RI state at the read train's endpoints. The sampler gates
+the offer from the final guard without changing Count. The DPC origin and the three quiet SI_STATUS
 latencies independently label the CPU/RCP phases. Each position is
 tested at all three phases, far from the 1960–1962 CPU-clock floor of the
 PIF read aperture. The first opening is 960 CPU clocks after the selected
@@ -4588,3 +4588,52 @@ python3 -B tools/check_si_word_edges.py mailbox.bin --check
 ```
 
 [Console qualification](qualification/si.md#scx1-si-reply-and-release-across-reference-delays)
+
+#### Guarded SI store and immediate read recovery
+
+**#4059 GSO1** selectors `0x18` and `0x19` run the cold
+neutral word fixture in reciprocal order. The copied caller
+uses the DLH1/PXS1 consecutive-read encoding to identify
+guard position 75 or 76. The packet retains the complete
+32-close history ring with data and Count triplets. The final
+matched close is the timing origin and there is no intervening
+PIF access before the test store. The hardware DPC origin
+labels the CPU/RCP phase. [VR4300 User's Manual §§6.3.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf)
+
+The store uses the same PC and target instructions as SCX1.
+The copied caller sets the pre-store gate from the selected
+guard, counts the opening and two target instructions, and
+records both I-cache tags before and after the use. Candidate
+78 starts at the existing PST1 opening of 1104 CPU clocks
+from guard 76. Whole-word translations exercise candidates
+77, 79 and 81. Guard 75 reaches the same candidate 78 one
+word later from its close. The fine cuts vary the opening
+by six CPU clocks on either side at the same DPC residue.
+
+A dependent read issues at +1707 from the local marker, then
+four immediate dependent reads retain the response sequence
+before restoring the saved word and acknowledging SI. The
+separate SI_STATUS and MI.SI visits issue at +1867 and +1937.
+A short no-read visit and a replacement at the SW PC preserve
+the independent opening and refill controls. Read-only BANK
+brackets span launch through completion. A changing BANK bit
+over the short control bounds a refresh opportunity within the
+whole interval. The brackets leave its exact overlap with the
+target refill unresolved.
+
+The ROM checks the known suffix, guard-relative gate, cache
+state and timing, serial residue, data, acknowledgement, and
+the exact five no-store closes from the PXS1 continuation.
+For a posted write it checks the earliest reply allowed by
+the prompt PST1 path and bounded, serial-aligned immediate
+recoveries. Register samples that close before the earliest
+terminal edge must show busy and clear MI.SI on their
+respective visits. Which admissible path explains a
+particular late reply remains a measurement.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 si-guarded-offer.z64 4059 18
+python3 -B tools/check_si_guarded_offer.py mailbox.bin --check
+```
+
+[Console qualification](qualification/si.md#gso1-si-store-after-a-recognized-pif-guard)
