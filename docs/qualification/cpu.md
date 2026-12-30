@@ -1875,6 +1875,36 @@ The addressed request SHA-256 is
 `77acc2dfc1f8f68f763b832e90ca2d20cf26d75af6c5e63c7fdbe5116a8ae136`.
 [Scoped ROMs, raw captures and signed contrasts](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-launch-only-store-77acc2dfc1f8-scoped/README.md>)
 
+## DVR1 idle DPC reply during SP DMA
+
+Both [#2680 DPC reply selectors](../memory.md#dpc-status-reply-across-sp-dma)
+passed all 2,112 visits on independent NTSC SummerCart64 direct
+boots. Each order supplies 792 phase-matched triplets across the
+two descriptor lengths and 264 joined comparisons across DPC_STATUS,
+VI_WIDTH and SP_DRAM_ADDR. The three ports have identical return
+clocks at every matched cut. DPC_STATUS retains `0x00000080` and
+VI_WIDTH retains zero. The independent SP cursor sees the second
+128-byte parcel on phases 1 and 4 at gap 22 and on all phases
+at gap 23.
+
+The address-only store adds 6 / 4 / 6 CPU clocks at gap 1 over
+NOP. Both active lengths add another three. For the 256-byte read,
+the DMA-minus-store delay at gaps 26–32 repeats the phase-specific
+128-byte delay at gaps 8–14. The matched 128-byte visits at gaps
+26–32 have zero excess. Both Count halves agree. A common response
+delay accounts for the three devices' samples, with the internal
+DPC value sampling instant still unresolved.
+
+The guarded DPC Count origin, final I-cache tag audit and
+Count-only issue visit qualify each opening. RI BANK age brackets
+at the gate lie within 416–434 Count on both boots. The last
+timed Count stamp closes by +554 Count from the earliest edge.
+All established #2680 grades used for the holdouts pass.
+
+The addressed request SHA-256 is
+`e6b449ff5d31dda1b8308c7cd954ddb5ef301d1f0166a082bf25cbf8c56c6bee`.
+[Scoped ROMs, captures and joint phase contrasts](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-launch-reply-e6b449ff5d31-scoped/README.md>)
+
 ## HWP1 prior-page writeback and ordered read
 
 The #2508 parameter 2 matrix holds the final dirty writeback and
