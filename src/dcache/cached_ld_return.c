@@ -1,9 +1,11 @@
 #include "accu64.h"
 #include "cached_ld_return_layout.h"
 #include "cpu/count_phase.h"
+#include "fault.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp/rdp_test.h"
+#include "refresh.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
 #include "test_policy.h"
@@ -320,11 +322,14 @@ static void cached_ld_return(struct accu_result *result)
 }
 
 #include "dirty_ld_context.inc"
+#include "sysad_sync_return.inc"
 
 ACCU_TEST_TABLE(accu_cached_ld_return_tests) = {
     {TEST_ID, "cpu.cached-ld-context-return (CPU clocks)", cached_ld_return,
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_2437},
     ACCU_EXPANSION_TEST(DLR_ID, "cpu.dirty-ld-context-train (CPU clocks)", dirty_ld_context,
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2461),
+    {SSR_ID, "cpu.posted-store-sync-return (CPU clocks)", sysad_sync_return,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4064},
     {0},
 };

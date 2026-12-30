@@ -1600,7 +1600,7 @@ ID | Test | Run | Registration
 2434 | cpu.dcache-paired-word-stores (Count) | [`paired_store_default`](../src/dcache/dcache_paired_store.inc#L349) → [`wps_run`](../src/dcache/dcache_paired_store.inc#L268) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L41)
 2435 | cpu.dcache-primed-store (Count) | [`primed_store_default`](../src/dcache/dcache_primed_store.inc#L382) → [`isp_run`](../src/dcache/dcache_primed_store.inc#L318) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L43)
 2436 | pi.delivery-service-train (Count) | [`pdt_default`](../src/pi/pi_delivery_train.inc#L580) → [`pdt_run`](../src/pi/pi_delivery_train.inc#L540) | [`pi_serial.c`](../src/pi/pi_serial.c#L714)
-2437 | cpu.cached-ld-context-return (CPU clocks) | [`cached_ld_return`](../src/dcache/cached_ld_return.c#L258) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L325)
+2437 | cpu.cached-ld-context-return (CPU clocks) | [`cached_ld_return`](../src/dcache/cached_ld_return.c#L260) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L328)
 2438 | pi.address-register-return (CPU clocks) | [`pi_address_return`](../src/pi/pi_address_return.c#L402) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L425)
 2439 | cpu.cross-region-dirty-store-load (CPU clocks) | [`cross_dirty_store`](../src/dcache/cross_dirty_store.c#L427) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L481)
 2440 | cpu.refill-first-word-use (CPU clocks) | [`rfw_test`](../src/memory/refill_first_word_use.inc#L226) | [`load_store_spacing.c`](../src/cpu/load_store_spacing.c#L444)
@@ -1624,7 +1624,7 @@ ID | Test | Run | Registration
 2458 | mi.mask-context-read (CPU clocks) | [`mim_test`](../src/contention/mi_mask_context.inc#L420) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L451)
 2459 | cpu.icache-branch-fallthrough (CPU clocks) | [`bft_test`](../src/icache/icache_branch_fallthrough.inc#L235) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L317)
 2460 | pi.command-after-posted-ram-store (Count) | [`pi_posted_store`](../src/pi/pi_posted_store.inc#L336) | [`pi_address_return.c`](../src/pi/pi_address_return.c#L428)
-2461 | cpu.dirty-ld-context-train (CPU clocks) | [`dirty_ld_context`](../src/dcache/dirty_ld_context.inc#L297) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L327)
+2461 | cpu.dirty-ld-context-train (CPU clocks) | [`dirty_ld_context`](../src/dcache/dirty_ld_context.inc#L297) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L330)
 2462 | vi.posted-write-train (Count) | [`vwt_test`](../src/vi/vi_posted_train.inc#L307) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L455)
 2463 | pi.cartridge-page-separation (Count) | [`pcs_test`](../src/pi/pi_cart_pages.inc#L237) | [`pi_staging.c`](../src/pi/pi_staging.c#L553)
 2464 | cpu.posted-word-after-victim (CPU clocks) | [`dpa_test`](../src/dcache/dcache_posted_gap.inc#L206) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L45)
@@ -1938,6 +1938,7 @@ ID | Test | Run | Registration
 4061 | cpu.store-width-to-read (CPU clocks) | [`sysad_width_read`](../src/icache/sysad_width_read.c#L421) | [`sysad_width_read.c`](../src/icache/sysad_width_read.c#L500)
 4062 | cpu.read-to-store-handback (CPU clocks) | [`sysad_read_write`](../src/icache/sysad_read_write.c#L904) | [`sysad_read_write.c`](../src/icache/sysad_read_write.c#L1036)
 4063 | cpu.rdram-row-turn-to-read (CPU clocks) | [`sysad_row_turn`](../src/icache/sysad_row_turn.c#L337) | [`sysad_row_turn.c`](../src/icache/sysad_row_turn.c#L392)
+4064 | cpu.posted-store-sync-return (CPU clocks) | [`sysad_sync_return`](../src/dcache/sysad_sync_return.inc#L258) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L332)
 
 ## 65500–65599
 

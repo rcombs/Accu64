@@ -189,3 +189,4 @@ accu_clr_handler_end:
 
 #include "exception_return_store_program.inc"
 #include "dirty_ld_context_program.inc"
+#include "sysad_sync_return_program.inc"
