@@ -5982,6 +5982,43 @@ mailbox. [VR4300 Count, §6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=1
 [I-cache miss interlock, §4.6.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=108) ·
 [Console qualification](qualification/cpu.md#crf1-count-forwarding-across-redirects).
 
+### SP target Count dependencies and entry phase
+
+**#4069 STD1** shares CRF1's guarded launcher and closing triplets. It
+moves the first useful instruction within halted IMEM from
+`0xa400181c` to `0xa4001800`. At both addresses the same six-opcode
+target crosses an independent register OR, an immediate dependent OR
+with either source field, a dependent `ADDIU` by zero, a one-gap OR,
+and a constant overwrite of the Count destination. The overwrite
+checks the captured word independently of the Count and elapsed
+stamps. Three companion visitors run the original independent, OR
+and one-gap cases from a halted IMEM origin.
+
+The cached entry can land on the JR or one NOP before it. Both paths
+use JR at `0x801a4804` and the same delay-slot MFC0 at
+`0x801a4808`. The spacer gate opens one CPU clock earlier, then the
+scorer moves the reference forward by that clock and expects an
+extra clock in the raw span. The guarded DPC phase and both Count
+halves are retained. Each phase requires a common bracket from
+the settled, refresh-enabled RI BANK observations.
+
+The immediate copy, late value, independent target Count and
+enclosing span match the CRF1 joint tuples exactly for both target
+offsets and both histories. Operand order and ADDIU share the
+immediate OR tuples. The overwrite retains its constant and
+follows the same closing span. Phase 2 grades the immediate word
+at +16 Count and phase 5 grades the late word at +31, with 183
+CPU clocks in each phase from the compensated reference. The
+one-gap copy checks the later word at each phase. These witnesses
+leave the first internal IMEM response and register writeback
+clocks unresolved.
+
+Default and selector `0` run the full 162-visit matrix. Selector
+`1` reverses it with the same exact grade. Use
+`tools/check_sp_target_dependency.py --check` with the mailbox.
+[VR4300 Count, §6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164) ·
+[Console qualification](qualification/cpu.md#std1-sp-target-dependency-and-entry-phase).
+
 ### Posted words before a demand I-cache refill
 
 **#2466 PWI1** runs 216 reciprocal visits across all six CPU/RCP opening
