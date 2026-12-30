@@ -9951,6 +9951,32 @@ acquisition timing remains unresolved.
 
 [ROMs, independent packets, matched contrasts and prior warm fit](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-reissue-to-first-service-384dc51dcb25-scoped/README.md>)
 
+## CRF1 Count forwarding across redirects
+
+#4068 passed 144 exact visits per independent forward and reciprocal
+direct-SC64 boot. All timing tuples match phase for phase. The unselected
+Default dispatch uses the forward matrix and passed in 76.308 ms.
+
+The immediate Count copy is 14–15 Count earlier than the later register
+value with either halted SP target. The cache control displaces only the
+successor line and moves the later copy by 25–26 Count while preserving
+the immediate copy. The enclosing penalty is 50–51 CPU clocks.
+The independent first ALU preserves its sentinel. The one-gap copy
+always agrees with the architectural value in its own visit.
+
+The same scorer and exact result function accept both physical packets.
+Changing only the immediate copy to the final word rejects 42 of 48
+visits. Changing the one-gap copy to the early bypass rejects 36 of 48.
+The rounded words agree in the other relevant visits. Giving SP code
+the cached Count publication rejects 72 of 72 visits. Replacing a
+displaced successor's entire timing with the warm tuple rejects 36
+of 36. Keeping service fixed at the phase-zero span rejects 82 of 126
+relevant visits. The shared guarded DPC and RI observations qualify
+the exact tuples within the sampled window. Internal grant and GPR
+writeback clocks remain unobserved.
+
+[Exact ROMs, raw packets and negative replay](</Volumes/TAS-Mini External/Accu64Validation/runs/count-redirect-forwarding-03bd6a64bc1e-scoped/README.md>)
+
 ## SRW1 phase-matched CPU read-to-store handback
 
 [#4062 SRW1](../cpu.md#cpu-read-to-store-handback) passed all 1,800
