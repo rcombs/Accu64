@@ -6013,11 +6013,48 @@ one-gap copy checks the later word at each phase. These witnesses
 leave the first internal IMEM response and register writeback
 clocks unresolved.
 
-Default and selector `0` run the full 162-visit matrix. Selector
-`1` reverses it with the same exact grade. Use
+Default and selector `0` run the 162-visit dependency matrix and
+the 78-visit response-shift matrix below. Selector `1` reverses
+both with the same exact grades. Use
 `tools/check_sp_target_dependency.py --check` with the mailbox.
 [VR4300 Count, §6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164) ·
 [Console qualification](qualification/cpu.md#std1-sp-target-dependency-and-entry-phase).
+
+#### Delay the SP response at a fixed cached JR phase
+
+**STS1** holds the cached JR and its delay-slot MFC0 in one warmed
+line. A six-instruction prefix has either six NOPs or five NOPs
+and one posted SW to `0xa4000400`, immediately before JR. The
+target is either warmed cached code or the same instructions in
+halted IMEM at `0xa400181c`. The compensated reference is three
+Count ticks beyond the launch stamp in either prefix. That keeps
+the DPC-relative opening phase and Count half. The rising RI BANK
+brackets must overlap at each compensated phase. The observer
+keeps its timestamps and values in registers through the close.
+The disjoint DMEM store, adjacent words and SP state are checked
+outside that window and the original SP memory is restored.
+
+The independent, immediate OR and one-gap OR arms grade the
+normalized copy when present, both late samples, the third
+target Count and enclosing CPU clocks. The warm target has the
+same complete tuple with and without the store. On IMEM the
+store adds three CPU clocks at phases 0, 1, 3 and 4, and six at
+phases 2 and 5. At phase 2 the immediate copy advances by two
+Count from the unposted result, and the third stamp advances by
+three. At phase 5 the immediate and independent late readings
+coincide after the store. They differ by one Count without it.
+After the store the one-Count late difference appears at phases
+0 and 1. These are observable dependency and response changes
+at a fixed launch phase. The internal port grant and register
+writeback times remain unresolved.
+
+The additional unposted IMEM XOR enters at JR without the prefix.
+Its forwarded Count is recovered by inverting the XOR with the
+known operand and checked with the same unposted joint tuple.
+This checks XOR directly, alongside the existing OR and ADDIU
+visitors. Select `2` or `3` for the 78-visit STS1 matrix alone
+and use `tools/check_sp_target_shift.py --check` to decode it.
+[Console qualification](qualification/cpu.md#sts1-posted-store-sp-response-shift)
 
 ### Posted words before a demand I-cache refill
 
