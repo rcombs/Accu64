@@ -5224,6 +5224,36 @@ its own edge count and conditional timing set.
 
 [Scoped receipts, exact ROMs, and original and native regrades](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-loop-first-store-rotation-7084f84d3c71-scoped/README.md>)
 
+### SML1 single-store and single-load clusters
+
+All 1,488 visits pass across 12 independent direct boots on an NTSC
+Expansion Pak console. The six short scopes check 288 quiet and 528
+single-opportunity visits. The six repeat scopes check another 288
+quiet visits and 192 each at eight and 64 opportunities. The ROM admits
+one duration in 524 active visits. The remaining 388 active visits
+retain their conditional sets.
+
+Only adjacent SW/LW produced a six-clock increment in the short
+sweeps. In reverse selector `137`, visit 19 resolves slot 20 and the
+ROM admits exactly six clocks. Substituting three clocks and the
+corresponding closing triplet raises the aperture failure in the
+scorer replay. Visit 16 admits zero or six clocks and also rejects
+three. The independent-window composition excludes seven short
+visits and six repeats. The coupled composition with a single affine
+BANK clock admits every captured visit. Omitting carried stalls
+excludes 154 of the 384 repeats. A matched console build with carry
+removed rejects 26 active visits in `13c` through the aperture
+verdict. Corrupting the left store guard in `138` produces one
+bad-word visit and the corresponding failed result row.
+
+The absolute Count launcher uses a warmed read-only BANK bracket to
+control the short opening. The repeated trips keep the existing
+guarded DPC caller. The short profiles take about one second inside
+the ROM, and the repeats take 2.31–2.81 seconds. The selectors are
+on demand. The existing #1457 parameter-zero control remains UIF1.
+
+[Scoped ROM, captures, affine fits and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-short-store-cluster-c39bef15-scoped/README.md>)
+
 ## RBS1 BANK visibility, halted IMEM fetch and PI publication
 
 #1457 RBS1 passed 512 visits per independent NTSC Expansion Pak
