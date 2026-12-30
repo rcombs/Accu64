@@ -5224,6 +5224,38 @@ bound, including the observed one-period prior-read deferral.
 
 [ROMs, receipts, retained scout and exact phase comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/si-settled-interior-release-d52457240dd8-scoped/README.md>)
 
+## RSC1 cached SI store and redirect timing
+
+#4059 `0x12` and `0x13` each passed 504 visits on independent
+NTSC Expansion Pak direct-SC64 cold boots. The SLP2 `0xc` and
+SWE1 `0x10` holdouts passed 384 and 624 visits. The legacy
+compact #4059 row passed in 164.849 ms. The new comparison
+requires the cold neutral fixture and remains on demand.
+
+At settled slot 86 in phase 2, the SW-first and delay-slot IMEM
+routes share the scheduled SW bracket at 16890–16891 and the
+prior return at 13440–13441. Their SW replacements differ by
+56 CPU clocks and both dependent reads close at +5472. At slot
+100, the matched scheduled SW bracket is 16904–16905. The
+SW-first and delay-slot IMEM replacements are 16904–16905 and
+16962–16963. Their replies close at +5472 and +5568. The reverse
+phase-5 slot 100 reproduces the reply separation with a matching
+prior return and a 58-clock difference in the replacements.
+Occasional later replies by a whole period remain legal.
+
+At the phase-2 slot 114 control, the independent status and MI
+taps have the same openings on both routes. The delay-slot
+route sees IO_BUSY and clear MI.SI. The SW-first route sees idle
+and asserted MI.SI. These observations precede any polling and
+give a serial-service contrast without assigning an internal
+acceptance or latch timestamp. m773 fails the two late register
+checks in both orders with valid SW replacement timings. Its
+forward reply is also one period early. The new console captures
+used DPC phases 2 and 5, and m773 used phase 3. The retained SLP2
+capture remains the exact phase-3 hardware/m773 poll comparison.
+
+[Receipts, measured route pairs and scorer challenges](</Volumes/TAS-Mini External/Accu64Validation/runs/si-release-redirect-control-58efeaf833bc-scoped/README.md>)
+
 ## SLW1 RSP competition at a settled SI word
 
 All 3,438 new original-console visits pass across ten reciprocal
