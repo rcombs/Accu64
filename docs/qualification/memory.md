@@ -7456,6 +7456,39 @@ Exact ROMs, scouts, raw packets and pair comparisons are in
 `Accu64Validation/runs/dfs-grid-local-anchor-7e9f7574a2d4-scoped/`.
 [Fixture and decoder](../refresh.md#cold-full-line-store-stream-through-dirty-replacement)
 
+## DFS1 full-stream crossover and independent prefix cuts
+
+The reciprocal on-demand #2467 `0x23`–`0x2a` captures pass all 144
+visits and 366 independent ROS1 markers per boot. The normal menu
+path passes and restores the saved VI register profile. A direct
+`0x20` boot also passes the original v3 controls. Each active v4
+visit takes a fresh BANK anchor before the same cache preparation
+and uninterrupted SW loop.
+
+A BANK-0, phase-4 pair at lead 765 reproduces the full-stream
+576,523 versus 576,593 CPU-clock terminal split. The first strobe
+apertures overlap and both select RCP slot 1578. Both observe 146
+refresh opportunities, the same 55-clock entry and two-clock drain,
+7,680 evictions and 512 resident dirty lines. Across that pair all
+146 projected slot intervals overlap. A separate pair matches the
+same first slot and gives distinct second slots, 4207 and 4208.
+
+The 128-line cut is the earliest measured prefix with a large
+split at the same unique first slot. Its terminal is 6,508 versus
+6,539 CPU clocks. Both visits have two refresh opportunities and
+no dirty evictions. Both projected slot intervals are identical
+across that pair, with the second allowing 4207 or 4208. The
+207-line cuts separate by 48–50 clocks in matched samples, and the
+511-line cuts separate by 48 while all 511 lines remain resident.
+The shorter cuts give no comparable matched split in these captures.
+The intervals leave the first changed grant unresolved. Active-body
+durations stay observational alongside the existing exact and bounded
+fixture checks.
+
+Addressed request SHA-256
+`28058932a1405c30d3169a443d34513cd533ae4e4ae5855b4b46d7288379a838`.
+[Raw visits, fractional and signed comparisons, and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/dfs-cold-crossover-window-28058932a140-scoped/README.md>)
+
 ## VDR2 dirty read recovery during visible scanout
 
 The original NTSC Expansion Pak console passed the 48-visit compact
