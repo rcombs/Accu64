@@ -3022,8 +3022,12 @@ The scope addresses
 direct-SC64 starts and physical Resets. The PIF return grid used the
 same Count epoch as the stock Watch stamps. The serial observer came
 51,581–54,405 Count after first IPL3 and completed before Count reset.
-The warm dependent-read gaps were 2,688 or 2,784 CPU clocks. The
-separate settled gaps were 2,976 or 3,072 CPU clocks.
+The MODE-clear cut follows the stock exchange and relocation and precedes
+the RDK Stage 3 termination write. Across those eight visits, 45 warm
+dependent-read gaps took 2,688 CPU clocks (28 serial words) and 11 took
+2,784 (29 words). The same sampler after the warm loader completed
+recorded 54 gaps of 2,976 CPU clocks (31 words) and two of 3,072
+(32 words), in a separate Count epoch.
 The unchanged selectors `94`, `4c` and `98` also passed independent
 physical Resets on the same base ROM.
 
