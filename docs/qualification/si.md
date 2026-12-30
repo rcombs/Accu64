@@ -5197,3 +5197,38 @@ The addressed request SHA-256 is
 `11ed47308529ef1ca4bce07b5024b53efc8a9ddb9ad79856ea8e6c45baf344bf`.
 [Fixture](../si.md#independent-si-word-release-irq-and-read-recovery) ·
 [ROMs, packets, signed comparisons and native pins](</Volumes/TAS-Mini External/Accu64Validation/runs/si-word-admission-versus-completion-11ed47308529-scoped/README.md>)
+
+## SLW1 RSP competition at a settled SI word
+
+All 3,438 new original-console visits pass across ten reciprocal
+direct-SC64 NTSC scopes.
+
+The two traversal orders cover a frozen empty DPC register offer and a
+one-qword SP DMA. In separate visits the CPU observes DPC_END, DMA busy,
+or the destination word at the matched SW PC. The RSP-local cuts also
+observe busy and data separately. At DMA runway 218, the forward
+same-row cut changes between programmed slots 12 and 13. The adjacent
+row changes between slots 17 and 18 with the same request and release
+bracket. Both orders give a five-slot displacement, or 7.5 CPU
+clocks in the programmed RSP schedule.
+
+The adjacent-row DMA near the IMEM SW moves the last poll marker six
+CPU clocks later in both orders at equal measured SW and CPU/RCP
+phase within each comparison. The poll count stays fixed. A dependent
+reply can still return in the same serial slot. The matched cached
+visit at phase 60–61 also adds six clocks to the last poll marker
+with the same reply slot in both orders. The earlier cached DMA overlap
+can move the SW-PC cut itself. Independent SI and MI observations keep
+their own read windows. Single-serial-slot differences also occur in
+controls at the same measured opening. The measurements distinguish a
+downstream timing contribution from opening displacement. The separate
+SI command and data deadlines remain unresolved.
+
+The pinned native builds retain the local DMA payload and restoration
+checks. Both report status and IRQ endpoint differences in the new
+cached scopes. Their cached SW-PC replacement intervals differ from
+the original console, and Mupen also retains the shorter redirect in
+the unchanged parent. These are separate comparisons.
+
+[Fixture and selectors](../si.md#rsp-command-and-data-competition-at-a-settled-si-word) ·
+[Qualification, ROMs, raw packets and timing sets](</Volumes/TAS-Mini External/Accu64Validation/runs/si-word-command-payload-competition-01bc509cb28f-scoped/README.md>)
