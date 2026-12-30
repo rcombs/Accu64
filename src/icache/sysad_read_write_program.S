@@ -14,6 +14,7 @@
     .globl accu_srv_witness_address, accu_srv_peer_address
     .globl accu_srv_prime_address, accu_srv_own_prime
     .globl accu_srv_intr_address, accu_srv_mask_address, accu_srv_ri_address
+    .globl accu_srv_return, accu_srp_audit, accu_srp_audit_end
     .globl accu_srx_image, accu_srx_end, accu_srx_store, accu_srx_early, accu_srx_late
     .globl accu_srx_first, accu_srx_post, accu_srx_fpr_read
     .globl accu_srh_read_base, accu_srh_read_waw, accu_srh_use_waw
@@ -292,6 +293,9 @@ accu_srx_post:
     .if \width
     ldc1    $f0,SRX_SAVED_FPR($a0)
     .endif
+    .if \victim
+accu_srv_return:
+    .endif
     jr      $ra
      nop
 
@@ -363,3 +367,24 @@ accu_srh_store_data:
     sw      $t8,0($a1)
 accu_srh_store_base:
     sw      $v1,0($t8)
+
+    .balign 32,0
+accu_srp_audit:
+    /* After both Count triplets and the audit of the demand tag.
+       Retain the backing word before any variable-index C accesses
+       can evict the cached merge. The fixed live block and demand
+       line occupy different D-cache indices. */
+    lui     $t0,((SRF_LINE | 0x20000000) >> 16)
+    ori     $t0,$t0,SRF_LINE & 0xffff
+    lw      $t1,0($t0)
+    sw      $t1,SRP_BACKING($a0)
+    lw      $t2,SRP_CACHED($a0)
+    beqz    $t2,1f
+     move   $t1,$zero
+    lw      $t1,0($a2)
+    cache   0x15,0($a2)         /* Hit Writeback Invalidate D. */
+1:  sw      $t1,SRP_CACHED($a0)
+    jr      $ra
+     nop
+    .balign 32,0
+accu_srp_audit_end:

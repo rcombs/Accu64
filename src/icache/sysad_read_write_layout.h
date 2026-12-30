@@ -54,5 +54,8 @@
 
 #define SRX_LINE_ALT    (SRF_LINE + 16)
 #define SRX_SAVED_FPR   168
+#define SRP_AUDIT      (SRV_CODE - 0x40)
+#define SRP_BACKING    SRX_SAVED_FPR
+#define SRP_CACHED     (SRP_BACKING + 4)
 
 #endif
