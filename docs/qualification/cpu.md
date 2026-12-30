@@ -6077,6 +6077,35 @@ Validation archive and parameter-1 ROM SHA-256
 
 ## DHR1 dirty replacement and return to a resident hit
 
+### DPC-relative train phases
+
+DHR1 v4 passes all 292 visits on direct SummerCart64 NTSC with an
+Expansion Pak. The six exact train spans agree across cold and warm
+starts, both incoming Count halves and both reciprocal orders.
+Cold Default, same-boot warm ALL and `SHUFFLE 1` each report 1,785 rows
+with 272 expected skips and zero failures. The original isolated and
+spill checks keep their existing timing bounds.
+
+| Train span in PClocks | Phase 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---:|---:|---:|---:|---:|---:|
+| Clean ALU | 179 | 180 | 179 | 179 | 180 | 179 |
+| Dirty ALU | 197 | 198 | 197 | 197 | 198 | 197 |
+| Clean LW | 185 | 187 | 186 | 185 | 187 | 186 |
+| Dirty LW | 203 | 204 | 203 | 203 | 204 | 203 |
+
+The phase-matched dirty-minus-clean ALU result is +18 PClocks throughout.
+LW measures +18 at phases 0 and 3 and +17 at the other four phases.
+The C scorer replay rejects a 187/203 LW pair in each of the 24
+matched cohorts and rejects swaps between distinct phase vectors.
+The qualification retains the raw Count and BANK brackets and the
+original ares trace with the +16 PClock contrast.
+Scoped ROM SHA-256
+`86bbecd2e67e40ffeaa80472b4ff6ea176ea45697af39f97e9108058d9bc22de`.
+Addressed request SHA-256
+`5392e7a89cf2d48ff59350d509b21335686413f9876d5256334db4710ef62e5c`.
+
+### Original Count-half qualification
+
 Two independent cold direct SummerCart64 NTSC Expansion Pak runs of
 #2413 pass all 212 visits and the in-ROM timing grade. They take 90.314 and
 90.318 ms by guest Count, with opening brackets within +993…+1026 Count. The cold scope ROM SHA-256 is
