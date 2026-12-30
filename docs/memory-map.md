@@ -5143,3 +5143,52 @@ ROM SHA-256
 The mirror checks sample the documented register blocks and sweep the
 SP memory mirror bits. Active BIST and span diagnostics and PIF ROM
 access before boot lockout remain open. [N64brew memory map](https://n64brew.dev/wiki/Memory_map)
+
+## Independent BANK, SP fetch and PI publication cuts
+
+**#1457 RBS1** selectors `0x12c` and `0x12d` run reciprocal
+cold-selected visits after ordinary boot. The RSP is halted,
+scanout is closed, H_SYNC is 3093 and LEAP matches it. Automatic
+refresh stays enabled. The original SPA1 short register-only
+IMEM body retains its entry, slot 8, slot 16, terminal and drain
+stamps. The shared scratch caller warms all code and primes RAM
+before the PI offer. A 64-byte page-contained ROM-to-RDRAM
+transfer is offered at eight ages. The same-slot ALU sham makes
+no DMA offer.
+
+Separate visits use one warmed, bracketed CPU load of RI_REFRESH
+or a word near the end of the PI destination. The selected target
+and issue delay are installed before launch. After the closing
+triplet a register-only guard waits until 1,500 Count past the PI
+offer before any PI polling or sample spill. The packet retains
+the actual offer bracket, the sampled old/new payload or raw BANK
+value, dependent close stamps, terminal PI and MI, and the full
+payload and boundary guards. The destination at physical
+`0x1a6800` is disjoint from both ROS1 primer addresses. The
+independently gated no-edge twin advances the entire timed workload
+by 1,200 CPU clocks, leaving the PI offer and observation apertures
+matched relative to opening when the measured brackets agree.
+
+Enabled ROS1 training and withheld rank checks fit the recurrence.
+Uncontended markers before the offer and after PI drain enclose
+each measured opportunity. After accounting for the BANK parity at
+the fresh rising guard, the retained bit indicates the side of that
+opportunity. On the no-edge twin, the projected opportunity lies
+beyond the closing stamp. The raw read brackets include the same
+four-clock tail in both geometries. Report the 14- and 15-Count
+classes, longer responses and both admissible phase bounds without
+using an active read as a clock-fit input. A delayed CPU return can
+expose different data without any movement of the internal BANK
+latch or of the first PI write. [VR4300 Count and uncached accesses, §§6.3.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf) ·
+[N64 Programming Manual, PI domain parameters §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+
+The ROM checks the safe guard and restoration, data and IRQ
+integrity, and the resolved SPA1 fetch schedule for PI-off visits.
+It also checks the PI-off BANK value if the complete read aperture
+is before or after the independently fitted opportunity.
+The live service and visibility contrasts remain diagnostic.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rbs-forward.z64 1457 12c
+python3 -B tools/check_ifetch_ri_bus.py rbs-forward/mailbox.bin --check
+```
