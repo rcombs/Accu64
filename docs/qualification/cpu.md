@@ -10055,6 +10055,34 @@ The addressed request SHA-256 is
 `9cadd8f80108afeaf4d4ef55bfddb4009a31ba09a7303a57971ae343503a19d6`.
 [Scoped ROMs, raw packets and first-zero timing](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-read-at-buffer-capacity-9cadd8f80108-scoped/README.md>)
 
+## SRW1 cached demand after older DMEM posts
+
+[SRW1 selectors 0x0f and 0x10](../cpu.md#allocating-demand-after-older-dmem-posts)
+passed all 1,260 visits each on independent NTSC Expansion Pak
+direct boots. Every reciprocal timing span matched exactly. The latest
+closing ages were 733 and 734 Count ticks against the existing 752-tick
+quiet limit. The store-only cut reported 80 CPU clocks with every
+post count in both orders.
+
+On the isolated allocating paths, the adjacent-post excess over the
+drained control was 15 clocks for two posts, 24–25 for three, and
+33–35 for four. Clean and dirty matched at each phase for both LW and
+SW. Allocating SW took three clocks longer than LW. The dirty follower
+closed at the same time after either demand for both MI_VERSION and
+SP_STATUS. The late, no-demand register spans and the cut leave open
+whether a request that can enter earlier still waits for the prior
+writes on the external interface.
+
+The archived a688 and m688 #4062/07 replays had differed around the
+dirty MI return. On the new programs both preserve all data and setup
+witnesses. The new in-ROM timing grade catches 308 differing spans
+per order on a688 and 244 on m688. Isolated allocating demand with
+adjacent posts takes 3–5 clocks longer than hardware on a688 and
+three clocks longer on m688. The scoped archive
+`sysad-posts-before-demand-fill-673ca71cada5-scoped` retains the exact
+request, ROMs, console and emulator packets, and the by-coordinate
+comparison.
+
 ## SRW1 local register returns after implicit writeback
 
 The [#4062 local-return scopes](../cpu.md#local-register-return-after-implicit-writeback)

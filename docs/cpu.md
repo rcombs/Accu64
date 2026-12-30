@@ -2385,6 +2385,71 @@ python3 -B tools/scope_mailbox.py select accu64.z64 srw-victim.z64 4062 7
 python3 -B tools/check_sysad_read_write.py --check --reciprocal --json victim.json forward/mailbox.bin reverse/mailbox.bin
 ```
 
+#### Allocating demand after older DMEM posts
+
+#4062 selectors `0x0f` and `0x10` sweep the same cases in opposite
+orders on NTSC with the Expansion Pak. They reuse the conflicting
+victim at physical `0x404a40`, the demand at `0x1b0a40`, the
+three bank primers, and the warmed SRW1 Count worker. The DPC origin
+selects all six CPU opening phases. A fresh rising RI BANK bracket
+guards each visit with VI stopped and refresh enabled.
+
+Zero, two, three or four uncached SWs go to distinct guarded DMEM
+words. They issue immediately before the cached LW or allocating SW
+at `0x801a63c0`. The spaced control places the last SW 48 slots
+before the same demand PC. All unused post slots are warm ALU
+instructions. The hit and conflicting-tag arms use the same demand
+data. The clean and dirty conflicting lines contain the same cached
+words and start with the same backing marker. The dirty arm modifies
+the cache state by storing the existing word.
+
+The store-only cut substitutes a Count triplet at the demand PC to
+measure the realized approach to that slot. The recovery arm consumes
+the LW result and measures through the late closing triplet. The SW
+uses the same warm instruction route and closing triplet. Separate
+visits add a dependent consumer of MI_VERSION or halted SP_STATUS
+after the demand. Subtract each arm's isolated span before comparing
+the follower. A no-demand ALU control times the older posts with and
+without the same register reads.
+
+The ROM audits the I and D tags, Count and BANK brackets, posted
+words, both cache lines and the guards. It reads the incoming
+line's backing and cached result after the closing triplet, before
+variable-index report accesses can evict the dirty merger.
+The timing grade checks the fixed demand cut, the full spans by phase,
+and matched contrasts for clean versus dirty, LW versus SW, and
+adjacent versus spaced posts.
+
+The store-only cut takes 80 CPU clocks in every arm. Adjacent posts
+add 15 clocks for two posts, 24–25 for three, and 33–35 for four to
+first miss recovery. Those costs are the same for LW and SW and for
+clean and dirty misses. SW allocation recovers three clocks later
+than LW for each phase. Spaced posts match the zero-post controls.
+The hit's isolated spans also match the zero-post controls.
+
+After accounting for the isolated recovery and the local read's issue
+phase, the clean miss adds no follower hold. Dirty LW adds 27 clocks
+for MI_VERSION or 24 for SP_STATUS. Dirty SW adds 24 or 21 clocks
+respectively. The three-clock difference in first recovery is absent
+at the close of the dirty follower runs.
+
+The sham register reads measure the effective full-drain wait from
+their own issue slot. At two, three and four posts their reindexed
+MI holds span 15–17, 25–26 and 34–36 clocks. The miss pays almost
+the same cost before first recovery, with no separate dirty penalty
+at the two-to-three boundary. A refill waiting behind the older
+transactions and an earlier admission whose transfer waits behind
+those same transactions can produce the same CPU-visible spans.
+The test cannot distinguish those internal schedules.
+[VR4300 User's Manual, §11.3.2](https://hack64.net/docs/VR43XX.pdf#page=281) ·
+[R4300 specification, §§5.4 and 5.7](https://ultra64.ca/files/documentation/silicon-graphics/SGI_R4300_RISC_Processor_Specification_REV2.2.pdf#page=35)
+[Original-console qualification](qualification/cpu.md#srw1-cached-demand-after-older-dmem-posts)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srw-posts.z64 4062 f
+python3 -B tools/check_sysad_demand_posts.py --check --json posts.json mailbox.bin
+```
+
 #### Local register return after implicit writeback
 
 Selectors `RUN 4062 0000000d` and `RUN 4062 0000000e` run the clean and dirty
