@@ -900,6 +900,7 @@ static void finish(struct accu_result *result)
 }
 
 #include "sysad_fill_hazards.inc"
+#include "sysad_demand_release.inc"
 
 static void sysad_read_write(struct accu_result *result)
 {
@@ -909,6 +910,10 @@ static void sysad_read_write(struct accu_result *result)
     }
     C0_WRITE_STATUS(C0_STATUS() & ~0xff01u);
     const unsigned profile = accu_test_argument();
+    if (profile >= RELEASE_DMEM_FORWARD && profile <= RELEASE_RAM_REVERSE) {
+        release_test(result, profile);
+        return;
+    }
     if (profile == HAZARD_FORWARD || profile == HAZARD_REVERSE) {
         hazard_test(result, profile);
         return;
@@ -1028,6 +1033,8 @@ static const struct accu_parameter_range ranges[] = {
     {WIDTH_FORWARD, WIDTH_REVERSE, 1, "SRW1 cached source widths and integer or COP1 destinations, reciprocal orders"},
     {LOCAL_FORWARD, LOCAL_REVERSE, 1, "SRW1 local register return after implicit writeback (Expansion Pak)"},
     {POST_FORWARD, POST_REVERSE, 1, "SRW1 demand after older DMEM posts (Expansion Pak)"},
+    {RELEASE_DMEM_FORWARD, RELEASE_DMEM_REVERSE, 1, "Cached demand and register release after DMEM SW"},
+    {RELEASE_RAM_FORWARD, RELEASE_RAM_REVERSE, 1, "Cached demand and register release after open-row SW"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4062 = {.parameters = &parameters};

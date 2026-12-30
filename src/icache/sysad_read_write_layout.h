@@ -58,4 +58,8 @@
 #define SRP_BACKING    SRX_SAVED_FPR
 #define SRP_CACHED     (SRP_BACKING + 4)
 
+#define SRD_PAD         73
+#define SRD_LATER       4
+#define SRD_DRAIN       (SRD_LATER + 2)
+
 #endif

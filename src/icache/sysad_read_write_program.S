@@ -19,6 +19,8 @@
     .globl accu_srx_first, accu_srx_post, accu_srx_fpr_read
     .globl accu_srh_read_base, accu_srh_read_waw, accu_srh_use_waw
     .globl accu_srh_store_data, accu_srh_store_base
+    .globl accu_srd_image, accu_srd_end, accu_srd_demand, accu_srd_close, accu_srd_record
+    .globl accu_srd_allocate, accu_srd_use
 
     .macro srw_stamp first,second,third
     mfc0    \first,$9
@@ -30,7 +32,7 @@
     mfc0    \third,$9
     .endm
 
-    .macro srw_image image,end,store,early,late,fill=0,victim=0,base=SRW_CODE,opening=SRW_OPEN_OFF,width=0
+    .macro srw_image image,end,store,early,late,fill=0,victim=0,base=SRW_CODE,opening=SRW_OPEN_OFF,width=0,release=0
 \image:
     lw      $a3,SRW_PHASE($a0)
     lw      $a1,SRW_SINK($a0)
@@ -38,7 +40,7 @@
     li      $v1,SRW_PATTERN
     .if \victim
 accu_srv_witness_address:
-    .elseif \fill && (\width == 0)
+    .elseif \fill && (\width == 0) && !\release
 accu_srf_witness_address:
     .endif
     lui     $v0,0xa430
@@ -223,15 +225,34 @@ accu_srv_prime_address:
     li      $t0,SRV_VICTIM
     cache   0x11,0($t0)
     .endif
+    .if \release
+    b       .Lrelease_audit\@
+     nop
+    .else
     dsrl32  $t8,$t8,0
     b       .Ltag_audit\@
      sw     $t8,SRF_FIRST_HIGH($a0)
+    .endif
     .endif
 
     .org \image+\opening
 .Lopening\@:
     srw_stamp $t1,$t2,$t3
 
+    .if \release
+\store:
+    or      $t8,$zero,$zero
+    .rept SRD_PAD-1
+    addiu   $t0,$t0,1
+    .endr
+\early:
+    .rept SRD_DRAIN
+    addiu   $t0,$t0,1
+    .endr
+\late:
+    srw_stamp $t4,$t5,$t6
+accu_srd_record:
+    .else
     /* VR4300 UM §12.7.3. Patch one early load/ALU into this pad.
        The store and the MI_VERSION witness can issue independently of
        the first result. No tap or barrier separates them. */
@@ -252,6 +273,7 @@ accu_srv_prime_address:
     srw_stamp $t4,$t5,$t6
     .if (. - .Lopening\@ + 31) / 32 != SRW_TAG_LINES
     .error "SRW1 tag coverage"
+    .endif
     .endif
 
     lui     $t7,0xa470
@@ -299,6 +321,32 @@ accu_srv_return:
     jr      $ra
      nop
 
+    .if \release
+.Lrelease_audit\@:
+    /* Observe both aliases before returning to variable-index C code.
+       Then retire the fixture line so C can restore its backing. */
+    lui     $t4,0x2000
+    or      $t4,$t4,$t0
+    lw      $t5,0($t4)
+    lw      $t4,SRV_PRIMED($a0)
+    sw      $t5,SRP_BACKING($a0)
+    beqz    $t4,.Ltag_audit\@
+     andi   $t3,$t3,0xc0
+    beqz    $t3,.Ltag_audit\@
+     nop
+    lw      $t1,0($t0)
+    lw      $t2,4($t0)
+    lw      $t3,8($t0)
+    lw      $t4,12($t0)
+    sw      $t1,SRP_CACHED($a0)
+    sw      $t2,SRV_BACKING($a0)
+    sw      $t3,SRV_CACHED($a0)
+    sw      $t4,SRV_PRIMED($a0)
+    cache   0x15,0($t0)
+    b       .Ltag_audit\@
+     nop
+    .endif
+
     .balign 32,0
 \end:
     .endm
@@ -307,6 +355,11 @@ accu_srv_return:
     srw_image accu_srf_image,accu_srf_end,accu_srf_store,accu_srf_early,accu_srf_late,1
     srw_image accu_srv_image,accu_srv_end,accu_srv_store,accu_srv_early,accu_srv_late,1,1,SRV_CODE,SRV_OPEN_OFF
     srw_image accu_srx_image,accu_srx_end,accu_srx_store,accu_srx_early,accu_srx_late,1,0,SRV_CODE,SRV_OPEN_OFF,1
+    srw_image accu_srd_image,accu_srd_end,.Lrelease_pad,accu_srd_demand,accu_srd_close,1,0,SRW_CODE,SRW_OPEN_OFF,0,1
+accu_srd_allocate:
+    sw      $v1,0($a2)
+accu_srd_use:
+    or      $t8,$t8,$zero
 
 accu_srw_ops:
     sw      $v1,0($a1)
