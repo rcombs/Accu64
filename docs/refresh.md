@@ -687,8 +687,9 @@ and `0x2a` keep that opening and cut at 207, 287, 367 and 447 lines,
 between the 128- and 511-line references. Each bank also has the
 original warm and cold 32-line quiet references.
 
-The crossover prepares the stopped VI state on entry and restores
-the saved registers. Each stream launches from its own BANK bracket.
+The menu path crosses an empty VI field and stops scanout before
+installing the zero-total geometry. Cleanup restores the saved VI
+registers. Each stream launches from its own BANK bracket.
 Phases 1 and 4 share the same RCP residue, and leads advance in
 three-Count steps. The decoder groups visits by the measured
 fractional strobe apertures, preserving uncertain RCP slot intervals.

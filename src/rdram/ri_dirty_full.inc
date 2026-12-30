@@ -1,5 +1,5 @@
 #include "ri_dirty_full_grid.h"
-#include "rdp/rdp_vi.h"
+#include "probe_devices.h"
 
 enum { DFS_MAGIC = 0x44465331, DFS_BAD_CLOCK = 0x1000, DFS_BAD_MASK = 0x2000, DFS_BAD_TIMING = 0x4000 };
 enum { DFS_QUIET = 768, DFS_SHIFTED = 1536, DFS_SHORT = 32 };
@@ -241,8 +241,10 @@ static void dfs_run(struct accu_result *result, unsigned parameter)
 {
     const bool crossover = dfs_crossover(parameter);
     struct accu_scope_selection selection;
-    if (!crossover && (!accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION ||
-        selection.id != RFH_ID || selection.parameter != parameter || sys_reset_type() != RESET_COLD)) {
+    const bool cold_scope = accu_scope_read_selection(&selection) &&
+        selection.version == ACCU_SCOPE_CONFIG_VERSION && selection.id == RFH_ID &&
+        selection.parameter == parameter && sys_reset_type() == RESET_COLD;
+    if (!crossover && !cold_scope) {
         accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
         return;
     }
@@ -276,8 +278,12 @@ static void dfs_run(struct accu_result *result, unsigned parameter)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     accu_on_cleanup(dfs_restore);
     if (crossover) {
-        if (p->saved[CONTROL])
-            accu_vi_stop_scanout();
+        /* The menu can inherit video fetch state after the runner stops
+           scanout. Drain it before installing the zero-total geometry. */
+        if ((!cold_scope || (p->saved[CONTROL] & 3u)) && !accu_probe_quiet_video()) {
+            p->flags = BAD_CONFIG;
+            return;
+        }
         refresh_write(regs[H_TOTAL], RFH_HORIZONTAL);
         refresh_write(regs[LEAP], 0);
         refresh_write(regs[V_TOTAL], 0);
