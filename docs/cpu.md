@@ -2085,6 +2085,45 @@ response in the read-only fixture. The first zero in the store/read
 matrix measures where a prior store stops extending that path.
 [Phase-matched spans and first sampled zero interactions](../tools/check_sysad_width_read.py)
 
+### Uncached successor width after a posted word store
+
+**#4067 SRD1** extends the SWR1 cached worker with a fixed NOP or SW to
+halted DMEM or to a primed RDRAM row. The independent successor is an
+ALU sham, LB, LHU, LW, LWU or LD of the same guarded eight bytes of an
+open peer RDRAM row. At each gap the opcode patch uses one common
+cached PC and the next slot consumes the result. The packet keeps all
+64 destination bits and both data guards. Signed LB and LW use the
+negative high word and distinguish their result from the zero-extended
+LHU and LWU. [VR4300 User's Manual §17.3](https://hack64.net/docs/VR43XX.pdf#page=553)
+
+The guarded DPC Count origin supplies the three RCP phases and the two
+Count halves. Each opening is checked against a fresh rising RI BANK
+bracket before the warmed worker enters the timed slots. VI is stopped
+after an empty field. The only timed changes are the fixed SW slot,
+the width-selected read/use slots, and an independent MI_VERSION read
+or register sham two slots after the first LW or LD. The read and its
+consumer precede that MI slot, so the first read's measured delay
+determines the inferred MI issue phase. An ALU plus MI arm checks the
+case where the MI request itself is the first successor to the store.
+[VR4300 User's Manual §§12.6.2 and 12.7.2](https://hack64.net/docs/VR43XX.pdf#page=306)
+
+The ROM grades the absolute spans and the signed store-plus-read
+interaction against the same-phase ALU, store-only and read-only
+controls. It grades MI_VERSION separately at the phase inferred from
+the paired no-MI span. Selectors `1` and `2` run the peer-RAM widths
+in reciprocal order. Selectors `3` and `4` use disjoint halted IMEM
+for the independent LW timing control. Aligned local IMEM LD can hold
+the CPU, as the dedicated #1298 terminal scope shows. Default uses
+a representative adjacent, transition and drained cut for each
+store target and retains both following-MI endpoints.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srd1.z64 4067 1
+python3 -B tools/check_sysad_successor_width.py mailbox.bin --check --json decoded.json
+```
+
+[Original-console qualification](qualification/cpu.md#srd1-uncached-successor-width-after-a-posted-word-store)
+
 ### Paired stores and CPU read admission
 
 **#4061 SWP1** brackets two adjacent independent SW slots with the
