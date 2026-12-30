@@ -47,6 +47,7 @@ enum {
     RIT_BANK_REISSUE_FIRST = 0xc0, RIT_BANK_REISSUE_EDGE = 0xc4, RIT_BANK_REISSUE_LAST = 0xc5,
     RIT_TIMER_ACTIVE = 0xc6, RIT_TIMER_SHAM,
     RIT_TIMER_ORIGIN_BASE, RIT_TIMER_ORIGIN_WORD, RIT_TIMER_ORIGIN_FAR, RIT_TIMER_ORIGIN_SHAM,
+    RIT_TIMER_CARRY, RIT_TIMER_CARRY_LOW, RIT_TIMER_CARRY_HIGH, RIT_TIMER_CARRY_SHAM,
     RIT_BANK_REISSUE_AGE = 2472, RIT_BANK_REISSUE_STEP = 6,
     RIT_BANK_REISSUE_EDGE_AGE = 2534, RIT_BANK_REISSUE_EDGE_STEP = 8,
     RIT_CADENCE_EARLY_DWELL = 360, RIT_CADENCE_STANDBY_FLOOR = 28, RIT_CADENCE_SETTLED_FLOOR = 31,
@@ -422,7 +423,10 @@ _Static_assert(sizeof(struct rit_timer_trace) == RIT_TIMER_TRACE_BYTES &&
                offsetof(struct rit_timer_trace, release) == RIT_TIMER_RELEASE &&
                RIT_TIMER_RECORD >= RIT_GRID_RETAIN + sizeof(struct rit_grid_saved) &&
                RIT_TIMER_RECORD + RIT_TIMER_TRACE_BYTES <= RIT_GRID_RETAIN + RIT_BANK_TRAIN_STRIDE &&
-               offsetof(struct rit_timer_record, warm) == 144,
+               offsetof(struct rit_timer_record, warm) == 144 &&
+               RIT_TIMER_IDLE_LOOPS(RIT_TIMER_CARRY_WORDS - RIT_TIMER_CARRY_STEP_WORDS) >= 0x10000 &&
+               RIT_TIMER_IDLE_LOOPS(RIT_TIMER_CARRY_WORDS + RIT_TIMER_CARRY_STEP_WORDS) < 0x20000 &&
+               (RIT_TIMER_CARRY_AGE & 0xffff) == 0 && (RIT_CADENCE_LONG_AGE & 0xffff) == 0,
                "RIT1 MODE-clear train layout");
 _Static_assert(offsetof(struct rit_early_record, entry) == RIT_ENTRY_RECORD &&
                offsetof(struct rit_early_record, entry.count.live) == RIT_ENTRY_LIVE &&
@@ -509,6 +513,7 @@ extern const uint32_t rit_grid_vector[], rit_grid_vector_end[], rit_grid_late[],
 extern const uint32_t rit_grid_call[], rit_grid_timer_call[], rit_timer_body[], rit_timer_end[], rit_timer_read[];
 extern const uint32_t rit_timer_fill_limit[], rit_timer_first_port[], rit_timer_origin_fill[], rit_timer_origin_entry[];
 extern const uint32_t rit_timer_origin_count[], rit_timer_origin_word[], rit_timer_origin_far[], rit_timer_origin_end[];
+extern const uint32_t rit_timer_carry_high[], rit_timer_carry_low[], rit_timer_release_age[], rit_timer_carry_release_age[];
 extern const uint32_t rit_timer_divide[], rit_timer_settled_entry[], rit_timer_settled_fill[], rit_timer_settled_end[];
 extern const uint32_t rit_split_hot[], rit_split_hot_end[];
 extern const uint32_t rit_split_close[], rit_bank_hot[], rit_bank_hot_end[], rit_bank_jump[];
@@ -599,7 +604,17 @@ static bool rit_bank_profile(unsigned profile)
 
 static bool rit_timer_origin_profile(unsigned profile)
 {
-    return profile >= RIT_TIMER_ORIGIN_BASE && profile <= RIT_TIMER_ORIGIN_SHAM;
+    return profile >= RIT_TIMER_ORIGIN_BASE && profile <= RIT_TIMER_CARRY_SHAM;
+}
+
+static bool rit_timer_carry_profile(unsigned profile)
+{
+    return profile >= RIT_TIMER_CARRY && profile <= RIT_TIMER_CARRY_SHAM;
+}
+
+static unsigned rit_timer_carry_index(unsigned profile)
+{
+    return profile == RIT_TIMER_CARRY_SHAM ? 0 : profile - RIT_TIMER_CARRY;
 }
 
 static bool rit_timer_profile(unsigned profile)
@@ -609,11 +624,16 @@ static bool rit_timer_profile(unsigned profile)
 
 static bool rit_timer_sham(unsigned profile)
 {
-    return profile == RIT_TIMER_SHAM || profile == RIT_TIMER_ORIGIN_SHAM;
+    return profile == RIT_TIMER_SHAM || profile == RIT_TIMER_ORIGIN_SHAM || profile == RIT_TIMER_CARRY_SHAM;
 }
 
 static unsigned rit_timer_idle(unsigned profile)
 {
+    if (rit_timer_carry_profile(profile)) {
+        static const unsigned words[] = {RIT_TIMER_CARRY_WORDS, RIT_TIMER_CARRY_WORDS - RIT_TIMER_CARRY_STEP_WORDS,
+                                         RIT_TIMER_CARRY_WORDS + RIT_TIMER_CARRY_STEP_WORDS};
+        return words[rit_timer_carry_index(profile)] * RIT_CADENCE_PERIOD;
+    }
     if (profile == RIT_TIMER_ORIGIN_WORD)
         return RIT_CADENCE_PERIOD;
     return profile == RIT_TIMER_ORIGIN_FAR ? RIT_TIMER_ORIGIN_FAR_WORDS * RIT_CADENCE_PERIOD : 0;
@@ -726,11 +746,17 @@ static bool rit_prepare_timer(unsigned profile, bool settled)
     if (origin) {
         uint32_t *const code = (void *)RIT_CADENCE_HOT;
         const unsigned idle = rit_timer_idle(profile);
-        const uint32_t *const loops = !idle ? rit_timer_origin_count :
+        const bool carry = rit_timer_carry_profile(profile);
+        const uint32_t *const loops = carry ? rit_timer_carry_low + rit_timer_carry_index(profile) :
+                                      !idle ? rit_timer_origin_count :
                                       idle == RIT_CADENCE_PERIOD ? rit_timer_origin_word : rit_timer_origin_far;
         accu_install_code(code + (rit_timer_fill_limit - rit_timer_body), rit_timer_origin_fill, sizeof *code);
         accu_install_code(code + (rit_timer_first_port - rit_timer_body), rit_timer_origin_entry, sizeof *code);
         accu_install_code(code + (rit_timer_origin_count - rit_timer_body), loops, sizeof *code);
+        if (carry) {
+            accu_install_code(code + (rit_timer_first_port - rit_timer_body) + 1, rit_timer_carry_high, sizeof *code);
+            accu_install_code(code + (rit_timer_release_age - rit_timer_body), rit_timer_carry_release_age, sizeof *code);
+        }
     } else if (settled_grid) {
         uint32_t *const code = (void *)RIT_CADENCE_HOT;
         accu_install_code(code + (rit_timer_fill_limit - rit_timer_body), rit_timer_settled_fill, sizeof *code);
@@ -1162,7 +1188,8 @@ static void rit_read_timer(struct rit_packet *p)
         p->count_before - p->ipl3_first >= p->budget ||
         !((r->warm.start - entry) < (r->warm.release - entry) &&
           (r->warm.release - entry) < (leave - entry)) ||
-        !rit_timer_trace_ok(&r->warm, RIT_CADENCE_STANDBY_FLOOR, sham, false) ||
+        !rit_timer_trace_ok(&r->warm, RIT_CADENCE_STANDBY_FLOOR, sham, false,
+                            rit_timer_carry_profile(p->profile) ? RIT_TIMER_CARRY_AGE : RIT_CADENCE_LONG_AGE) ||
         (rit_timer_origin_profile(p->profile) && !rit_timer_origin_ok(&r->warm, rit_timer_idle(p->profile)))) {
         p->failed |= RIT_BAD_ANCHOR;
         return;
@@ -1181,7 +1208,7 @@ static void rit_read_timer(struct rit_packet *p)
         r->settled = RIT_TIMER_TRACE;
         const bool settled_grid = rit_timer_origin_profile(p->profile) && !sham;
         r->settled_encoding = settled_grid;
-        if (!rit_timer_trace_ok(&r->settled, RIT_CADENCE_SETTLED_FLOOR, sham, settled_grid))
+        if (!rit_timer_trace_ok(&r->settled, RIT_CADENCE_SETTLED_FLOOR, sham, settled_grid, RIT_CADENCE_LONG_AGE))
             p->failed |= RIT_BAD_ANCHOR;
     }
     C0_WRITE_STATUS(p->cpu_status);
@@ -1879,6 +1906,7 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_BANK_REISSUE_FIRST, RIT_BANK_REISSUE_LAST, 1, "Short DPC reissue aperture across a BANK transition"},
     {RIT_TIMER_ACTIVE, RIT_TIMER_SHAM, 1, "96 post-exchange PIF loads at MODE clear and annulled control"},
     {RIT_TIMER_ORIGIN_BASE, RIT_TIMER_ORIGIN_SHAM, 1, "Last-store Watch with warm MODE-clear launch shifts and sham"},
+    {RIT_TIMER_CARRY, RIT_TIMER_CARRY_SHAM, 1, "Warm MODE-clear timer carry and neighboring launches with sham"},
 };
 static const struct accu_parameters reset_parameters = {
     .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),

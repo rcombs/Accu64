@@ -183,6 +183,10 @@
 #define RIT_TIMER_TAPS 8
 #define RIT_TIMER_MAX_OFFER 64
 #define RIT_TIMER_ORIGIN_FAR_WORDS 17
+#define RIT_TIMER_CARRY_WORDS 3330
+#define RIT_TIMER_CARRY_STEP_WORDS 276
+#define RIT_TIMER_CARRY_AGE 327680
+#define RIT_TIMER_IDLE_LOOPS(words) (1 + 32 * (words))
 /* The first offer is 13 issue slots after the existing sampler start,
    before any delay of the uncached trace store. Allow a short write stall. */
 #define RIT_TIMER_ORIGIN_MIN_COUNT 6

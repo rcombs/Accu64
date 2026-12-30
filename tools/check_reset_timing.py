@@ -30,7 +30,8 @@ CADENCE = Struct(">70I")
 TAIL_GRID_SETTLED = Struct(">29I")
 TAIL_GRID_EPOCH = Struct(">5I")
 TAIL_GRID_CASES = {0xA8: 896, 0xA9: 920, 0xAA: 944, 0xAB: None}
-TIMER_ORIGIN_IDLE = {0xC8: 0, 0xC9: 48, 0xCA: 816, 0xCB: 0}
+TIMER_CARRY_IDLE = {0xCC: 159840, 0xCD: 146592, 0xCE: 173088, 0xCF: 159840}
+TIMER_ORIGIN_IDLE = {0xC8: 0, 0xC9: 48, 0xCA: 816, 0xCB: 0, **TIMER_CARRY_IDLE}
 TIMER_CASES = (0xC6, 0xC7, *TIMER_ORIGIN_IDLE)
 TIMER_HEADER = Struct(">3I")
 TIMER_TRAIN = Struct(">11Q8I")
@@ -608,7 +609,7 @@ def decode_timer_train(raw, profile, first_ipl3):
     result, offset = decode_grid_witness(raw, profile)
     lw_pc, port, settled_encoding = TIMER_HEADER.unpack_from(raw, offset)
     offset += TIMER_HEADER.size
-    sham = profile in (0xC7, 0xCB)
+    sham = profile in (0xC7, 0xCB, 0xCF)
     warm = decode_timer_trace(TIMER_TRAIN.unpack_from(raw, offset), 28, sham)
     settled = decode_timer_trace(TIMER_TRAIN.unpack_from(raw, offset + TIMER_TRAIN.size), 31, sham,
                                  settled_grid=settled_encoding == 1)
@@ -1054,10 +1055,11 @@ def check_timer_train(packet):
         origin = case["last_store_origin"]
         if not 6 <= origin["actual_start_to_offer_count"] - origin["programmed_idle_count"] <= 16:
             raise ValueError("RIT1 first offer did not realize the selected idle")
-    for t in (warm, case["settled"]):
+    warm_release = 327680 if packet["profile"] in TIMER_CARRY_IDLE else 196608
+    for t, release in ((warm, warm_release), (case["settled"], 196608)):
         offer_limit = 96 if t["settled_grid"] else 64
         skew = 3 if t["settled_grid"] else 0
-        if (t["reads"] != 96 or t["errors"] or not 196608 <= t["release_age"] <= 196616
+        if (t["reads"] != 96 or t["errors"] or not release <= t["release_age"] <= release + 8
                 or not 0 < t["min_offer_count"] <= t["max_offer_count"] <= offer_limit
                 or not 0 < elapsed(t["first_offer"], t["start"]) < elapsed(t["closes"][0][0], t["start"])
                 or not 0 < t["min_gap_cpu"] <= t["max_gap_cpu"]

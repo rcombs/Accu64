@@ -28,6 +28,7 @@
     .globl rit_timer_fill_limit, rit_timer_first_port
     .globl rit_timer_origin_fill, rit_timer_origin_entry
     .globl rit_timer_origin_count, rit_timer_origin_word, rit_timer_origin_far, rit_timer_origin_end
+    .globl rit_timer_carry_high, rit_timer_carry_low, rit_timer_release_age, rit_timer_carry_release_age
     .globl rit_timer_divide, rit_timer_settled_entry, rit_timer_settled_fill, rit_timer_settled_end
     .globl rit_split_hot, rit_split_hot_end
     .globl rit_split_close, rit_bank_hot, rit_bank_hot_end, rit_bank_jump
@@ -1389,7 +1390,8 @@ rit_timer_divide:
     sw      $\reg,rit_cadence_offset($k0)
     .set rit_cadence_offset, rit_cadence_offset+4
     .endr
-    li      $t1,RIT_CADENCE_LONG_AGE
+rit_timer_release_age:
+    lui     $t1,RIT_CADENCE_LONG_AGE>>16
     addu    $k1,$k1,$t1
 1:  mfc0    $t0,$9
     nop
@@ -1471,9 +1473,19 @@ rit_timer_origin_entry:
 rit_timer_settled_entry:
     .word   0x10000000 | (((.Ltimer_settled_gate-rit_timer_divide-4)/4)&0xffff)
 rit_timer_origin_word:
-    ori     $t5,$zero,1+32
+    ori     $t5,$zero,RIT_TIMER_IDLE_LOOPS(1)
 rit_timer_origin_far:
-    ori     $t5,$zero,1+32*RIT_TIMER_ORIGIN_FAR_WORDS
+    ori     $t5,$zero,RIT_TIMER_IDLE_LOOPS(RIT_TIMER_ORIGIN_FAR_WORDS)
+rit_timer_carry_high:
+    /* The port branch delay slot holds the counter's high half. The
+       long gate uses the same cached decrement, branch and LW PCs. */
+    lui     $t5,RIT_TIMER_IDLE_LOOPS(RIT_TIMER_CARRY_WORDS)>>16
+rit_timer_carry_low:
+    .irp words,RIT_TIMER_CARRY_WORDS,(RIT_TIMER_CARRY_WORDS-RIT_TIMER_CARRY_STEP_WORDS),(RIT_TIMER_CARRY_WORDS+RIT_TIMER_CARRY_STEP_WORDS)
+    ori     $t5,$t5,RIT_TIMER_IDLE_LOOPS(\words)&0xffff
+    .endr
+rit_timer_carry_release_age:
+    lui     $t1,RIT_TIMER_CARRY_AGE>>16
 
     .balign 16
 rit_reset_runner:

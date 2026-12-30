@@ -20,7 +20,8 @@ static bool rit_timer_origin_ok(const struct rit_timer_trace *t, unsigned idle)
            start_to_offer - idle <= RIT_TIMER_ORIGIN_MAX_COUNT;
 }
 
-static bool rit_timer_trace_ok(const struct rit_timer_trace *t, unsigned floor, bool sham, bool settled_grid)
+static bool rit_timer_trace_ok(const struct rit_timer_trace *t, unsigned floor, bool sham, bool settled_grid,
+                               unsigned release_age)
 {
     const unsigned word = 2 * RIT_CADENCE_PERIOD;
     const unsigned skew = settled_grid ? RIT_TIMER_SETTLED_SKEW : 0;
@@ -30,7 +31,7 @@ static bool rit_timer_trace_ok(const struct rit_timer_trace *t, unsigned floor, 
     const unsigned min_words = (t->min_gap + rounding) / word;
     const unsigned max_words = (t->max_gap + rounding) / word;
     const uint32_t release = t->release - t->start;
-    if (release < RIT_CADENCE_LONG_AGE || release > RIT_CADENCE_LONG_AGE + 8 ||
+    if (release < release_age || release > release_age + 8 ||
         errors || t->reads != RIT_CADENCE_LONG_READS ||
         !t->min_offer || t->min_offer > t->max_offer || t->max_offer > offer_bound ||
         !t->min_gap || t->min_gap > t->max_gap || t->max_gap >= 2 * release ||
