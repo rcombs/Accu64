@@ -270,6 +270,64 @@
     idle_ring_image accu_idle_ring_16,16
     idle_ring_image accu_idle_ring_32,32
 
+    /* a0: cached edge records, a1: cached sampler image. */
+    .section .rodata.accu_idle_ring_cadence,"a",@progbits
+    .p2align 5
+    .global accu_idle_ring_cadence
+accu_idle_ring_cadence:
+    move $t4,$a1
+    addiu $t5,$a1,IRR_CADENCE_BYTES
+1:  cache 0x14,0($t4)
+    addiu $t4,$t4,32
+    bne $t4,$t5,1b
+     nop
+
+    /* Warm every line of the result array, even when it straddles
+       cache lines. The poll has no stack, result or caller accesses. */
+    move $t4,$a0
+    addiu $a1,$a0,IRR_EDGES * IRR_EDGE_BYTES
+2:  lw $t6,0($t4)
+    addiu $t4,$t4,16
+    bne $t4,$a1,2b
+     nop
+    lw $t6,-4($a1)
+    lui $a2,0xa470
+    lui $a3,1
+    li $v1,IRR_CADENCE_TIMEOUT
+    move $v0,$zero
+    mfc0 $t7,$9
+
+    /* Start a new bracket after publishing each completed edge. */
+3:  mfc0 $t0,$9
+    lw $t1,16($a2)
+4:  mfc0 $t4,$9
+    lw $t5,16($a2)
+    mfc0 $t3,$9
+    xor $t6,$t1,$t5
+    and $t6,$t6,$a3
+    bnez $t6,5f
+     subu $t6,$t3,$t7
+    move $t0,$t4
+    move $t1,$t5
+    sltu $t6,$t6,$v1
+    bnez $t6,4b
+     nop
+    jr $ra
+     nop
+
+5:  sw $t0,0($a0)
+    sw $t3,4($a0)
+    sw $t5,8($a0)
+    addiu $a0,$a0,IRR_EDGE_BYTES
+    addiu $v0,$v0,1
+    beq $a0,$a1,6f
+     sltu $t6,$t6,$v1
+    bnez $t6,3b
+     nop
+6:  jr $ra
+     nop
+    .org IRR_CADENCE_BYTES
+
     begin_sample accu_memory_alu
     .rept 64
       or $t0,$t0,$zero

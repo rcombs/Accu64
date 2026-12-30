@@ -13,5 +13,9 @@
 #define IRR_CLOSE_HI    28
 #define IRR_CLOSE_RI    32
 #define IRR_RAN         36
+#define IRR_CADENCE_BYTES 0x100
+#define IRR_EDGE_BYTES 12
+#define IRR_EDGES      8
+#define IRR_CADENCE_TIMEOUT 90000
 
 #endif

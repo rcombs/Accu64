@@ -214,7 +214,7 @@ static void irp_case(struct accu_result *r, unsigned profile)
         goto done;
 
     /* Acquire the shared DPC reference before seeding the tested row. */
-    refresh_write(0xa440001cu, REFRESH_NTSC_TOTAL);
+    irr_set_period(REFRESH_NTSC_TOTAL);
     if (!accu_rdp_entry_phase(&p->origin)) {
         p->flags |= IRR_BAD_OPEN;
         goto done;
@@ -222,8 +222,7 @@ static void irp_case(struct accu_result *r, unsigned profile)
     p->ring = prepare_ring(16, true);
     for (unsigned i = 0; i < windows; ++i) {
         const struct irp_window *const w = &irp_windows[reverse ? windows - 1 - i : i];
-        if (vi[7] != irr_h_sync[w->line])
-            refresh_write(0xa440001cu, irr_h_sync[w->line]);
+        irr_set_period(irr_h_sync[w->line]);
         if (vi[0] || vi[9] || vi[10] != IRR_EMPTY_V || irr_busy())
             p->flags |= IRR_BAD_DEVICE;
         for (unsigned v = 0; v < IRP_VARIANTS; ++v) {

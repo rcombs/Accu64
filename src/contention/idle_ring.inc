@@ -7,7 +7,8 @@ enum {
     IRR_VISITS = 2, IRR_LINES = 2, IRR_PHASES = 3, IRR_LENGTHS = 4,
     IRR_BLOCKS = IRR_VISITS * IRR_LINES,
     IRR_ROWS = IRR_BLOCKS * IRR_PHASES * IRR_LENGTHS,
-    IRR_EDGES = 8, IRR_CODE_OFFSET = 0x1000,
+    IRR_CODE_OFFSET = 0x1000, IRR_CADENCE_OFFSET = IRR_CODE_OFFSET + IRR_IMAGE_BYTES,
+    IRR_HORIZONTAL_SETTLE = 6000,
     IRR_BANK = 1 << 16, IRR_ENABLED = 1 << 17,
     IRR_EMPTY_V = 0x03ff0000, IRR_PARK_H = 1023, IRR_PARK_V = 511,
     IRR_BAD_DEVICE = 1, IRR_BAD_VIDEO = 2, IRR_BAD_PERIOD = 4,
@@ -37,7 +38,9 @@ struct irr_packet {
 
 extern const uint32_t accu_idle_ring_16[IRR_IMAGE_BYTES / 4];
 extern const uint32_t accu_idle_ring_32[IRR_IMAGE_BYTES / 4];
+extern const uint32_t accu_idle_ring_cadence[IRR_CADENCE_BYTES / 4];
 typedef void irr_run(struct irr_row *, uintptr_t, unsigned, void *);
+typedef unsigned irr_run_cadence(struct irr_edge *, void *);
 #define IRR_PACKET (*(struct irr_packet *)ACCU_SCRATCH(probe_packet))
 
 _Static_assert(offsetof(struct irr_row, start) == IRR_START &&
@@ -46,9 +49,10 @@ _Static_assert(offsetof(struct irr_row, start) == IRR_START &&
                "Idle ring assembly result layout");
 _Static_assert(offsetof(struct irr_packet, row) == 756 &&
                sizeof(struct irr_packet) <= ACCU_probe_packet_BYTES, "Idle ring raw packet layout");
-_Static_assert(IRR_CODE_OFFSET >= 2048 && IRR_CODE_OFFSET % 32 == 0 &&
-               IRR_CODE_OFFSET + IRR_IMAGE_BYTES <= POOL_BYTES,
-               "Idle ring and sampler have disjoint scratch storage");
+_Static_assert(sizeof(struct irr_edge) == IRR_EDGE_BYTES &&
+               IRR_CODE_OFFSET >= 2048 && IRR_CODE_OFFSET % 32 == 0 && IRR_CADENCE_OFFSET % 32 == 0 &&
+               IRR_CADENCE_OFFSET + IRR_CADENCE_BYTES <= POOL_BYTES,
+               "Idle ring, worker and cadence sampler have disjoint scratch storage");
 
 static const unsigned irr_lengths[IRR_LENGTHS] = {64, 512, 2048, 4096};
 static const unsigned irr_leads[IRR_PHASES] = {192, 1088, 1312};
@@ -99,6 +103,23 @@ static void irr_capture(struct accu_result *r)
     accu_probe_capture(p->id, p, bytes);
 }
 
+static void irr_settle_horizontal(void)
+{
+    /* Allow two of the longer parked periods after changing VI timing.
+       The measured BANK windows open after this fixed setup interval. */
+    const uint32_t start = TICKS_READ();
+    while (TICKS_READ() - start < IRR_HORIZONTAL_SETTLE)
+        ;
+}
+
+static void irr_set_period(unsigned total)
+{
+    if (vi[7] != total) {
+        refresh_write(0xa440001cu, total);
+        irr_settle_horizontal();
+    }
+}
+
 static bool irr_park(const struct irr_video *entry, uint32_t park_line[3],
                      uint32_t *park_before, uint32_t *park_after)
 {
@@ -132,6 +153,7 @@ static bool irr_park(const struct irr_video *entry, uint32_t park_line[3],
     vi[7] = entry->h_sync;
     vi[8] = entry->leap;
     sync_cpu();
+    irr_settle_horizontal();
     return field;
 }
 
@@ -142,33 +164,6 @@ static uint32_t irr_busy(void)
     if (!ai[1] && !(ai[3] & 0x80000000u))
         busy &= ~8u;
     return busy;
-}
-
-static inline struct irr_edge irr_read_bank(void)
-{
-    struct irr_edge edge;
-    __asm__ volatile(
-        ".set push; .set noreorder\n"
-        "mfc0 %0,$9; lw %1,0(%3); mfc0 %2,$9\n"
-        ".set pop"
-        : "=&r"(edge.lo), "=&r"(edge.ri), "=&r"(edge.hi)
-        : "r"(0xa4700010u) : "memory");
-    return edge;
-}
-
-static void irr_cadence(struct irr_block *block)
-{
-    struct irr_edge prior = irr_read_bank(), next;
-    uint32_t begin = prior.lo;
-    do {
-        next = irr_read_bank();
-        if ((prior.ri ^ next.ri) & IRR_BANK) {
-            block->edge[block->edges++] = (struct irr_edge){prior.lo, next.hi, next.ri};
-            if (block->edges == IRR_EDGES)
-                return;
-        }
-        prior = next;
-    } while (next.hi - begin < 90000);
 }
 
 static bool irr_cadence_complete(const struct irr_block *block, uint32_t ri)
@@ -219,7 +214,7 @@ static void irr_score_cadence(struct accu_result *r, const struct irr_block *blo
         const struct irr_edge *const a = &block->edge[i - 1], *const b = &block->edge[i];
         const unsigned lo = b->lo - a->hi, hi = b->hi - a->lo;
         const unsigned lines = ((lo + hi) / 2 + period / 2) / period;
-        if (!lines || hi > 90000 || hi < lo) {
+        if (!lines || hi > IRR_CADENCE_TIMEOUT || hi < lo) {
             accu_timing_check(r, hi, period - 8, period + 8);
             continue;
         }
@@ -306,6 +301,7 @@ static void idle_ring_case(struct accu_result *r)
     }
     struct irr_packet *const p = &IRR_PACKET;
     void *const code = (uint8_t *)pool + IRR_CODE_OFFSET;
+    void *const cadence = (uint8_t *)pool + IRR_CADENCE_OFFSET;
     memset(p, 0, sizeof *p);
     p->elapsed = TICKS_READ();
     p->magic = IRR_MAGIC;
@@ -333,6 +329,7 @@ static void idle_ring_case(struct accu_result *r)
 
     p->ring = prepare_ring(16, true);
     accu_install_code(code, p->unroll == 16 ? accu_idle_ring_16 : accu_idle_ring_32, IRR_IMAGE_BYTES);
+    accu_install_code(cadence, accu_idle_ring_cadence, IRR_CADENCE_BYTES);
     for (unsigned i = 0; i < IRR_BLOCKS; ++i) {
         struct irr_block *const b = &p->block[i];
         b->visit = i / IRR_LINES;
@@ -340,8 +337,7 @@ static void idle_ring_case(struct accu_result *r)
         /* A cold 2047 entry uses the restored inherited short period. The warm
            display normally enters at 3093, so program the matched short
            period for that entry state. Keep RI and VI_LEAP fixed. */
-        if (vi[7] != irr_h_sync[b->line])
-            refresh_write(0xa440001cu, irr_h_sync[b->line]);
+        irr_set_period(irr_h_sync[b->line]);
         b->live = irr_read_video();
         b->busy_before = irr_busy();
         b->si_before = si[6];
@@ -353,7 +349,7 @@ static void idle_ring_case(struct accu_result *r)
 
         if (b->busy_before)
             p->flags |= IRR_BAD_DEVICE;
-        irr_cadence(b);
+        b->edges = ((irr_run_cadence *)cadence)(b->edge, cadence);
         if (!irr_cadence_complete(b, p->ri_entry))
             p->flags |= IRR_BAD_PERIOD;
         for (unsigned step = 0; step < IRR_PHASES * IRR_LENGTHS; ++step) {

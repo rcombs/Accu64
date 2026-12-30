@@ -135,8 +135,12 @@ the end of the 512-load short-period window on opposite sides of
 the fifth refresh opportunity. The second visit reverses period,
 launch and prefix order.
 
-The pre-run BANK brackets measure the cadence in each block. The
-I-cache fills precede the launch gate. Only dependent KSEG1 loads
+The pre-run BANK brackets measure the cadence in each block after a
+fixed settling interval whenever the fixture changes H_SYNC. A copied
+scratch worker warms its code and result lines, polls BANK with the live
+timestamps in registers, and takes a fresh starting sample after recording
+each edge. The I-cache fills for the load loop precede its launch gate.
+Only dependent KSEG1 loads
 access the bus between the Count stamps. The terminal pointer,
 exhausted loop counter and unchanged ring links establish
 completion. Results are in CP0 Count, which advances at half
@@ -169,7 +173,8 @@ after the designated dependent load. The 32-load padded arm puts
 three register-only slots after the first 16 loads of each group
 so its spacing matches the 16-load branch arm.
 
-The sampler warms its copied code and live record before polling RI.
+The fixture settles after changes to H_SYNC before acquiring the BANK
+brackets. The sampler warms its copied code and live record before polling RI.
 Four transition brackets precede the train and four follow it. Each
 bracket retains both RI reads and their Count stamps. The opening
 uses the midpoint of the last rising BANK bracket and phase 2
