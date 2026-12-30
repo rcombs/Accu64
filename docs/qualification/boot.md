@@ -3047,3 +3047,36 @@ The scope addresses
 `cfb3c0f219fbf3536c7b67897076faf9abbf7cc65d8fbbed1c0a7d19e1ff4e5d`.
 [Fixture](../boot.md#final-warm-direct-read-phase) ·
 [Exact cartridges, packets and signed intervals](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-tail-serial-grid-cfb3c0f219fb-scoped/README.md>)
+
+## RIT1 head and middle BANK trains
+
+Four independent direct-SC64 cold boots and physical Resets passed the
+head, two middle and repeated tail visits. Every cut retained 129
+launch and 129 terminal BANK transitions. All four runs recorded
+VI_CONTROL and VI_CURRENT zero, H_SYNC 3093, LEAP `0x0c150c15` and
+V_SYNC 525. The timing interval runs from the last DPC handler stamp
+to the first instruction of the DMEM Watch vector.
+
+| Selector | Cut | Launch age, Count | First terminal rank | Console Count | ares minus console | Mupen minus console |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `ae` | Head | 1194–1227 | 69 | 201,634 | +19 | +23 |
+| `ac` | Near middle | 1196–1229 | 1208 | 3,594,517 | −7 | −6 |
+| `ad` | Far middle | 1941–1974 | 1208 | 3,594,522 | +1 | −38 |
+| `a7` | Far tail | 1941–1973 | 2380 | 7,087,081 | −52 | −133 |
+
+The native rows use the retained phase670 observer builds at
+48,681,444 Hz. That setting lies within all four console BANK fits,
+which use the edge records with no constraint on the measured duration.
+Every native launch-age bracket overlaps its console counterpart.
+The far-tail shortfall exceeds the far-middle shortfall by 53 Count
+in ares and 95 Count in Mupen at that setting. These are comparisons
+across independent cuts. At each capture's own recurrence estimate,
+the far-middle and tail residuals are −35 and −100 Count in ares, and
+−38 and −36 Count in Mupen. Ares shows an additional shortfall after
+the middle at both settings. The Mupen tail increment depends on
+which clock probe is used.
+
+The scope addresses
+`403db12e53f6365fcd05bfa5970da3564c63b1ab460e83d5b8e2f5221949a8d1`.
+[Fixture](../boot.md#full-bank-trains-for-the-head-and-middle-watches) ·
+[Exact cartridges, packets and native replays](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-bank-interior-split-403db12e53f6-scoped/README.md>)
