@@ -118,13 +118,10 @@ static bool spa_train(struct spa_clock *g, struct local_fit *fit)
     return true;
 }
 
-static bool spa_witness(struct local_bound *clock, const struct spa_clock *g,
-                        struct dsr_clock_marker *m, unsigned index, int64_t rate)
+static bool spa_witness_at(struct local_bound *clock, const struct spa_clock *g,
+                           struct dsr_clock_marker *m, unsigned phase, int offset, int64_t rate)
 {
-    /* Both waveforms' broad ROS1 training put the finite RI return
-       cuts near these forecast offsets. Rotate the CPU phase as well. */
-    const int offset = -10 + (int)(index % SPA_WITNESSES);
-    if (!local_mark_at(m, index % SCR_PHASES, offset, g->origin, g->period, g->ri))
+    if (!local_mark_at(m, phase, offset, g->origin, g->period, g->ri))
         return false;
     const unsigned line = spa_line(g, m->pre[RCS_PRE_COUNT - 1].hi, rate) + 1;
     struct local_bound bound;
@@ -141,26 +138,44 @@ static bool spa_witness(struct local_bound *clock, const struct spa_clock *g,
     return true;
 }
 
+static bool spa_witness(struct local_bound *clock, const struct spa_clock *g,
+                        struct dsr_clock_marker *m, unsigned index, int64_t rate)
+{
+    /* Both waveforms' broad ROS1 training put the finite RI return
+       cuts near these forecast offsets. Rotate the CPU phase as well. */
+    const int offset = -10 + (int)(index % SPA_WITNESSES);
+    return spa_witness_at(clock, g, m, index % SCR_PHASES, offset, rate);
+}
+
 struct spa_launch { uint32_t target, line, half; int32_t lower, upper; };
 
-static bool spa_schedule(struct spa_launch *p, const struct spa_clock *g, const struct spa_visit *r,
-                         const struct local_bound *clock, int64_t rate, unsigned age)
+static bool spa_schedule_parity(struct spa_launch *p, const struct spa_clock *g, const struct spa_visit *r,
+                                const struct local_bound *clock, int64_t rate, unsigned age, int parity)
 {
     unsigned line = spa_line(g, TICKS_READ(), rate) + 1;
     for (unsigned i = 0; i < SPA_FORECAST; ++i, ++line) {
         struct local_bound e = {.lo = INT32_MIN, .hi = INT32_MAX, .line = line};
         local_intersect(&e, clock, &g->rates, line);
+        if (e.lo == INT32_MIN || e.hi == INT32_MAX || e.lo > e.hi)
+            return false;
         const int64_t base = INT64_C(4) * line * g->period;
         const uint32_t opening = (base + e.lo + (e.hi - e.lo + 2) / 2) / 2 - age;
         const uint32_t target = g->base + opening / 2;
         const unsigned half = opening & 1u;
         if ((int32_t)(target - TICKS_READ()) >= (int32_t)TICKS_FROM_US(500) &&
-            2 * ((target - g->origin) % 3) + half == r->phase) {
+            2 * ((target - g->origin) % 3) + half == r->phase &&
+            (parity < 0 || (line & 1u) == (unsigned)parity)) {
             *p = (struct spa_launch){target, line, half, e.lo, e.hi};
             return true;
         }
     }
     return false;
+}
+
+static bool spa_schedule(struct spa_launch *p, const struct spa_clock *g, const struct spa_visit *r,
+                         const struct local_bound *clock, int64_t rate, unsigned age)
+{
+    return spa_schedule_parity(p, g, r, clock, rate, age, -1);
 }
 
 static inline void spa_launch_guarded(struct spa_visit *r, const struct spa_clock *g,

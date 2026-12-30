@@ -477,6 +477,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_sp_cart_horizontal.inc"
 #include "ifetch_ri_bus.inc"
 #include "ifetch_sp_train.inc"
+#include "ifetch_sp_slip.inc"
 #include "ifetch_sp_incoming.inc"
 #include "ifetch_dmem_copy.inc"
 
@@ -494,6 +495,10 @@ static void test(struct accu_result *result)
     const unsigned parameter = accu_test_argument();
     if (parameter >= SIP_IMEM_FORWARD && parameter <= SIP_PAUSE_DMEM_REVERSE) {
         sip_run(result, parameter);
+        return;
+    }
+    if (parameter >= SLP_FORWARD && parameter <= SLP_SHIFT_REVERSE) {
+        slp_run(result, parameter);
         return;
     }
     if (parameter == RBS_FORWARD || parameter == RBS_REVERSE) {
@@ -716,6 +721,9 @@ static const struct accu_parameter_range ranges_1457[] = {
     {RBS_FORWARD, RBS_REVERSE, 1, "RBS1 PI publication, horizontal SP fetch and BANK visibility"},
     {SCL_SHORT_FORWARD, SCL_SHORT_LAST, 1, "SML1 short single SW/LW clusters"},
     {SCL_LONG_FORWARD, SCL_LAST, 1, "SML1 repeating SW/LW clusters"},
+    {SLP_FORWARD, SLP_REVERSE, 1, "SLP1 alternating SP trips and equal-prefix cuts"},
+    {SLP_LONG_FORWARD, SLP_LONG_REVERSE, 1, "SLP1 sustained alternating SP trips"},
+    {SLP_SHIFT_FORWARD, SLP_SHIFT_REVERSE, 1, "SLP1 sustained alternating SP trips at shifted H_SYNC"},
 };
 
 static const struct accu_parameters parameters_1457 = {
