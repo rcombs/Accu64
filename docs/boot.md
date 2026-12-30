@@ -2250,6 +2250,45 @@ python3 -B tools/check_reset_timing.py mailbox.bin --check
 
 [Console qualification](qualification/boot.md#rit1-long-read-train-at-the-warm-mode-clear) · [VR4300 Count §6.3.3](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=164) · [VR4300 Watch §6.4.17](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=198)
 
+#### Last-store reference and MODE-clear launch shifts
+
+#4057 selectors `0xc8`–`0xcb` combine the five `0xa8` Watches with
+the 96-read `0xc6` sampler. The late LW handler keeps the 896-Count
+deadline. The final Watch at `0xa400162c` disarms the PIF Watch and
+returns to reissue the ordinary SW. Its closing `MFC0 Count` is
+followed by `NOP`, `NOP`, the uncached stamp store `SW k1,-4(k0)`,
+`SYNC`, and `ERET`. The first IPL3 stamp supplies a later upper
+bound for the resumed SW. The six issue slots from the leave tap to
+the earliest resumed SW provide a lower bound. The store's exact
+issue and publication clocks remain unresolved.
+
+The warm selectors use a common cached gate after the sampler start
+stamp. `0xc8` is the zero-added-idle reference, `0xc9` adds 48 Count
+and `0xca` adds 816 Count. `0xcb` takes the reference gate and
+annuls the LW. The gate has three CPU instructions per iteration and
+adds 32 iterations per serial word. All placements retain the same
+LW PC and first Count offer tap. The ROM checks the realized offer
+age independently of the observed first close. The `0xc6` control
+retains its original relocation Watch and bypasses the gate.
+
+The settled repeat bypasses the gate as well. For the new active
+selectors, the settled sampler records the nearest whole-word gaps
+and retains the first displaced gap. It checks each dependent close
+against its accumulated grid with a three-CPU-clock displacement
+bound, following the qualified settled SITR excursions. The warm
+train retains its exact grid and gap encoding. [SITR calibration](qualification/si.md#sitr-consecutive-direct-pif-reads)
+
+The packet retains all five Watch stamps, the first IPL3 stamp,
+first offer and close, and the complete packed gap records. The host
+uses each active 95-gap vector to find matching positions in the
+timer forecast and subtracts the corresponding background-word age
+from the observed SW-leave-to-close bracket. Candidate intervals
+retain the unobserved half of the SW leave stamp and the 276-word
+carry aliases. The forecast comparison and the first close response
+to the launch shifts are observational.
+
+[Console qualification](qualification/boot.md#rit1-last-store-reference-and-launch-shifts) · [VR4300 Count and Watch, §§6.3.3 and 6.4.17](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=198)
+
 #### Early warm store dwell and first natural status poll
 
 The `0xa8` visitor is the zero-deadline control for the store at
