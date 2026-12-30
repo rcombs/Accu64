@@ -7744,9 +7744,11 @@ cuts cover early and late openings near a measured line transition.
 The edge-before cut programs 2,948 Count from the preceding line's
 upper stamp to bring the pair into the closed-H service window.
 Its reconstructed opening bracket can straddle the line edge.
-The immediate post-edge pair takes a short cached path from the
-VI_CURRENT bracket to the unchanged measuring loop. The ROM checks
-that it opens within seven Count ticks of the bracket's upper tap.
+The immediate post-edge arm polls Cause.IP2 with only the VI compare
+interrupt enabled at MI. This removes RCP reads from the launch path.
+The copied runner waits a fixed 26 CPU clocks after detecting the
+interrupt and opens the pair 16–17 Count ticks after the upper tap.
+The packet labels the post-edge aperture by its VI compare reference.
 The late comparison enters the same helper line at byte 0 or 24. The sixteen-pair
 comparison uses an opening before the transition and a late
 opening that leaves the entire train in one line.

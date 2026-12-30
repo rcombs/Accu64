@@ -16,7 +16,6 @@ enum {
     ICL_TAP_GATES = 4, ICL_TAP_ARMS = 4, ICL_TAP_CELLS = ICL_NEAR_PHASES * ICL_TAP_GATES,
     ICL_TAP_ROWS = VISITS * ICL_MODES * ICL_TAP_CELLS * ICL_TAP_ARMS,
     ICL_SINGLE_LATE = 6, ICL_SINGLE_CELLS,
-    ICL_MI_VI = 8, ICL_MI_MASK_ONLY_VI = 0x595,
     ICL_COMPARE_APERTURE = 6,
     ICL_REFRESH_SHAM = 0, ICL_REFRESH_WRITE = 1, ICL_REFRESH_PAUSE = 2,
     ICL_PRIME_SAME = 4, ICL_PRIME_NEXT = 8,
@@ -248,7 +247,6 @@ static ICL_CODE bool icl_single_tags_ok(const struct icl_row *r, const struct ic
 
 /* The argument-zero setup stays in its qualified layout. Both scope
    runners put the pair loop at the same scratch PCs. */
-static volatile uint32_t *const icl_mi_intr = (void *)0xa4300008;
 static volatile uint32_t *const icl_mi_mask = (void *)0xa430000c;
 static volatile uint32_t *const icl_ri = (void *)0xa4700010;
 static volatile const uint32_t *const icl_bank_status = (void *)0xa470001c;
@@ -272,6 +270,17 @@ static ICL_CODE void icl_restore_compare(void)
     *icl_mi_mask = command;
     __asm__ volatile("sync" ::: "memory");
     C0_WRITE_STATUS(icl_saved_status);
+}
+
+static ICL_CODE void icl_enable_compare(bool refresh_gate)
+{
+    icl_saved_status = C0_STATUS();
+    C0_WRITE_STATUS(icl_saved_status & ~1u);
+    icl_saved_mask = *icl_mi_mask;
+    icl_used_refresh_gate = refresh_gate;
+    accu_on_cleanup(icl_restore_compare);
+    *icl_mi_mask = ICL_MI_MASK_ONLY_VI;
+    __asm__ volatile("sync" ::: "memory");
 }
 
 /* Watch the compare without issuing MMIO in the polling loop. This is the
@@ -809,15 +818,8 @@ void ICL_CODE accu_icache_line_sweep(struct accu_result *result, unsigned argume
         p->flags |= BAD_DEVICE;
         goto finish;
     }
-    if (compare) {
-        icl_saved_status = C0_STATUS();
-        C0_WRITE_STATUS(icl_saved_status & ~1u);
-        icl_saved_mask = *icl_mi_mask;
-        icl_used_refresh_gate = gated || arrival;
-        accu_on_cleanup(icl_restore_compare);
-        *icl_mi_mask = ICL_MI_MASK_ONLY_VI;
-        __asm__ volatile("sync" ::: "memory");
-    }
+    if (compare)
+        icl_enable_compare(gated || arrival);
     /* video() already crossed an empty field before stopping the beam.
        Resume that closed geometry without another field restart. */
     vi[0] = VISIBLE;

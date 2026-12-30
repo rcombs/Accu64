@@ -4,7 +4,8 @@
 enum {
     ICL_MAGIC = 0x49434c31, /* ICL1 */
     ICL_MODES = 2, ICL_FIRST_LINE = 64, ICL_LINE_STRIDE = 6, ICL_PHASE_GAP = 8,
-    ICL_POST_EDGE_LIMIT = 7,
+    ICL_DEFAULT_COMPARE_PROFILE = 31,
+    ICL_MI_VI = 8, ICL_MI_MASK_ONLY_VI = 0x595,
     ICL_RI_ENABLE = 1u << 17, ICL_RI_BANK = 1u << 16,
     ICL_BAD_TAG = 16,
 };
@@ -66,9 +67,13 @@ _Static_assert(sizeof(struct icl_sample) == ICL_SAMPLE_BYTES &&
                offsetof(struct icl_sample, tag_a) == ICL_TAG_A &&
                sizeof(struct icl_row) == 140 && offsetof(struct icl_report, row) == 688 &&
                (unsigned)ICL_DEFAULT_BYTES <= ACCU_probe_packet_BYTES, "Closed-line packet and runner ABI");
+_Static_assert(IC_INDEX(idr_runner) + ICL_DEFAULT_RUNNER_BYTES <= IC_INDEX(idr_a),
+               "Closed-line compare poll must stay resident beside helper A");
 
 extern const uint32_t icl_runner[], icl_open[], icl_pair[], icl_close[];
 typedef unsigned (*icl_run)(uintptr_t, uintptr_t, unsigned, struct icl_sample *);
+static volatile uint32_t *const icl_mi_intr = (void *)0xa4300008;
+static void icl_enable_compare(bool refresh_gate);
 
 static ICL_CODE void icl_helpers(unsigned entry, bool install, uint32_t *flags)
 {
@@ -121,19 +126,28 @@ static ICL_CODE unsigned icl_visit(struct icl_row *r, unsigned index, icl_run ru
     struct icl_sample *const s = &r->sample;
     s->anchor = r->line - gate->lead;
     s->age = gate->age;
+    const bool compare = r->phase == ICL_EDGE_POST;
+    if (compare) {
+        vi[3] = s->anchor;
+        vi[4] = 0;
+        __asm__ volatile("sync" ::: "memory");
+    }
     r->ri_before = *(volatile uint32_t *)0xa4700010u;
     if (run(r->a_pc, r->b_pc, gate->pairs | 0x100, s))
         return BAD_PHASE;
 
     const struct cut *const c = &s->cut;
     unsigned failed = 0;
+    const uint32_t launch = c->open - c->beam_hi;
+    const bool launch_ok = compare ?
+        ((*icl_mi_intr & ICL_MI_VI) && c->beam_hi - c->beam_lo <= 8 &&
+         launch >= ICL_POST_COMPARE_DELAY + 3 && launch <= ICL_POST_COMPARE_DELAY + 4) :
+        c->open - s->gate_hi <= 16;
     if (c->previous != s->anchor - 2 || c->beam != s->anchor ||
         c->beam_hi - c->beam_lo > 128 ||
         s->gate_lo - c->beam_hi < s->age || s->gate_lo - c->beam_hi > s->age + 12 ||
-        c->open - s->gate_hi > 16 || c->after_count - c->close > 128 || c->open == c->close ||
+        !launch_ok || c->after_count - c->close > 128 || c->open == c->close ||
         (c->after != s->anchor && c->after != r->line))
-        failed |= BAD_PHASE;
-    if (r->phase == ICL_EDGE_POST && c->open - c->beam_hi > ICL_POST_EDGE_LIMIT)
         failed |= BAD_PHASE;
     if (!gate->lead) {
         r->edge = (struct icl_edge){c->previous, c->beam, c->beam_lo, c->beam_hi};
@@ -366,7 +380,7 @@ void ICL_CODE accu_icache_closed_line(struct accu_result *result)
     void *const plane = ACCU_SCRATCH(timed_scanout);
     memset(p, 0, ICL_DEFAULT_BYTES);
     p->magic = ICL_MAGIC;
-    p->version = 1;
+    p->version = ICL_DEFAULT_COMPARE_PROFILE;
     p->stride = sizeof(struct icl_row);
     p->runner = (uintptr_t)code;
     p->open = p->runner + ((uintptr_t)icl_open - (uintptr_t)icl_runner);
@@ -375,7 +389,7 @@ void ICL_CODE accu_icache_closed_line(struct accu_result *result)
     p->scan = PhysicalAddr(plane);
     p->tv = get_tv_type();
     p->modes = ICL_MODES;
-    accu_install_code(code, icl_runner, IDR_RUNNER_BYTES);
+    accu_install_code(code, icl_runner, ICL_DEFAULT_RUNNER_BYTES);
     data_cache_hit_writeback_invalidate(plane, ACCU_timed_scanout_BYTES);
     volatile uint32_t *const pixels = UncachedAddr(plane);
     for (unsigned i = 0; i < ACCU_timed_scanout_BYTES / sizeof *pixels; ++i)
@@ -385,6 +399,7 @@ void ICL_CODE accu_icache_closed_line(struct accu_result *result)
         p->flags |= BAD_DEVICE;
         goto finish;
     }
+    icl_enable_compare(false);
     /* video() already crossed an empty field before stopping the beam.
        Resume that closed geometry without another field restart. */
     vi[0] = VISIBLE;
@@ -442,7 +457,7 @@ void ICL_CODE accu_icache_closed_line(struct accu_result *result)
             if ((state[0].refresh ^ state[1].refresh) & ~ICL_RI_BANK)
                 p->flags |= BAD_DEVICE;
         }
-    if (!code_intact(code, icl_runner, IDR_RUNNER_BYTES))
+    if (!code_intact(code, icl_runner, ICL_DEFAULT_RUNNER_BYTES))
         p->flags |= BAD_CODE;
     for (unsigned i = 0; i < ACCU_timed_scanout_BYTES / sizeof *pixels; ++i)
         if (pixels[i] != SCAN_WORD) {

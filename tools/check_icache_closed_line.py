@@ -50,6 +50,7 @@ FILL_PATHS = ("original cold demand", "stamped cold demand", "stamped warm deman
               "cold Fill I", "resident Fill I", "resident sham")
 FILL_REPEATS = 6 * len(FILL_PATHS)
 EXIT_PROFILE = 30
+DEFAULT_COMPARE_PROFILE = 31
 EXIT_GATES = (2840, 2970, 2972, 2974)
 EXIT_PATHS = (1, 2, 3, 5)
 EXIT_LEADS = ((60, 63, 66), (102, 105, 108))
@@ -65,7 +66,8 @@ NEAR_ROWS = 2 * len(MODES) * len(NEAR_PHASES) * 2
 TAP_ROWS = 2 * len(MODES) * len(TAP_PHASES) * 4
 SINGLE_ROWS = 2 * len(MODES) * len(SINGLE_PHASES) * len(SINGLE_ARMS)
 REFRESH_ROWS = 2 * len(MODES) * len(SINGLE_PHASES) * len(REFRESH_TREATMENTS) * 2
-PROFILES = {1: (PHASES, ROWS), 2: (SWEEP_PHASES, SWEEP_ROWS), 3: (NEAR_PHASES, NEAR_ROWS),
+PROFILES = {1: (PHASES, ROWS), DEFAULT_COMPARE_PROFILE: (PHASES, ROWS),
+            2: (SWEEP_PHASES, SWEEP_ROWS), 3: (NEAR_PHASES, NEAR_ROWS),
             4: (SINGLE_PHASES, SINGLE_ROWS), 5: (TAP_PHASES, TAP_ROWS), 6: (SINGLE_PHASES, SINGLE_ROWS),
             7: (TAP_PHASES, TAP_ROWS), 8: (SINGLE_PHASES, REFRESH_ROWS),
             9: (SINGLE_PHASES, REFRESH_ROWS), 10: (SINGLE_PHASES, REFRESH_ROWS),
@@ -197,6 +199,8 @@ def decode(raw):
         edge, next_edge = witnesses[:4], witnesses[4:8]
         open_age, source = edge_ages(start, (lo, hi), edge, next_edge, beam, line)
         close_age, _ = edge_ages(end, (lo, hi), edge, next_edge, beam, line)
+        if version == DEFAULT_COMPARE_PROFILE and phases[phase] == "edge_after" and source:
+            source = "vi_compare"
         rows.append(dict(visit=visit, mode=MODES[mode], placement=PLACEMENTS[placement],
                          phase=phases[phase], collide=bool(collide), line=line, flags=failed,
                          physical_helpers=[a & 0x1fffffff, b & 0x1fffffff],

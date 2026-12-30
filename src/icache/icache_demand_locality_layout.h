@@ -15,6 +15,8 @@
 #define ICL_TAG_A IDL_PRIME_WORD
 #define ICL_TAG_B (ICL_TAG_A + 4)
 #define ICL_SAMPLE_BYTES (ICL_TAG_B + 4)
+#define ICL_DEFAULT_RUNNER_BYTES 0x2c0
+#define ICL_POST_COMPARE_DELAY 13
 #define ICL_NEAR_RUNNER_BYTES 0x3e0
 #define ICL_NEAR_GATE_LEAD 32
 /* Temporary register stamps, copied out before filling the edge record. */

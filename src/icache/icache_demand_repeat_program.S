@@ -132,18 +132,24 @@ idr_runner:
 #endif
 #ifndef IDR_COMPARE_PROFILE
 #ifdef IDR_CLOSED_LINE_DEFAULT
-    /* Set up the pair counters before polling the immediate-edge arm. */
+    /* Select the compare poll before observing the immediate edge. */
     or    $v0,$zero,$zero
     or    $v1,$zero,$zero
+    beqz  $s0,.Lclosed_line_edge
+     andi $t6,$a2,0xff
 #endif
     mfc0  $t1,$9
     lw    $t4,16($t8)
     mfc0  $t3,$9
     or    $t7,$t4,$zero
     or    $t6,$t1,$zero
+#ifdef IDR_CLOSED_LINE_DEFAULT
+    lui   $t5,0x0020
+#else
     andi  $t0,$a2,0x100
     beqz  $t0,.Lgate
      lui  $t5,0x0020
+#endif
     addu  $t5,$t5,$t3
 .Lbeam:
     mfc0  $t1,$9
@@ -172,13 +178,6 @@ idr_runner:
 
 .Lgate:
     or    $t1,$t6,$zero
-#ifdef IDR_CLOSED_LINE_DEFAULT
-    /* A zero-age gate starts at the observed edge. Skip the delayed
-       gate and the prime sham so the pair enters the active aperture
-       before the closed-H service tails can meet. */
-    beqz  $s0,.Lclosed_line_edge
-     andi $t6,$a2,0xff
-#endif
 #ifdef IDR_LOCALITY_PROFILE
     addu  $t5,$t3,$s0
 #ifdef IDR_ARRIVAL_PROFILE
@@ -190,7 +189,9 @@ idr_runner:
 #else
     addiu $t5,$t3,IDR_LAUNCH
 #endif
-#ifndef IDR_CLOSED_LINE_DEFAULT
+#ifdef IDR_CLOSED_LINE_DEFAULT
+    andi  $t6,$a2,0xff
+#else
     or    $v0,$zero,$zero
     or    $v1,$zero,$zero
     andi  $t6,$a2,0xff
@@ -405,9 +406,32 @@ idr_runner:
 #endif
 #ifdef IDR_CLOSED_LINE_DEFAULT
 .Lclosed_line_edge:
-    mfc0  $s0,$9
+    /* No RCP read is needed from the last low Cause tap to the offer. */
+    mfc0  $t2,$13
+    andi  $t2,$t2,0x400
+    bnez  $t2,.Lfailure
+     mfc0 $t1,$9
+    mfc0  $t5,$9
+    /* Include the gap from the last witness in the preceding phase. */
+    addiu $t5,$t5,32767
+    or    $t4,$s1,$zero
+    addiu $t7,$s1,-2
+21: mfc0  $t0,$9
+    mfc0  $t2,$13
+    mfc0  $t3,$9
+    andi  $t2,$t2,0x400
+    bnez  $t2,22f
+     subu $t2,$t3,$t5
+    bltz  $t2,21b
+     or   $t1,$t0,$zero
+    b     .Lfailure
+     nop
+22: or    $s0,$t3,$zero
+    .rept 2 * ICL_POST_COMPARE_DELAY
+    nop
+    .endr
     b     idr_open
-     mfc0 $a2,$9
+     or   $a2,$t3,$zero
 #endif
 #ifdef IDR_GUARDED_PROFILE
     .org idr_runner + 0x200
