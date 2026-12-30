@@ -29,6 +29,9 @@ THIRD_GAPS = (1, *range(21, 34), *range(46, 76), 160)
 LAUNCH_GAPS = (*range(1, 18), 160)
 REPLY_GAPS = (1, 6, *range(8, 16), *range(22, 33), 160)
 WIDTH_GAPS = (1, 6, *range(8, 16), 160)
+LOCAL_LENGTHS = (8, 120, 128, 136)
+LOCAL_ACTIVE_GAPS = tuple((1, *span, 160) for span in
+                          (range(21, 28), range(40, 49), range(42, 50), range(49, 57)))
 SHAPES = ("dry-128", "dry-256", "dma-128", "dma-256", "other-page-128", "split-256", "next-page-256", "dma-384")
 TAPS = ("dram", "mem", "busy", "rd-len", "first", "last", "issue-cut")
 ALL_TAPS = (*TAPS, "status", "imem", "vi-width", "mi-version", "dpc-status")
@@ -40,6 +43,9 @@ REPLY_TAPS = (0, 9, 11, 6)
 LAUNCH_ARMS = ("nop", "write-addr", "dma-128")
 REPLY_ARMS = (*LAUNCH_ARMS, "dma-256")
 WIDTH_ARMS = (*LAUNCH_ARMS, "dma-8", "dma-120", "dma-136")
+LOCAL_TAPS = (2, 5, 8, 6)
+LOCAL_ARMS = tuple(f"{arm}-{length}" for arm, length in
+                   product(("dry", "write-addr", "dma"), LOCAL_LENGTHS))
 FIELDS = """shape gap phase tap flags edge_lo edge_hi ri gate0 gate1 gate2 offer0 offer1
             close0 close1 close2 value prime issue read_clocks before_len end_status end_dram
             end_mem end_len end_ri drain_lo drain_hi""".split()
@@ -72,6 +78,8 @@ def grid(version, profile=0):
         return (REPLY_GAPS,) * len(REPLY_ARMS), REPLY_TAPS
     if version == 12:
         return (WIDTH_GAPS,) * len(WIDTH_ARMS), LAUNCH_TAPS[1:]
+    if version == 13:
+        return LOCAL_ACTIVE_GAPS + ((1,),) * len(LOCAL_LENGTHS) + LOCAL_ACTIVE_GAPS, LOCAL_TAPS
     if version == 7:
         return (REGISTER_GAPS, (), REGISTER_GAPS, REGISTER_GAPS, (),
                 REGISTER_PAGE_GAPS, REGISTER_PAGE_GAPS), REGISTER_TAPS
@@ -81,7 +89,7 @@ def grid(version, profile=0):
 
 
 def shape_names(version):
-    return {10: LAUNCH_ARMS, 11: REPLY_ARMS, 12: WIDTH_ARMS}.get(version, SHAPES)
+    return {10: LAUNCH_ARMS, 11: REPLY_ARMS, 12: WIDTH_ARMS, 13: LOCAL_ARMS}.get(version, SHAPES)
 
 
 def decode(data):
@@ -94,7 +102,7 @@ def decode(data):
     (magic, version, stride, profile, count, expected, flags, ticks, origin, pc, source, local,
      other_source, gate_pc, max_bytes, _) = h[:16]
     profiles = {4: (8, 9), 5: (8, 9), 6: (12, 13), 7: (0x20, 0x21), 8: (0x22, 0x23, 0x24, 0x25),
-                10: (0x26, 0x27), 11: (0x28, 0x29), 12: (0x2a, 0x2b)}
+                10: (0x26, 0x27), 11: (0x28, 0x29), 12: (0x2a, 0x2b), 13: (0x2c, 0x2d)}
     size = 384 if profile in (0x24, 0x25) else 256
     if ((magic, stride, pc, max_bytes) != (0x44565231, ROW.size, 0x801a6380, size)
             or profile not in profiles.get(version, ())):
@@ -232,6 +240,50 @@ def release_edges(packet):
     return edges
 
 
+def local_release_edges(packet):
+    """Pair same-gap, same-length visits and bracket sustained local release."""
+    rows = {(r["shape"], r["gap"], r["phase"], r["tap"]): r for r in packet["rows"]}
+    edges = []
+    windows = dict(zip(LOCAL_LENGTHS, LOCAL_ACTIVE_GAPS, strict=True))
+    for length, phase, tap in product(LOCAL_LENGTHS, range(6), (ALL_TAPS[t] for t in LOCAL_TAPS[:-1])):
+        dry = rows.get((f"dry-{length}", 1, phase, tap))
+        store = rows.get((f"write-addr-{length}", 1, phase, tap))
+        if dry is None or store is None:
+            continue
+        floor = dry["read_clocks"]
+        pairs = []
+        for gap in windows[length]:
+            dma = rows.get((f"dma-{length}", gap, phase, tap))
+            control = rows.get((f"dry-{length}", gap, phase, tap))
+            if dma is None or control is None:
+                continue
+            controls = (control, store, dma) if gap == 1 else (control, dma)
+            matched = (len({r["ri"] for r in controls}) == 1 and
+                       max(r["age"][0] for r in controls) <= min(r["age"][1] for r in controls) and
+                       all(r["stamp_offsets"] and r["issue"] == r["gap"] and not (r["flags"] & 0x17)
+                           for r in controls))
+            pairs.append(dict(gap=gap, clocks=dma["read_clocks"], value=dma["value"],
+                              dry_clocks=control["read_clocks"], dry_value=control["value"],
+                              dma_minus_nop=dma["read_clocks"] - control["read_clocks"] if matched else None,
+                              matched=matched))
+        valid = len(pairs) == len(windows[length]) and all(r["matched"] for r in pairs)
+        bracket = None
+        if valid:
+            key = "value" if tap == "busy" else "dma_minus_nop"
+            last_blocked = max((i for i, cell in enumerate(pairs) if cell[key]), default=-1)
+            bracket = (pairs[last_blocked]["gap"] if last_blocked >= 0 else None,
+                       pairs[last_blocked + 1]["gap"] if last_blocked + 1 < len(pairs) else None)
+        early = pairs[0] if pairs and pairs[0]["gap"] == 1 and pairs[0]["matched"] else None
+        edges.append(dict(length=length, phase=phase, tap=tap, matched=valid, bracket=bracket,
+                          bracketed=bool(bracket and None not in bracket and bracket[1] == bracket[0] + 1),
+                          dry_clocks=floor, dry_value=dry["value"], address_store_value=store["value"],
+                          address_store_clocks=store["read_clocks"],
+                          store_minus_nop=store["read_clocks"] - floor if early else None,
+                          dma_minus_store=early["clocks"] - store["read_clocks"] if early else None,
+                          pairs=pairs))
+    return edges
+
+
 def continuation_edges(packet):
     groups = defaultdict(dict)
     for row in packet["rows"]:
@@ -256,7 +308,7 @@ def continuation_edges(packet):
 def check_reciprocal(forward, reverse):
     profiles = forward["profile"], reverse["profile"]
     if profiles not in ((12, 13), (0x20, 0x21), (0x22, 0x23), (0x24, 0x25),
-                        (0x26, 0x27), (0x28, 0x29), (0x2a, 0x2b)):
+                        (0x26, 0x27), (0x28, 0x29), (0x2a, 0x2b), (0x2c, 0x2d)):
         raise ValueError("Expected reciprocal DVR1 selectors")
     if (forward["complete"], reverse["complete"]) != (forward["expected"], reverse["expected"]):
         raise ValueError("Incomplete DVR1 release traversal")
@@ -267,7 +319,7 @@ def check_reciprocal(forward, reverse):
             case = tuple(a[k] for k in fields[:4])
             raise ValueError(f"DVR1 reciprocal release mismatch at {case}")
         if ((forward["version"] in (8, 11) and not a["shape"].startswith("dry")) or
-                (forward["version"] == 12 and a["shape"].startswith("dma-"))):
+                (forward["version"] in (12, 13) and a["shape"].startswith("dma-"))):
             if any(a[k] != b[k] for k in ("end_dram", "end_mem", "end_len")):
                 raise ValueError("DVR1 reciprocal terminal cursor or length mismatch")
 
@@ -319,6 +371,9 @@ def summary(packet):
         for edge in packet["edges"]:
             print(edge["shape"], edge["phase"], edge["tap"], "cursor edges", edge["cursor"],
                   "latency edges", edge["latency"])
+    if packet["version"] == 13:
+        for edge in packet["edges"]:
+            print(edge["length"], edge["phase"], edge["tap"], "buffered-to-released bracket", edge["bracket"])
 
 
 def main():
@@ -334,6 +389,8 @@ def main():
             packet["edges"] = release_edges(packet)
         if packet["version"] == 8:
             packet["edges"] = continuation_edges(packet)
+        if packet["version"] == 13:
+            packet["edges"] = local_release_edges(packet)
         if packet["version"] in (10, 11, 12):
             packet["contrasts"] = launch_contrasts(packet)
         if args.reciprocal:
@@ -345,6 +402,7 @@ def main():
         mailbox = packet["mailbox"]
         if args.check and (packet["flags"] or packet["expected"] != packet["complete"] or
                            (packet["version"] == 6 and any(not row["matched"] for row in packet["edges"])) or
+                           (packet["version"] == 13 and any(not row["bracketed"] for row in packet["edges"])) or
                            any(not row["matched"] for row in packet.get("contrasts", ())) or
                            (mailbox and not passing_result(mailbox["result"]))):
             raise ValueError("DVR1 SP publication did not pass")
