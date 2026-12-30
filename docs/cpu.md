@@ -2729,13 +2729,52 @@ period later with the same closing residue. One SP-resident
 store and read returned another period and one CPU clock later
 in a visit whose closing bracket reached falling BANK.
 Selector 5 moves the 12-instruction SP pair later and requires
-the posted arm to cross that edge in both banks.
-The ROM grades the body timing of the cached and no-store arms
+the posted arm to cross that edge in both banks. The no-store
+SP reply can close two periods late at the expected residue
+in both the early and late BANK apertures. The late aperture
+miss also reproduced with the landed ROM and its previous
+one-period bound.
+
+The ROM grades the cached body timing, the SP earliest reply
 and the later cached reply in every arm. A no-store SP return
 joins CPU/RCP residue 2, so its expected serial residue is
 projected from the measured relation between the DPC origin
-and serial reference on each boot. The SP-resident posted body
-retains its absolute span and reply residue as observations.
+and serial reference on each boot. The posted SP reply must
+reach at least its phase-matched no-store floor plus 32 serial
+periods. Whole-period SP delays and posted closing residues
+remain in the raw packet.
+
+Selectors 6 and 7 traverse post-boot cached and IMEM completion
+visits in reciprocal order. Each visit uses the same neutral
+data word, rising BANK bracket, serial reference, DPC phase gate,
+and store PC. A store-only arm jumps to warmed code and samples
+either SI_STATUS or MI.SI once at a selected delay. The Count
+brackets enclose that MMIO observation. The matched reply arm
+uses the original SP or cached LW with no preceding status tap.
+Independent cuts replace the LW with a Count read at the same PC.
+
+The IMEM store remains busy with MI.SI clear at the +1,856-clock
+tap in the two traversal orders. Both signals show completion
+at +1,888 in the initial visits. Other valid visits reach the
+next serial slot. The ROM checks the earlier active taps and
+the settled state from +1,984 in IMEM. The cached arm scores
+active through +1,760 and settled from +1,888. The individual
+IO_BUSY and MI.SI observation brackets overlap.
+The following cached reply keeps its original phase check in
+the untapped arm. The tapped arms retain that follow-up phase
+for diagnosis. It can shift by one clock while the already
+recorded status or issue cut stays fixed.
+
+The middle IMEM LW issues about 2,492 CPU clocks after the
+opening, after the last settled status witness. Its RCP-projected
+reply floor is 5,657 clocks with the SW and 4,697 without it.
+The drained LW at about 3,572 clocks has a reply floor of 5,753
+in both arms. The middle arm therefore retains a store-dependent
+delay after visible idle. The rebuilt ares source and matched
+Mupen core both expose early store completion before the untapped
+reply. These profiles are selected on a cold boot to establish
+the neutral PIF packet and clean SI state.
+[VR4300 Count and uncached transfers](https://hack64.net/docs/VR43XX.pdf)
 
 ### MI mask reads and the context-store dependency
 
