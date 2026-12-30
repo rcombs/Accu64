@@ -25,10 +25,16 @@
     sw      $t2,\offset+4($a0)
     .endm
 
-    .macro slr_call name, competition, supply=0
+    .macro slr_call name, competition, supply=0, context=0
     .globl \name, \name\()_end
 \name:
+    .if \context
+    daddiu  $sp,$sp,-96
+    sd      $gp,80($sp)
+    sd      $fp,88($sp)
+    .else
     daddiu  $sp,$sp,-80
+    .endif
     sd      $ra,0($sp)
     sd      $s0,8($sp)
     sd      $s1,16($sp)
@@ -53,7 +59,10 @@
     lw      $t0,SLR_WORKER($a0)
     li      $t1,SLR_CACHED
     bne     $t0,$t1,.Lsettle\@
-    .if \supply
+    .if \context
+    .globl scx_cached_size
+scx_cached_size:
+    .elseif \supply
     .globl sul_cached_size
 sul_cached_size:
     .elseif !\competition
@@ -94,9 +103,17 @@ slr_cached_size:
      move   $s1,$t7
     move    $s0,$v0
     lw      $s2,16($t9)
+    .if \context
+    lw      $t5,SCX_SHIFT($a0)
+    addiu   $t5,$t5,160
+    .endif
 1:  mfc0    $t0,$9
     subu    $t0,$t0,$s1
+    .if \context
+    sltu    $t0,$t0,$t5
+    .else
     sltiu   $t0,$t0,160
+    .endif
     bnez    $t0,1b
      nop
 
@@ -116,9 +133,19 @@ slr_cached_size:
     sync
     /* Same dependent data-word reference and Count taps as #559.
        VR4300 User's Manual §§6.3.3 and 12.5.4. */
+    .if \context
+    si_count_taps $gp,$fp,$t6
+    .endif
     lw      $t7,8($a1)
     or      $t7,$t7,$zero
     si_count_taps $s3,$s4,$s5
+    .if \context
+    /* Preserve both anchor tap differences in one saved register. */
+    subu    $fp,$fp,$gp
+    subu    $t6,$t6,$gp
+    sll     $t6,$t6,8
+    or      $fp,$fp,$t6
+    .endif
     subu    $t1,$s4,$s3
     addiu   $t1,$t1,-1
     addu    $t1,$t1,$t2
@@ -171,6 +198,10 @@ slr_cached_size:
     .if \supply
     sul_tags SUL_TAG_AFTER
     .endif
+    .if \context
+    sw      $gp,SCX_ANCHOR_OPEN($a0)
+    sw      $fp,SCX_ANCHOR_TAPS($a0)
+    .endif
     .if \competition
     sw      $s6,SLW_RELEASE_LO($a0)
     sw      $k0,SLW_RELEASE_HI($a0)
@@ -197,8 +228,15 @@ slr_cached_size:
     ld      $s1,16($sp)
     ld      $s0,8($sp)
     ld      $ra,0($sp)
+    .if \context
+    ld      $gp,80($sp)
+    ld      $fp,88($sp)
+    jr      $ra
+     daddiu $sp,$sp,96
+    .else
     jr      $ra
      daddiu $sp,$sp,80
+    .endif
     .balign 32
 \name\()_end:
     .endm
@@ -206,6 +244,7 @@ slr_cached_size:
     slr_call slr_caller,0
     slr_call slw_caller,1
     slr_call sul_caller,0,1
+    slr_call scx_caller,0,1,1
 
     .globl slr_worker, slr_worker_end, slr_store, slr_short_branch, slr_poll
     .globl slr_poll_branch, slr_fixed_branch, slr_reply, slr_read, slr_move, slr_zero

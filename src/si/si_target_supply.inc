@@ -48,8 +48,9 @@ static void sul_install(unsigned route, const struct rsc_arm *arm, unsigned byte
         uint32_t *const base = image + (sul_observer_base - sul_worker);
         *base = (*base & 0xffff0000u) | 0xa480;
     }
+    const bool sham = arm->arm == SWE_STORE_CUT_ARM || arm->arm == SWE_NO_READ;
     image[sul_read - sul_worker] = arm->arm == SWE_STATUS ? *sul_status : arm->arm == SWE_MI ? *swe_mi :
-                                   arm->arm == SWE_STORE_CUT_ARM ? *swe_sham : *swe_read;
+                                   sham ? *swe_sham : *swe_read;
     accu_install_code((void *)SLR_CACHED, image, bytes);
 }
 
@@ -70,13 +71,11 @@ static unsigned sul_check_tags(const struct sul_row *row)
     return 0;
 }
 
-static unsigned sul_grade(const struct sul_row *row, const struct rsc_arm *arm,
-                          unsigned route, uint32_t origin)
+static unsigned sul_check_opening(const struct sul_row *row, unsigned route, uint32_t origin)
 {
     const struct swe_row *const r = &row->sample;
     const struct slr_trace *const t = &r->t;
-    const unsigned phase = reference_phase(t, origin);
-    const int half = phase & 1;
+    const int half = reference_phase(t, origin) & 1;
     const int prior = 2 * (int32_t)(t->idle - t->reference[0]);
     /* The independent gate can stay fixed through multiple whole
        periods of prior-read deferral. Preserve the realized class. */
@@ -98,7 +97,19 @@ static unsigned sul_grade(const struct sul_row *row, const struct rsc_arm *arm,
                !accu_timing_in_range(second, first, SUL_REFILL_MAX)) {
         return SUL_BAD_TIMING;
     }
+    return 0;
+}
 
+static unsigned sul_grade(const struct sul_row *row, const struct rsc_arm *arm,
+                          unsigned route, uint32_t origin)
+{
+    const unsigned failed = sul_check_opening(row, route, origin);
+    if (failed)
+        return failed;
+    const struct swe_row *const r = &row->sample;
+    const struct slr_trace *const t = &r->t;
+    const unsigned phase = reference_phase(t, origin);
+    const int half = phase & 1;
     const int close = 2 * (int32_t)(t->reply_close - t->reference[0]) - half +
                       swe_half(t->reply_close, r->extra.close_middle, r->extra.close_last) - SWE_EPOCH;
     if (r->arm == SWE_STORE_CUT_ARM) {
@@ -114,7 +125,7 @@ static unsigned sul_grade(const struct sul_row *row, const struct rsc_arm *arm,
     /* At the late guard the measured cold target brackets lie past
        the ambiguous part of the sweep. Score only the measured
        phase family and the actual cold bracket from this visit. */
-    const int target = r->slot + 2 - half + first;
+    const int target = r->slot + 2 - half + 2 * (int32_t)(row->stamps[0] - t->offer);
     const bool late = arm->post && route == SUL_DELAY && row->state != SUL_WARM &&
                       r->slot == SUL_LATE_SLOT && (phase == 0 || phase == 2 || phase == 3) &&
                       target >= 161 && swe_settled_opening(r, origin);

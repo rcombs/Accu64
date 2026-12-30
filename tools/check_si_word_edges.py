@@ -17,6 +17,7 @@ except ImportError:
 HEADER = struct.Struct(">4s26I")
 ROW = struct.Struct(">39I")
 SUPPLY_ROW = struct.Struct(">46I")
+CONTEXT_ROW = struct.Struct(">49I")
 FIELDS = (
     "history", "slot", "cut", "arm", "flags", "ri_before", "ri_after",
     "done_status", "done_mi", "ack_status", "ack_mi", *CPU_FIELDS,
@@ -40,6 +41,20 @@ SUPPLY_ROUTES = ("delay", "before")
 SUPPLY_ROWS = len(SUPPLY_SLOTS) * len(SUPPLY_STATES) * len(SUPPLY_ROUTES) * len(REDIRECT_TAPS)
 SUPPLY_FIELDS = (*FIELDS, "first_tag_before", "second_tag_before", "first_tag_after", "second_tag_after",
                  "first_target", "second_target", "supply_state")
+CONTEXT_FIELDS = (*SUPPLY_FIELDS, "anchor_shift", "anchor_first", "anchor_taps")
+CONTEXT_SHIFTS = (0, 384)
+CONTEXT_PATHS = ((0, 0), (0, 2), (1, 2))
+CONTEXT_READS = (1700, 3180, 3300, 3350, 3374, 3398, 3422, 3446, 3470, 3490, 3496, 3502,
+                 3508, 3514, 3538, 3562, 3586, 3610, 3634, 3658, 3706, 3802, 3920, 4300)
+CONTEXT_REGISTERS = (1840, 1880, 1900, 1916, 1932, 1948, 1960, 1976, 1992, 2020, 2600,
+                     3350, 3490, 3634)
+CONTEXT_TAPS = (
+    ("store-cut", 4300, False), ("no-read", 1900, True), ("no-read", 3490, True),
+    *((kind, cut, posted) for cut in CONTEXT_READS for kind, posted in (("reply", True), ("no-store", False))),
+    *((kind, cut, False) for cut in (1900, 3490) for kind in ("status", "mi")),
+    *((kind, cut, True) for cut in CONTEXT_REGISTERS for kind in ("status", "mi")),
+)
+CONTEXT_ROWS = len(CONTEXT_SHIFTS) * len(CONTEXT_PATHS) * len(CONTEXT_TAPS)
 
 
 def decode(data):
@@ -52,22 +67,37 @@ def decode(data):
      starting_status, tag, *saved) = HEADER.unpack_from(data)
     redirect = magic == b"RSC1"
     supply = magic == b"SUL1"
-    expected = SUPPLY_ROWS if supply else REDIRECT_ROWS if redirect else 624
-    profiles = (20, 21) if supply else (18, 19) if redirect else (16, 17)
-    layout = SUPPLY_ROW if supply else ROW
-    if (magic not in (b"SWE1", b"RSC1", b"SUL1") or version != 1 or parameter not in profiles
+    context = magic == b"SCX1"
+    formats = {
+        b"SWE1": (624, (16, 17), ROW, FIELDS),
+        b"RSC1": (REDIRECT_ROWS, (18, 19), ROW, FIELDS),
+        b"SUL1": (SUPPLY_ROWS, (20, 21), SUPPLY_ROW, SUPPLY_FIELDS),
+        b"SCX1": (CONTEXT_ROWS, (22, 23), CONTEXT_ROW, CONTEXT_FIELDS),
+    }
+    if magic not in formats:
+        raise ValueError("Invalid SI word-edge magic")
+    expected, profiles, layout, names = formats[magic]
+    if (version != 1 or parameter not in profiles
             or count > expected or len(data) != HEADER.size + count * layout.size
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4059, parameter, 0)):
         raise ValueError("Invalid SI word-edge packet")
     rows = []
     for i, fields in enumerate(layout.iter_unpack(data[HEADER.size:])):
-        row = dict(zip(SUPPLY_FIELDS if supply else FIELDS, fields, strict=True))
+        row = dict(zip(names, fields, strict=True))
         row["kind"] = KINDS[row["arm"]]
-        if redirect or supply:
+        if redirect or supply or context:
             visit = expected - 1 - i if parameter == profiles[1] else i
-            case, tap = divmod(visit, len(REDIRECT_TAPS))
-            kind, cut, posted = REDIRECT_TAPS[tap]
-            if supply:
+            taps = CONTEXT_TAPS if context else REDIRECT_TAPS
+            case, tap = divmod(visit, len(taps))
+            kind, cut, posted = taps[tap]
+            if context:
+                shift, path = divmod(case, len(CONTEXT_PATHS))
+                route, state = CONTEXT_PATHS[path]
+                if (row["anchor_shift"], row["supply_state"]) != (CONTEXT_SHIFTS[shift], state):
+                    raise ValueError(f"Invalid SCX1 preparation in visit {i}")
+                row.update(route=SUPPLY_ROUTES[route], supply=SUPPLY_STATES[state], posted=posted)
+                history, slot = REDIRECT_HISTORIES[0], 102
+            elif supply:
                 cell, route = divmod(case, len(SUPPLY_ROUTES))
                 slot, state = divmod(cell, len(SUPPLY_STATES))
                 if row["supply_state"] != state:
@@ -94,10 +124,17 @@ def decode(data):
             row["prior_open_cpu"] = window(row["after_offer"])
             row["prior_return_cpu"] = window(row["idle"])
             row["before_store_cpu"] = window(row["offer"])
-            if redirect or supply:
+            if redirect or supply or context:
                 row["scheduled_sw_cpu"] = window(row["offer"], 2)
-            if supply:
+            if supply or context:
                 row["target_cpu"] = [window(row[k]) for k in ("first_target", "second_target")]
+            if context and (row["anchor_taps"] >> 8, row["anchor_taps"] & 0xff) in ((3, 1), (3, 2)):
+                anchor_half = (row["anchor_taps"] & 0xff) - 1
+                anchor_to_ref = 2 * age(row["ref_first"], row["anchor_first"]) + half - anchor_half
+                row["anchor_issue_cpu"] = 7 - anchor_to_ref
+                row["anchor_duration_cpu"] = anchor_to_ref - 7
+                row["anchor_issue_after_bank_cpu"] = 2 * age(row["anchor_first"], row["edge_hi"]) + anchor_half + 7
+                row["event_age_from_origin_cpu"] = 2 * age(row["ref_first"], origin) + half
             if row["kind"] == "store-cut":
                 row["store_pc_cpu"] = window(row["store_cut"])
             opened = clocks(row["reply_open"]) + age(row["open_middle"], row["reply_open"]) - 1

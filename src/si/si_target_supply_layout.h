@@ -8,4 +8,8 @@
 #define SUL_TARGET_STAMPS 128
 #define SUL_STATE 136
 
+#define SCX_SHIFT 140
+#define SCX_ANCHOR_OPEN 144
+#define SCX_ANCHOR_TAPS 148
+
 #endif
