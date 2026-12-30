@@ -5366,6 +5366,43 @@ and the reverse scope ROM SHA-256 is
 The addressed request SHA-256 is
 `e03eb74b99936d099b2aa1c2a23451cb7a677f5330c75e574ebd335e900d8de8`.
 
+## SRL1 same-launch length bracket
+
+[SRL1](../rsp.md#srl1-same-launch-length-bracket-at-8-count) passed all
+432 visits in each order on independent NTSC Expansion Pak direct boots.
+The RI-only strobe fit with withheld BANK observations bounded the
+largest projected cutoff intervals to 7 and 9 master ticks. The dry
+markers matched the active NOP markers. The dense train moved the
+marker 12–16 master ticks later, and the even and odd trains moved it
+4–12 ticks later in both orders. All trains started with old RD_LEN,
+changed monotonically and ended with the terminal value.
+
+For source `0x1e0000`, BANK direction 0, CPU issue phase 1 and one extra
+offer slot, the dense train's first new reading occurred at nominal
+release-relative slot 22 in both orders. The dense train's projected CPU
+release overlapped the matched NOP control in both boots and the marker
+moved by 12 master ticks in each. Its causal length-edge interval was
+`(121, 188]` in the forward boot and `(118, 188]` in reverse, in master
+ticks relative to the RI own-return cutoff. The even train first read
+new at slots 22 and 24, with disjoint projected CPU release intervals
+of `[-766, -761]` and `[-776, -770]`. Nominally identical openings can
+land at different points on the refresh clock. The independently
+observed train delay also prevents using the nearest tap slot as a
+timestamp for an isolated read.
+
+The original SRI1 and SPS1 orders each passed all 744 visits per
+selector. The unselected compact #2856 row passed at 169.398 ms from
+USB dispatch to test end. The scoped receipt is archived under
+`sp-length-bracket-at-projected-bank-a7c577b579ab-scoped`.
+
+The replayed archived SWB1 packets show a719 missing all four +8
+slot-24 length checks in forward order and a724 missing all four in
+reverse order. Both m719 and m725 missed two in forward and zero in
+reverse. Both SRI1 orders passed on all four archived components. On
+the new SRL1 ROMs, a724 and m725 passed both orders and showed marker
+displacement of 12 ticks for dense taps and 4–8 ticks for spaced taps.
+Interior slot and state differences remain in the packets.
+
 ## SPS1 SP local word and BUSY clearance
 
 The [SPS1 fixture](../rsp.md#sps1-sp-local-word-and-busy-clearance)

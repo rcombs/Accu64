@@ -5566,6 +5566,46 @@ dry Cause markers, BUSY, DMEM, terminal payload, and acknowledgments
 are checked separately in the ROM. See the
 [original-console results](qualification/rsp-dma.md#sri1-projected-bank-edge).
 
+### SRL1 same-launch length bracket at +8 Count
+
+#2856 selectors `0x0f` and `0x10` run the same SRI1 experiment in
+opposite orders. Each uses the guarded DPC origin and fixed CPU release
+PC, with independent RI-only strobes and withheld BANK observations.
+The 8-byte RSP-origin offer stays at IMEM `0x44c`, with RDRAM source
+`0x1e0000` or `0x3e0000` and DMEM destination `0x380`. The CPU issue
+phases are 1, 2 and 4 in each BANK direction. One additional entry NOP
+delays the offer. The padded programs move each tap one IMEM slot earlier
+and compensate the marker by the same amount to preserve their nominal
+timing from release.
+
+Each source, phase, BANK direction and padding case has an active NOP
+marker, a dry NOP marker, isolated taps at release-relative slots 12,
+20–25 and 40, and three same-launch read trains. The dense train samples
+each of slots 20–25. The even and odd trains sample alternate slots.
+Each train has independent early and late taps at 12 and 40. The MFC0
+results stay in distinct GPRs until after the fixed SP interrupt marker.
+The CPU touches RI again only after terminal HALT and DMA idle.
+[RSP Programmer's Guide, tables 4-1 and 4-7](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The ROM checks the tap values, old and new guard reads, monotonicity,
+untapped and isolated marker timing, the established SRI1 flanks on its
+original source, and the payload, cursors, guards and interrupt
+acknowledgment. The packet preserves the last old and first new tap in
+each train, the realized release phase and BANK direction, and the
+measured marker displacement. The decoder also reports a causal issue
+interval and a marker-relative projection for each tap. The latter
+projects the observed marker backward by the nominal slot distance.
+The trains delay the observed marker, so the projection cannot locate
+each individual stall or timestamp the undisturbed RD_LEN transition.
+Interior tap differences remain observations.
+[Original-console qualification](qualification/rsp-dma.md#srl1-same-launch-length-bracket)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srl-forward.z64 2856 f
+python3 -B tools/scope_mailbox.py select accu64.z64 srl-reverse.z64 2856 10
+python3 -B tools/check_sp_return_refresh.py mailbox.bin --check --json srl.json
+```
+
 ### SPS1 SP local word and BUSY clearance
 
 #2856 parameters 13 and 14 extend the SRI1 clock to SP DMA
