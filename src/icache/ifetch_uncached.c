@@ -479,6 +479,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_ri_bus.inc"
 #include "ifetch_sp_train.inc"
 #include "ifetch_sp_slip.inc"
+#include "ifetch_sp_two_edge.inc"
 #include "ifetch_sp_incoming.inc"
 #include "ifetch_dmem_copy.inc"
 
@@ -500,6 +501,10 @@ static void test(struct accu_result *result)
     }
     if (parameter >= SLP_FORWARD && parameter <= SLP_SHIFT_REVERSE) {
         slp_run(result, parameter);
+        return;
+    }
+    if (parameter >= SLT_FORWARD && parameter <= SLT_PREFIX_REVERSE) {
+        slt_run(result, parameter);
         return;
     }
     if (parameter == RBS_FORWARD || parameter == RBS_REVERSE) {
@@ -729,6 +734,10 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SLP_FORWARD, SLP_REVERSE, 1, "SLP1 alternating SP trips and equal-prefix cuts"},
     {SLP_LONG_FORWARD, SLP_LONG_REVERSE, 1, "SLP1 sustained alternating SP trips"},
     {SLP_SHIFT_FORWARD, SLP_SHIFT_REVERSE, 1, "SLP1 sustained alternating SP trips at shifted H_SYNC"},
+    {SLT_FORWARD, SLT_REVERSE, 1, "SLT1 two horizontal edges and late SP acquisition cuts"},
+    {SLT_ALT_FORWARD, SLT_ALT_REVERSE, 1, "SLT1 two-edge cuts at H_SYNC 2047"},
+    {SLT_HOLD_FORWARD, SLT_HOLD_REVERSE, 1, "SLT1 four-, sixteen- and 256-edge holdouts"},
+    {SLT_PREFIX_FORWARD, SLT_PREFIX_REVERSE, 1, "SLT1 equal prefixes before the second-edge data access"},
     {CPD_FORWARD, CPD_REVERSE, 1, "CPD1 cartridge-to-DMEM pipeline, equal prefixes and repeated calls"},
 };
 

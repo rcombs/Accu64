@@ -23,6 +23,24 @@ ROWS_OFFSET = CLOCK_OFFSET + GROUP.size + MARKERS * MARK.size
 TAPS = ("entry", "head", "prefix", "drain_start", "return")
 
 
+def decode_visit(data, offset, index, include_markers=False):
+    row = decode_row(data, offset, index, witnesses=None if include_markers else [])
+    words = EXTRA.unpack_from(data, offset + ROW_SIZE)
+    form, cut, trips, age, parity, edges, rise = words[:7]
+    row.update(form=form, cut=cut, trips=trips, age=age, parity=parity,
+               edges=edges, rise=rise, polarity="fall" if (row["line"] - rise) % 2 else "rise",
+               data=words[7:15], sp=(words[15:18], words[18:21]),
+               expected=signed(words[21]), reset_expected=signed(words[22]),
+               last_edge=tuple(map(signed, words[23:25])), period=tuple(map(signed, words[25:27])))
+    if row["complete"]:
+        elapsed_clocks, opening_half, closing_half = triplets(row["opening"] + row["closing"])
+        row.update(recomputed_clocks=elapsed_clocks, opening_half=opening_half, closing_half=closing_half)
+        for tap, stamp in zip(TAPS, (row["entry"], *row["interior"], row["terminal"], row["drain"]), strict=True):
+            lower = 2 * delta(stamp, row["opening"][2]) - opening_half
+            row[f"{tap}_clocks"] = (lower, lower + 1)
+    return row
+
+
 def decode(data, include_markers=False):
     box = None
     if data.startswith(b"ASMB"):
@@ -43,24 +61,8 @@ def decode(data, include_markers=False):
     horizontal, leap, period, ri, base, origin, trained, _, clock_flags, *rates = clock
     if trained > MARKERS:
         raise ValueError("Incorrect SLP1 training count")
-    rows = []
-    for index in range(complete):
-        offset = ROWS_OFFSET + index * stride
-        row = decode_row(data, offset, index, witnesses=None if include_markers else [])
-        words = EXTRA.unpack_from(data, offset + ROW_SIZE)
-        form, cut, trips, age, parity, edges, rise = words[:7]
-        row.update(form=form, cut=cut, trips=trips, age=age, parity=parity,
-                   edges=edges, rise=rise, polarity="fall" if (row["line"] - rise) % 2 else "rise",
-                   data=words[7:15], sp=(words[15:18], words[18:21]),
-                   expected=signed(words[21]), reset_expected=signed(words[22]),
-                   last_edge=tuple(map(signed, words[23:25])), period=tuple(map(signed, words[25:27])))
-        if row["complete"]:
-            elapsed_clocks, opening_half, closing_half = triplets(row["opening"] + row["closing"])
-            row.update(recomputed_clocks=elapsed_clocks, opening_half=opening_half, closing_half=closing_half)
-            for tap, stamp in zip(TAPS, (row["entry"], *row["interior"], row["terminal"], row["drain"]), strict=True):
-                lower = 2 * delta(stamp, row["opening"][2]) - opening_half
-                row[f"{tap}_clocks"] = (lower, lower + 1)
-        rows.append(row)
+    rows = [decode_visit(data, ROWS_OFFSET + index * stride, index, include_markers)
+            for index in range(complete)]
     packet = dict(box=box, version=version, profile=profile, flags=flags, elapsed=elapsed,
                   complete=complete, expected=expected, restored=restored, restored_bytes=restored_bytes,
                   saved=saved, horizontal=horizontal, leap=leap, period=period, ri=ri, base=base,

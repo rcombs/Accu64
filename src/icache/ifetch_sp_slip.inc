@@ -235,23 +235,22 @@ static bool slp_witness(struct local_bound *clock, const struct spa_clock *g,
     return spa_witness(clock, g, m, cell + step, rate);
 }
 
-static void slp_attempt(struct slp_packet *p, struct slp_row *r, unsigned index, int64_t rate)
+static bool slp_visit_begin(struct slp_row *r, const struct spa_clock *g, const struct local_fit *fit,
+                            struct local_bound *clock, unsigned index, int64_t rate, bool adjacent_age)
 {
     struct spa_visit *const v = &r->run;
-    const struct spa_clock *const g = &p->clock;
-    uint32_t image[SLP_IMAGE_WORDS];
-    slp_stage(r, image);
-    struct local_bound clock = local_project(&SLP_FIT, spa_line(g, TICKS_READ(), rate));
+    *clock = local_project(fit, spa_line(g, TICKS_READ(), rate));
     for (unsigned w = 0; w < SPA_WITNESSES / 2; ++w)
-        if (!slp_witness(&clock, g, &v->witness[w], index, w, rate)) {
+        if (!slp_witness(clock, g, &v->witness[w], index, w, rate)) {
             v->flags = LOCAL_BAD_MARKER;
-            return;
+            return false;
         }
 
     struct spa_launch launch;
-    if (!spa_schedule_parity(&launch, g, v, &clock, rate, r->age, r->parity)) {
+    if (!spa_schedule_parity(&launch, g, v, clock, rate, r->age, r->parity) &&
+        !(adjacent_age && spa_schedule_parity(&launch, g, v, clock, rate, r->age + 1, r->parity))) {
         v->flags = SCR_BAD_PHASE;
-        return;
+        return false;
     }
     r->sp[0][0] = TICKS_READ();
     r->sp[0][1] = *cbi_sp_status;
@@ -260,9 +259,13 @@ static void slp_attempt(struct slp_packet *p, struct slp_row *r, unsigned index,
     r->sp[1][0] = TICKS_READ();
     r->sp[1][1] = *cbi_sp_status;
     r->sp[1][2] = TICKS_READ();
-    if (v->flags)
-        return;
-    slp_verify(r, image);
+    return !v->flags;
+}
+
+static void slp_visit_end(struct slp_row *r, const struct spa_clock *g, struct local_bound *clock,
+                          unsigned index, int64_t rate, bool allow_early_close)
+{
+    struct spa_visit *const v = &r->run;
     if (!cbi_halted(r->sp[0][1]) || r->sp[0][1] != r->sp[1][1] ||
         (int32_t)(v->s.open[0] - r->sp[0][2]) <= 0 ||
         (int32_t)(r->sp[1][0] - v->s.close[2]) <= 0)
@@ -273,7 +276,7 @@ static void slp_attempt(struct slp_packet *p, struct slp_row *r, unsigned index,
     const unsigned rising = spa_line(g, v->guard.upper, rate);
     r->rises = rising;
     struct local_bound guard = {.lo = INT32_MIN, .hi = INT32_MAX, .line = rising};
-    local_intersect(&guard, &clock, &g->rates, rising);
+    local_intersect(&guard, clock, &g->rates, rising);
     const uint32_t nominal = g->base + rising * g->period;
     if (guard.lo > 4 * (int32_t)(v->guard.upper - nominal) + 8 ||
         guard.hi < 4 * (int32_t)(v->guard.lower - nominal) - 8 ||
@@ -284,24 +287,36 @@ static void slp_attempt(struct slp_packet *p, struct slp_row *r, unsigned index,
     if (!v->automatic)
         while (TICKS_READ() - v->resume_hi < TICKS_FROM_MS(45)) {}
     for (unsigned w = SPA_WITNESSES / 2; w < SPA_WITNESSES; ++w)
-        if (!slp_witness(&clock, g, &v->witness[w], index, w, rate)) {
+        if (!slp_witness(clock, g, &v->witness[w], index, w, rate)) {
             v->flags |= LOCAL_BAD_MARKER;
             return;
         }
 
     const unsigned edges = r->edges ? r->edges : 1;
-    if (!spa_enclose(v, g, &clock, rate, edges))
+    if (!spa_enclose(v, g, clock, rate, edges))
         return;
     const unsigned last = v->line + edges - 1;
     struct local_bound edge = {.lo = INT32_MIN, .hi = INT32_MAX, .line = last};
-    local_intersect(&edge, &clock, &g->rates, last);
+    local_intersect(&edge, clock, &g->rates, last);
     const int32_t shift = 4 * (int32_t)(last * g->period - (v->s.open[2] - g->base)) - 2 * v->half;
     r->edge_last[0] = edge.lo + shift;
     r->edge_last[1] = edge.hi + shift;
     r->period[0] = 4 * g->period + local_delta(g->rates.low, 1, false);
     r->period[1] = 4 * g->period + local_delta(g->rates.high, 1, true);
-    if (r->edges && (v->edge[0] <= 0 || r->edge_last[1] + 8 >= 2 * (int)v->clocks))
+    if (r->edges && (v->edge[0] <= 0 ||
+                    (!allow_early_close && r->edge_last[1] + 8 >= 2 * (int)v->clocks)))
         v->flags |= LOCAL_BAD_FIT;
+}
+
+static void slp_attempt(struct slp_packet *p, struct slp_row *r, unsigned index, int64_t rate)
+{
+    uint32_t image[SLP_IMAGE_WORDS];
+    struct local_bound clock;
+    slp_stage(r, image);
+    if (!slp_visit_begin(r, &p->clock, &SLP_FIT, &clock, index, rate, false))
+        return;
+    slp_verify(r, image);
+    slp_visit_end(r, &p->clock, &clock, index, rate, false);
 }
 
 static int slp_quiet(const struct slp_row *r)
