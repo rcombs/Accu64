@@ -9300,15 +9300,19 @@ all brackets, and the number of late slots. No DPC, MI, VI
 or RI accesses occur during the train.
 
 The first post-train snapshot opens at +65,536 Count from the END
-close. The successful gate stamp and CURRENT read use the same
-warmed I-cache line. The MI read follows with its own stamps.
-Separate polls bracket terminal CURRENT and raw MI.DP. The NOP list may
-already have completed by the first read, in which case
-the END issue supplies the lower bound. The decoder retains
-unmatched apertures and the actual RI words. For the wide
-list the ROM scores the intermediate cursor and absolute
-event bands, and grades crossed-minus-single effects after
-subtracting the corresponding resident control.
+close. CRP2 and CRP3 take the snapshot and subsequent CURRENT and MI
+polls inside the same fixed scratch image as the load train. The
+successful midpoint gate stamp and CURRENT read use one warmed
+I-cache line. The MI read follows with its own stamps. The observer
+keeps the terminal and interrupt brackets in registers until both
+events arrive or the wait expires. The caller copies the packet
+from scratch after those observations. The NOP list may already
+have completed by the first read, in which case the END issue
+supplies the lower bound. The decoder retains unmatched apertures
+and the actual RI words. For the wide list the ROM scores the
+intermediate cursor and absolute event bands, and grades
+crossed-minus-single effects after subtracting the corresponding
+resident control.
 
 The NEC data sheet specifies 22 and 30 Rambus clocks for clean
 and dirty row-miss retry spacing at the stated minimum device
