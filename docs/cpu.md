@@ -7869,11 +7869,13 @@ python3 -B tools/check_clean_return_spacing.py crs1.bin --check --rows
 
 ## Dirty replacement, resident hit and dependent spill
 
-**#2413 DHR1** uses RHT1's copied worker and both Count halves.
-It crosses an empty vertical field, stops scanout and aligns the
-page primer and demand to a rising refresh BANK edge. One Count
-origin covers the whole matrix, including a native wrap. It keeps the single
-lead LW at `0x801a6300` and the closing Count read at `0x801a6338`.
+**#2413 DHR1** uses RHT1's copied worker. It crosses an empty vertical
+field, stops scanout and aligns the page primer and demand to a rising
+refresh BANK edge. The isolated and spill visits exercise both Count
+halves. The train visits gate both incoming Count halves before the
+seed and then exercise all six launch phases relative to the guarded
+DPC_STATUS origin. Both workers keep the lead LW at `0x801a6300` and
+the closing Count read at `0x801a6338`.
 The demand, conflicting tag and independent hot word are physical
 `0x1bc200`, `0x1be200` and `0x1bc210`. Both replacement treatments
 load the demand first and then displace it with the conflicting tag.
@@ -7888,7 +7890,12 @@ from the refill itself. A separate train alternates four conflicting
 loads. It keeps the stores and independent successors in fixed slots.
 The dirty train stores into the first tag before it is displaced.
 The clean train stores to the adjacent word of the already resident
-successor line, leaving both alternating victim tags clean.
+successor line, leaving both alternating victim tags clean. Default
+runs the matrix in both orders. It scores each phase's absolute span
+and requires the signed dirty-minus-clean contrast in every matched
+pair. Pair members must share the incoming phase and launch phase,
+have identical BANK snapshots and have overlapping BANK-relative
+opening brackets with VI stopped.
 
 The spill crossover uses a clean or warm lead, one or three slots,
 then a resident SW of the loaded GPR or an independent GPR. The
@@ -7896,7 +7903,8 @@ reload treatment places a dependent-memory LW in the next slot.
 The post-close SYNC stamp, backing canaries, cache tags and refresh
 observations travel with the timing stamps. The decoder retains
 the individual operands and shared refresh-relative openings behind
-signed comparisons.
+signed comparisons. DHR1 v4 adds the DPC-relative origin and incoming
+Count stamps for the train visits.
 
 The manual documents temporary buffering of a dirty victim and the
 separate load-use and store-to-cache interlocks. The warm SW followed
