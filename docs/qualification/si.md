@@ -3732,6 +3732,37 @@ The capture archive is
 `Accu64Validation/runs/si-sample-aperture-fefa6a0c9bf6/`.
 [Fixture and decoder](../si.md#single-shot-si_status-and-misi-apertures)
 
+
+### SSL1 direct PIF write and local MI sample
+
+Reciprocal #2871/4 and /5 boots on the original TAS-Mini console
+passed all 1,296 visits each. The control covers the 96 realized
+CPU clocks in one store-issue period. The independent idle
+brackets are 28–29 Count wide. Each admits one completion slot
+on the established half-period grid. The forward slots 148,
+149 and 150 occurred 49, 45 and 2 times. The reverse counts
+were 50, 44 and 2.
+
+All 2,592 rows check the exact call interval and dependent value.
+The independent state checks cover 213 and 215 definite early
+reads, 62 and 61 definite late reads, and 96 sham controls in
+each direction. The other 925 and 924 state observations retain
+their raw apertures. At IMEM gate 1828 the original console
+returned MI.SI pending in both orders. Its same-visit SI
+witnesses bound the transition without resolving a single
+serial slot for that sample.
+
+The replay rejected a stale MI result in all 30 certified late
+MI reads per order. It also rejected premature MI in 56 and
+61 samples, a shifted store or reader gate, and a one-clock
+return change at every visit. The legacy #2871/3 scope
+returned all 896 SSA1 and 228 SPT1 visits clean. The compact
+row returned TIMING_MATCH at 184.233 ms.
+
+The addressed request SHA-256 is
+`d9988d8ee51abc068f28aef8556c962b9bcbc660c9621992b7aefd6730fd21bc`.
+[Console ROMs, packets and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/si-direct-post-late-mi-sample-d9988d8ee51a-scoped/README.md>)
+
 ## WRR1 local SI return phase
 
 The #559 phase sweep shifts the WR64B offer by up to two CPU clocks
