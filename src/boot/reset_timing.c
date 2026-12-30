@@ -43,7 +43,6 @@ enum {
     RIT_BANK_MIDDLE_NEAR = 0xac, RIT_BANK_MIDDLE_FAR, RIT_BANK_TRAIN_HEAD,
     RIT_STORE_GRID_FIRST = 0xaf, RIT_STORE_GRID_LAST = 0xb6,
     RIT_STORE_GRID_SI_BASE, RIT_STORE_GRID_SI_HALF, RIT_STORE_GRID_SI_PERIOD,
-    RIT_STORE_GRID_NO_EARLY,
     RIT_CADENCE_EARLY_DWELL = 360, RIT_CADENCE_STANDBY_FLOOR = 28, RIT_CADENCE_SETTLED_FLOOR = 31,
     /* The hot handler adds about 24 Count after this deadline. Its
        shortest body is about 324 Count, making the added dwell ~1200. */
@@ -557,7 +556,7 @@ static bool rit_bank_profile(unsigned profile)
 static bool rit_tail_grid_profile(unsigned profile)
 {
     return (profile >= RIT_TAIL_GRID_BASE && profile <= RIT_TAIL_GRID_CONTROL) ||
-           (profile >= RIT_STORE_GRID_FIRST && profile <= RIT_STORE_GRID_NO_EARLY);
+           (profile >= RIT_STORE_GRID_FIRST && profile <= RIT_STORE_GRID_SI_PERIOD);
 }
 
 static bool rit_store_grid_status(unsigned profile)
@@ -662,16 +661,12 @@ static unsigned rit_phase_plan(unsigned profile, struct rit_phase_program *plan)
             plan->step[1] = (struct rit_reply_step){RIT_RELOCATION_EPC, RIT_GRID_EPOCH_WATCH, 0};
             return 2;
         }
-        const bool early = profile != RIT_STORE_GRID_NO_EARLY;
         const bool status = rit_store_grid_status(profile);
         const unsigned read_dwell = RIT_TAIL_GRID_DEADLINE +
             (profile < RIT_TAIL_GRID_CONTROL ? (profile - RIT_TAIL_GRID_BASE) * RIT_TAIL_GRID_STEP : 0);
         unsigned count = 0;
-        plan->step[count++] = (struct rit_reply_step){
-            RIT_REPLY_TAIL_EPC, early ? RIT_REPLY_READ_WATCH : RIT_PHASE_ANCHOR_WRITE_WATCH, 0,
-        };
-        if (early)
-            plan->step[count++] = (struct rit_reply_step){RIT_PHASE_EARLY_READ_EPC, RIT_PHASE_ANCHOR_WRITE_WATCH, 0};
+        plan->step[count++] = (struct rit_reply_step){RIT_REPLY_TAIL_EPC, RIT_REPLY_READ_WATCH, 0};
+        plan->step[count++] = (struct rit_reply_step){RIT_PHASE_EARLY_READ_EPC, RIT_PHASE_ANCHOR_WRITE_WATCH, 0};
         plan->step[count++] = (struct rit_reply_step){
             RIT_PHASE_ANCHOR_WRITE_EPC, status ? RIT_SI_STATUS_WATCH : RIT_REPLY_READ_WATCH,
             rit_store_grid_deadline(profile),
@@ -1727,7 +1722,6 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_BANK_TRAIN_HEAD, RIT_BANK_TRAIN_HEAD, 1, "Same-boot head Watch with two full BANK trains"},
     {RIT_STORE_GRID_FIRST, RIT_STORE_GRID_LAST, 1, "Warm early SW dwell sweep in six-Count steps"},
     {RIT_STORE_GRID_SI_BASE, RIT_STORE_GRID_SI_PERIOD, 1, "Warm early SW dwell with first natural SI_STATUS cut"},
-    {RIT_STORE_GRID_NO_EARLY, RIT_STORE_GRID_NO_EARLY, 1, "Warm early SW with the preceding LW untrapped"},
 };
 static const struct accu_parameters reset_parameters = {
     .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),

@@ -2194,9 +2194,7 @@ at `0xa40015dc`. After this cut the stock polls and later PIF accesses
 run untrapped. The status loop masks IO_BUSY and branches on it
 without maintaining an architectural loop counter. Its first-entry
 stamp localizes the start of polling. The physical number of poll
-iterations remains unresolved. Selector `0xba` omits the earlier
-`0xa40015c8` LW Watch with the baseline store deadline. Selector
-`0xab` retains the tail-to-relocation control with the intervening
+iterations remains unresolved. Selector `0xab` retains the tail-to-relocation control with the intervening
 PIF and SI accesses untrapped.
 
 The warm and settled serial witnesses use separate Count epochs, as

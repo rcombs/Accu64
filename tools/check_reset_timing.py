@@ -32,7 +32,6 @@ TAIL_GRID_EPOCH = Struct(">5I")
 TAIL_GRID_CASES = {0xA8: 896, 0xA9: 920, 0xAA: 944, 0xAB: None}
 STORE_GRID_DWELLS = {0xAF + i: 324 + 6 * i for i in range(8)}
 STORE_GRID_STATUS = {0xB7: 0, 0xB8: 342, 0xB9: 366}
-STORE_GRID_NO_EARLY = 0xBA
 STORE_GRID_EARLY_LW = 0xa40015c8
 STORE_GRID_SW = 0xa40015d0
 STORE_GRID_FIRST_STATUS = (0x0480001a, 0xa40015dc)
@@ -146,8 +145,7 @@ def decode(raw):
     reply_relay = reply_case is not None and reply_case[1] == 4
     phase_case = phase_setting(profile)
     pair_case = PAIR_CASES.get(profile)
-    tail_grid = (profile in TAIL_GRID_CASES or profile in STORE_GRID_DWELLS
-                 or profile in STORE_GRID_STATUS or profile == STORE_GRID_NO_EARLY)
+    tail_grid = profile in TAIL_GRID_CASES or profile in STORE_GRID_DWELLS or profile in STORE_GRID_STATUS
     entry_case = profile in ENTRY_CASES
     cadence_case = profile in CADENCE_DWELLS
     long_case = profile in LONG_CASES
@@ -500,9 +498,7 @@ def tail_grid_plan(profile):
     """Expected EPCs and selected handler deadlines for this warm visitor."""
     if profile == 0xAB:
         return [(REPLY_TAIL[1], 0), (RELOCATION[1], 0)], RELOCATION[0]
-    plan = [(REPLY_TAIL[1], 0)]
-    if profile != STORE_GRID_NO_EARLY:
-        plan.append((STORE_GRID_EARLY_LW, 0))
+    plan = [(REPLY_TAIL[1], 0), (STORE_GRID_EARLY_LW, 0)]
     store = STORE_GRID_DWELLS.get(profile, STORE_GRID_STATUS.get(profile, 0))
     plan.append((STORE_GRID_SW, store))
     if profile in STORE_GRID_STATUS:
