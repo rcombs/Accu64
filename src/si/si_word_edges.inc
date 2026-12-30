@@ -63,28 +63,22 @@ static bool swe_posts(unsigned arm)
     return arm != SWE_NO_STORE && arm != SWE_STORE_CUT_ARM;
 }
 
-static bool swe_prepare(struct accu_result *result, struct swe_packet *p, unsigned imem_bytes, unsigned bytes)
+static bool swe_prepare_fixture(struct accu_result *result, uint32_t *origin,
+                                uint32_t *starting_status, uint32_t saved[WORDS],
+                                unsigned imem_bytes, unsigned bytes)
 {
     if (bytes > SLR_CACHED - SLR_CALLER) {
         accu_exact(result, BAD_SETUP, 0);
         return false;
     }
-    if (!slr_prepare(result, &p->origin, &p->starting_status, p->saved, imem_bytes, false))
+    if (!slr_prepare(result, origin, starting_status, saved, imem_bytes, false))
         return false;
     /* The cold neutral packet begins with an end marker. Both data
        words and the command byte have the values used by SLP2. */
-    if (p->saved[0] != 0xfe000000 || p->saved[1] || p->saved[2]) {
+    if (saved[0] != 0xfe000000 || saved[1] || saved[2]) {
         accu_exact(result, BAD_SETUP, 0);
         return false;
     }
-    uint32_t caller[(SLR_CACHED - SLR_CALLER) / sizeof(uint32_t)];
-    const unsigned caller_bytes = 4 * (slr_caller_end - slr_caller);
-    memcpy(caller, slr_caller, caller_bytes);
-    /* The shared caller fills the exact installed cached image before
-       the BANK reference. Its existing users retain their fill size. */
-    const unsigned size_slot = slr_cached_size - slr_caller;
-    caller[size_slot] = (caller[size_slot] & 0xffff0000u) | bytes;
-    accu_install_code((void *)SLR_CALLER, caller, caller_bytes);
     uint32_t image[0x400 / sizeof(uint32_t)];
     memcpy(image, slp_worker, imem_bytes);
     image[slp_poll - slp_worker] = *slp_skip;
@@ -93,6 +87,26 @@ static bool swe_prepare(struct accu_result *result, struct swe_packet *p, unsign
     for (unsigned i = 0; i < imem_bytes / 4; ++i)
         imem[i] = image[i];
     __asm__ volatile("sync" ::: "memory");
+    return true;
+}
+
+static void swe_install_caller(const uint32_t *start, const uint32_t *end,
+                               const uint32_t *size, unsigned bytes)
+{
+    uint32_t caller[(SLR_CACHED - SLR_CALLER) / sizeof(uint32_t)];
+    const unsigned caller_bytes = 4 * (end - start);
+    memcpy(caller, start, caller_bytes);
+    /* The shared caller fills the installed cached image before BANK. */
+    const unsigned size_slot = size - start;
+    caller[size_slot] = (caller[size_slot] & 0xffff0000u) | bytes;
+    accu_install_code((void *)SLR_CALLER, caller, caller_bytes);
+}
+
+static bool swe_prepare(struct accu_result *result, struct swe_packet *p, unsigned imem_bytes, unsigned bytes)
+{
+    if (!swe_prepare_fixture(result, &p->origin, &p->starting_status, p->saved, imem_bytes, bytes))
+        return false;
+    swe_install_caller(slr_caller, slr_caller_end, slr_cached_size, bytes);
     return true;
 }
 
@@ -115,14 +129,15 @@ static int swe_half(uint32_t first, uint32_t middle, uint32_t last)
     return last - first == 3 && (hop == 1 || hop == 2) ? (int)hop - 1 : -1;
 }
 
-static unsigned swe_sample(struct swe_packet *p, struct swe_row *r, bool posted)
+static unsigned swe_sample_visit(struct swe_row *r, bool posted, uint32_t tag,
+                                 uint32_t starting_status, const uint32_t saved[WORDS])
 {
     struct slr_trace *const t = &r->t;
     t->worker = SLR_CACHED;
     t->train = SWE_EPOCH + r->slot;
     t->age = (SWE_EPOCH - r->history) / 2;
     t->old = SWE_EPOCH + r->cut;
-    t->tag = p->tag;
+    t->tag = tag;
     r->ri_before = *ri;
     if ((*si_status & (DMA_BUSY | IO_BUSY | SI_IRQ)) || (*mi & MI_SI))
         return BAD_SETUP;
@@ -135,19 +150,19 @@ static unsigned swe_sample(struct swe_packet *p, struct swe_row *r, bool posted)
     r->done_status = *si_status;
     r->done_mi = *mi;
     unsigned flags = 0;
-    const uint32_t expected = posted ? p->tag : p->saved[1];
+    const uint32_t expected = posted ? tag : saved[1];
     for (unsigned i = 0; i < WORDS; ++i)
-        if (pif[i] != (i == 1 ? expected : p->saved[i]))
+        if (pif[i] != (i == 1 ? expected : saved[i]))
             flags |= BAD_WORD;
     if ((r->done_status & (DMA_BUSY | IO_BUSY)) ||
-        ((r->done_status ^ p->starting_status) & SI_ERROR) || *si_dram != owner.dram ||
+        ((r->done_status ^ starting_status) & SI_ERROR) || *si_dram != owner.dram ||
         !!(r->done_status & SI_IRQ) != posted || !!(r->done_mi & MI_SI) != posted)
         flags |= BAD_STATUS;
     if (r->arm == SWE_STATUS) {
         const bool busy = t->value & IO_BUSY;
         /* The in-flight direct-write status encodes serializer state in
            the low fields, including the bit labelled DMA_BUSY at idle. */
-        if ((!busy && ((t->value ^ p->starting_status) & SI_ERROR)) ||
+        if ((!busy && ((t->value ^ starting_status) & SI_ERROR)) ||
             (r->cut == SWE_EARLY && !busy) || (r->cut == SWE_REGISTER_GUARD && busy))
             flags |= BAD_STATUS;
     }
@@ -155,7 +170,7 @@ static unsigned swe_sample(struct swe_packet *p, struct swe_row *r, bool posted)
         ((r->cut == SWE_EARLY && (t->value & MI_SI)) ||
          (r->cut == SWE_REGISTER_GUARD && !(t->value & MI_SI))))
         flags |= BAD_IRQ;
-    if (r->arm == SWE_REPLY && t->value != p->tag && t->value != p->saved[1])
+    if (r->arm == SWE_REPLY && t->value != tag && t->value != saved[1])
         flags |= BAD_WORD;
     if ((r->arm == SWE_NO_STORE || (r->arm == SWE_REPLY && r->cut == SWE_LATE_CUT)) &&
         t->value != expected)
@@ -164,11 +179,11 @@ static unsigned swe_sample(struct swe_packet *p, struct swe_row *r, bool posted)
         flags |= BAD_RESTORE;
     r->ack_status = *si_status;
     r->ack_mi = *mi;
-    if ((r->ack_status ^ p->starting_status) & SI_ERROR)
+    if ((r->ack_status ^ starting_status) & SI_ERROR)
         flags |= BAD_STATUS;
     if (r->extra.late)
         return flags | BAD_PHASE;
-    if (t->marker != p->saved[2] || r->extra.prior_value != p->saved[2])
+    if (t->marker != saved[2] || r->extra.prior_value != saved[2])
         flags |= BAD_WORD;
     if (!(t->bank & RI_BANK) || !(r->ri_before & RI_ENABLE) ||
         ((r->ri_before ^ r->ri_after) & ~RI_BANK) || t->edge[1] - t->edge[0] > 128 ||
@@ -191,6 +206,11 @@ static unsigned swe_sample(struct swe_packet *p, struct swe_row *r, bool posted)
         t->offer - t->reference[0] > (SWE_EPOCH + r->slot) / 2 + 3)
         flags |= BAD_PHASE;
     return flags;
+}
+
+static unsigned swe_sample(struct swe_packet *p, struct swe_row *r, bool posted)
+{
+    return swe_sample_visit(r, posted, p->tag, p->starting_status, p->saved);
 }
 
 static bool swe_interior(const struct swe_row *r)

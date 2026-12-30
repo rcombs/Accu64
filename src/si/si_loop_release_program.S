@@ -1,5 +1,6 @@
 #include "si_loop_release_layout.h"
 #include "si_word_edges_layout.h"
+#include "si_target_supply_layout.h"
 #include "si_serial_phase.inc"
 #include "rdram/sru_refresh_poll.inc"
 
@@ -8,7 +9,23 @@
     .set noat
     .section .rodata.si_loop_release,"a",@progbits
     .balign 32
-    .macro slr_call name, competition
+    .macro sul_tags offset
+    li      $t0,SUL_LINE
+    cache   0x04,0($t0)
+    nop
+    nop
+    nop
+    mfc0    $t1,$28
+    cache   0x04,32($t0)
+    nop
+    nop
+    nop
+    mfc0    $t2,$28
+    sw      $t1,\offset($a0)
+    sw      $t2,\offset+4($a0)
+    .endm
+
+    .macro slr_call name, competition, supply=0
     .globl \name, \name\()_end
 \name:
     daddiu  $sp,$sp,-80
@@ -21,6 +38,12 @@
     sd      $s5,48($sp)
     sd      $s6,56($sp)
     sd      $s7,64($sp)
+    .if \supply
+    mfc0    $t0,$28
+    mfc0    $t1,$29
+    sw      $t0,72($sp)
+    sw      $t1,76($sp)
+    .endif
     li      $t0,SLR_CALLER
     addiu   $t1,$t0,\name\()_end-\name
 1:  cache   0x14,0($t0)
@@ -30,7 +53,10 @@
     lw      $t0,SLR_WORKER($a0)
     li      $t1,SLR_CACHED
     bne     $t0,$t1,.Lsettle\@
-    .if !\competition
+    .if \supply
+    .globl sul_cached_size
+sul_cached_size:
+    .elseif !\competition
     .globl slr_cached_size
 slr_cached_size:
     .endif
@@ -41,6 +67,20 @@ slr_cached_size:
      nop
 
 .Lsettle\@:
+    .if \supply
+    /* Both supply lines use indices disjoint from this caller and the
+       observer. Only the selected line is invalidated before BANK. */
+    li      $t0,SUL_LINE
+    cache   0x14,0($t0)
+    cache   0x14,32($t0)
+    lw      $t1,SUL_STATE($a0)
+    beqz    $t1,2f
+     addiu  $t1,$t1,-1
+    sll     $t1,$t1,5
+    addu    $t0,$t0,$t1
+    cache   0x10,0($t0)
+2:  sul_tags SUL_TAG_BEFORE
+    .endif
     /* Let prior direct reads, restoration and IRQ acknowledgement settle.
        This read-only BANK bracket never pauses automatic refresh. */
     mfc0    $t3,$9
@@ -128,6 +168,9 @@ slr_cached_size:
     subu    $t8,$t8,$t0
     sw      $t8,SLR_POLLS($a0)
     sw      $v0,SLR_VALUE($a0)
+    .if \supply
+    sul_tags SUL_TAG_AFTER
+    .endif
     .if \competition
     sw      $s6,SLW_RELEASE_LO($a0)
     sw      $k0,SLW_RELEASE_HI($a0)
@@ -139,6 +182,12 @@ slr_cached_size:
 .Lfailed\@:
     ori     $v0,$zero,1
 .Lreturn\@:
+    .if \supply
+    lw      $t0,72($sp)
+    lw      $t1,76($sp)
+    mtc0    $t0,$28
+    mtc0    $t1,$29
+    .endif
     ld      $s7,64($sp)
     ld      $s6,56($sp)
     ld      $s5,48($sp)
@@ -156,6 +205,7 @@ slr_cached_size:
 
     slr_call slr_caller,0
     slr_call slw_caller,1
+    slr_call sul_caller,0,1
 
     .globl slr_worker, slr_worker_end, slr_store, slr_short_branch, slr_poll
     .globl slr_poll_branch, slr_fixed_branch, slr_reply, slr_read, slr_move, slr_zero
@@ -272,7 +322,7 @@ slp_cached_end:
     .globl swe_worker, swe_end, swe_store, swe_observe, swe_read
     .globl swe_status, swe_mi, swe_sham, swe_cut
     /* Both workers share the same store PC, epoch gates, and observer. */
-    .macro swe_image name, routes
+    .macro swe_image name, routes, supply=0
 \name\()_worker:
     b       .Lswe_prior\@
      nop
@@ -280,13 +330,13 @@ slp_cached_end:
 .Lswe_offer\@:
     mfc0    $t0,$9
     .if \routes
-rsc_jump:
+\name\()_jump:
     .endif
     jr      $t2
 \name\()_store:
      sw     $a2,4($a1)
     .if \routes
-rsc_after_jump:
+\name\()_after_jump:
     nop
      nop
     .endif
@@ -297,8 +347,10 @@ rsc_after_jump:
     lw      $t9,8($a1)
     or      $t9,$t9,$zero
     mfc0    $t4,$9
-    .if \routes
-rsc_target:
+    .if \supply
+    li      $t2,SUL_ENTRY
+    .elseif \routes
+\name\()_target:
     lui     $t2,(SLR_IMEM+8)>>16
     ori     $t2,$t2,(SLR_IMEM+8)&0xffff
     .else
@@ -317,7 +369,7 @@ rsc_target:
      nop
 
 \name\()_observe:
-    /* The two IMEM instructions after SW redirect here without any
+    /* The two target instructions after SW redirect here without any
        SI or MI access. Both gates are based on the original serial
        reference, regardless of when the movable prior read returned.
        VR4300 User's Manual §§6.3.3 and 12.5.4. */
@@ -327,6 +379,10 @@ rsc_target:
     addu    $v1,$v1,$k1
     srl     $v0,$v1,1
     addu    $v0,$v0,$s3
+    .if \supply
+    .globl sul_observer_base
+sul_observer_base:
+    .endif
     lui     $k1,0xa430
     bal     .Lswe_gate\@
      andi   $v1,$v1,1
@@ -342,6 +398,10 @@ rsc_target:
     sw      $k0,SWE_OPEN_LAST($a0)
     sw      $a1,SWE_CLOSE_MIDDLE($a0)
     sw      $a3,SWE_CLOSE_LAST($a0)
+    .if \supply
+    sw      $s6,SUL_TARGET_STAMPS($a0)
+    sw      $s7,SUL_TARGET_STAMPS+4($a0)
+    .endif
     move    $t0,$t2
     b       .Lswe_return\@
      move   $t1,$zero
@@ -355,8 +415,8 @@ rsc_target:
     li      $t8,SLR_ITER_BASE
     jr      $ra
      nop
-    .if \routes
-rsc_cached_target:
+    .if \routes && !\supply
+\name\()_cached_target:
     move    $t1,$zero
     move    $t2,$zero
     jr      $a3
@@ -371,6 +431,24 @@ rsc_cached_target:
     .globl rsc_worker, rsc_end, rsc_store, rsc_read
     .globl rsc_jump, rsc_after_jump, rsc_target, rsc_cached_target
     swe_image rsc, 1
+
+    .globl sul_worker, sul_end, sul_store, sul_read, sul_jump, sul_after_jump
+    swe_image sul, 1, 1
+
+    .globl sul_target_image, sul_target_image_end, sul_status
+sul_target_image:
+    /* Word seven is identical in all three cache states. The Count
+       reads witness the stalled pipeline, including stalls before a
+       read retires. They cannot individually date the refill beats. */
+    .space 28,0
+    mfc0    $s6,$9
+    mfc0    $s7,$9
+    jr      $a3
+     nop
+    .balign 32
+sul_target_image_end:
+sul_status:
+    lw      $v0,24($k1)
 
 swe_status:
     lw      $v0,0($s7)

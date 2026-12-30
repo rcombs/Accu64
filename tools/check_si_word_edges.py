@@ -16,6 +16,7 @@ except ImportError:
 
 HEADER = struct.Struct(">4s26I")
 ROW = struct.Struct(">39I")
+SUPPLY_ROW = struct.Struct(">46I")
 FIELDS = (
     "history", "slot", "cut", "arm", "flags", "ri_before", "ri_after",
     "done_status", "done_mi", "ack_status", "ack_mi", *CPU_FIELDS,
@@ -33,6 +34,12 @@ REDIRECT_TAPS = (
     ("status", 1960, True), ("mi", 1960, True),
 )
 REDIRECT_ROWS = len(REDIRECT_HISTORIES) * len(REDIRECT_SLOTS) * len(REDIRECT_ROUTES) * len(REDIRECT_TAPS)
+SUPPLY_SLOTS = (86, 90, 94, 96, 98, 100, 102, 108, 114)
+SUPPLY_STATES = ("warm", "first-cold", "second-cold")
+SUPPLY_ROUTES = ("delay", "before")
+SUPPLY_ROWS = len(SUPPLY_SLOTS) * len(SUPPLY_STATES) * len(SUPPLY_ROUTES) * len(REDIRECT_TAPS)
+SUPPLY_FIELDS = (*FIELDS, "first_tag_before", "second_tag_before", "first_tag_after", "second_tag_after",
+                 "first_target", "second_target", "supply_state")
 
 
 def decode(data):
@@ -44,26 +51,36 @@ def decode(data):
     (magic, version, parameter, origin, count, flags, elapsed, sw_pc, tap_pc,
      starting_status, tag, *saved) = HEADER.unpack_from(data)
     redirect = magic == b"RSC1"
-    expected = REDIRECT_ROWS if redirect else 624
-    if (magic not in (b"SWE1", b"RSC1") or version != 1
-            or parameter not in ((18, 19) if redirect else (16, 17)) or count > expected
-            or len(data) != HEADER.size + count * ROW.size
+    supply = magic == b"SUL1"
+    expected = SUPPLY_ROWS if supply else REDIRECT_ROWS if redirect else 624
+    profiles = (20, 21) if supply else (18, 19) if redirect else (16, 17)
+    layout = SUPPLY_ROW if supply else ROW
+    if (magic not in (b"SWE1", b"RSC1", b"SUL1") or version != 1 or parameter not in profiles
+            or count > expected or len(data) != HEADER.size + count * layout.size
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4059, parameter, 0)):
         raise ValueError("Invalid SI word-edge packet")
     rows = []
-    for i, fields in enumerate(ROW.iter_unpack(data[HEADER.size:])):
-        row = dict(zip(FIELDS, fields, strict=True))
+    for i, fields in enumerate(layout.iter_unpack(data[HEADER.size:])):
+        row = dict(zip(SUPPLY_FIELDS if supply else FIELDS, fields, strict=True))
         row["kind"] = KINDS[row["arm"]]
-        if redirect:
-            visit = expected - 1 - i if parameter == 19 else i
+        if redirect or supply:
+            visit = expected - 1 - i if parameter == profiles[1] else i
             case, tap = divmod(visit, len(REDIRECT_TAPS))
-            cell, route = divmod(case, len(REDIRECT_ROUTES))
-            history, slot = divmod(cell, len(REDIRECT_SLOTS))
             kind, cut, posted = REDIRECT_TAPS[tap]
-            if (row["kind"], row["cut"], row["history"], row["slot"]) != (
-                    kind, cut, REDIRECT_HISTORIES[history], REDIRECT_SLOTS[slot]):
-                raise ValueError(f"Invalid RSC1 visit {i}")
-            row.update(route=REDIRECT_ROUTES[route], posted=posted)
+            if supply:
+                cell, route = divmod(case, len(SUPPLY_ROUTES))
+                slot, state = divmod(cell, len(SUPPLY_STATES))
+                if row["supply_state"] != state:
+                    raise ValueError(f"Invalid SUL1 cache state in visit {i}")
+                row.update(route=SUPPLY_ROUTES[route], supply=SUPPLY_STATES[state], posted=posted)
+                history, slot = REDIRECT_HISTORIES[0], SUPPLY_SLOTS[slot]
+            else:
+                cell, route = divmod(case, len(REDIRECT_ROUTES))
+                history, slot = divmod(cell, len(REDIRECT_SLOTS))
+                row.update(route=REDIRECT_ROUTES[route], posted=posted)
+                history, slot = REDIRECT_HISTORIES[history], REDIRECT_SLOTS[slot]
+            if (row["kind"], row["cut"], row["history"], row["slot"]) != (kind, cut, history, slot):
+                raise ValueError(f"Invalid {magic.decode('ascii')} visit {i}")
         half = age(row["ref_middle"], row["ref_first"]) - 1
         if half in (0, 1) and not row["late"]:
             def clocks(stamp):
@@ -77,8 +94,10 @@ def decode(data):
             row["prior_open_cpu"] = window(row["after_offer"])
             row["prior_return_cpu"] = window(row["idle"])
             row["before_store_cpu"] = window(row["offer"])
-            if redirect:
+            if redirect or supply:
                 row["scheduled_sw_cpu"] = window(row["offer"], 2)
+            if supply:
+                row["target_cpu"] = [window(row[k]) for k in ("first_target", "second_target")]
             if row["kind"] == "store-cut":
                 row["store_pc_cpu"] = window(row["store_cut"])
             opened = clocks(row["reply_open"]) + age(row["open_middle"], row["reply_open"]) - 1
