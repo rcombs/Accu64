@@ -16,6 +16,8 @@ enum {
     LOCAL_FORWARD = 0x0d, LOCAL_REVERSE = 0x0e,
     POST_FORWARD = 0x0f, POST_REVERSE = 0x10,
     DIRTY_PEER_FORWARD = 0x17, DIRTY_PEER_REVERSE, DIRTY_OWN_FORWARD, DIRTY_OWN_REVERSE,
+    FETCH_SW_PEER_FORWARD = 0x1b, FETCH_SW_PEER_REVERSE, FETCH_SW_OWN_FORWARD, FETCH_SW_OWN_REVERSE,
+    FETCH_LW_PEER_FORWARD, FETCH_LW_PEER_REVERSE, FETCH_LW_OWN_FORWARD, FETCH_LW_OWN_REVERSE,
     RAM = 0xa01b0a00, DMEM = 0xa4000a00, MI_VERSION_ADDR = 0xa4300004,
     SP_STATUS_ADDR = SRF_SP_STATUS, PEER = 0xa0201a00, PEER_STORE = PEER + 32,
     PEER_WORD = 0x74e8c361, VICTIM_PEER_WORD = 0x335a6f0c,
@@ -30,6 +32,7 @@ enum { ISOLATED, EARLY, LATE, ADJACENT, ADJACENT_SP, ADJACENT_RAM, WITNESSES,
        ADJACENT_VICTIM = WITNESSES, ADJACENT_INTR, ADJACENT_MASK, ADJACENT_RI, VICTIM_PORTS };
 enum { SHAM, STORE, STORE_DOUBLE, WRITES };
 enum { INVALID, CLEAN, DIRTY = SRV_DIRTY, HIT = SRV_HIT, VICTIM_STATES };
+enum { FETCH_HOT = 3, FETCH_COLD, FETCH_FOLLOWERS };
 
 static const uint8_t gaps[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, SRW_QUIET_GAP};
 static const uint8_t compact_gaps[] = {0, 1, SRW_QUIET_GAP};
@@ -56,6 +59,8 @@ enum {
                  (sizeof local_gaps * sizeof local_ports + sizeof own_row_gaps * sizeof own_row_ports),
     POST_ROWS = 7 * 3 * (1 + 3 * 3) * PHASES,
     DIRTY_ROWS = 1360,
+    FETCH_DENSE = 33,
+    FETCH_ROWS = ((FETCH_DENSE + 5) * FETCH_FOLLOWERS + 1) * PHASES,
     DIRTY_CODE_BYTES = ACCU_refresh_field_code_BYTES + 0x100,
     ROWS = FILL_ROWS, BEFORE_GUARD = 0x912db3f7, AFTER_GUARD = 0x6dabb27a,
 };
@@ -71,6 +76,10 @@ struct post_witness {
     struct victim_witness victim;
     uint32_t dmem[6], demand[6], backing, cached;
 };
+struct fetch_witness {
+    struct post_witness post;
+    uint32_t ibefore[2], iafter[2], redirect_tap;
+};
 struct live {
     uint32_t origin, phase, sink, first, prime[2], bank[4], stamp[6], words[2], seeds[2];
     uint32_t tags[SRW_TAG_LINES];
@@ -81,6 +90,7 @@ struct live {
         struct { uint32_t post_backing, post_cached; };
     };
     uint32_t settle_tags[SRQ_EXTRA_TAGS];
+    uint32_t fetch_cold, ibefore[2], iafter[2], redirect_tap;
 };
 struct row {
     /* Victim profiles make no store. The local-return profile uses write for the same-row primer. */
@@ -109,6 +119,10 @@ struct packet {
             struct row dirty_rows[DIRTY_ROWS];
             struct post_witness dirty_post[DIRTY_ROWS];
         };
+        struct {
+            struct row fetch_rows[FETCH_ROWS];
+            struct fetch_witness fetch[FETCH_ROWS];
+        };
     };
 };
 
@@ -129,6 +143,9 @@ _Static_assert(SRW_CODE == ACCU_SCRATCH_BASE + ACCU_cop1_zero_code_OFFSET &&
                offsetof(struct live, victim.cached_before) == SRV_CACHED &&
                offsetof(struct live, victim.prime) == SRV_PRIMED && sizeof(struct victim_witness) == 24 &&
                offsetof(struct live, post_backing) == SRP_BACKING && offsetof(struct live, post_cached) == SRP_CACHED &&
+               offsetof(struct live, fetch_cold) == SRI_COLD &&
+               offsetof(struct live, ibefore) == SRI_I_BEFORE && offsetof(struct live, iafter) == SRI_I_AFTER &&
+               offsetof(struct live, redirect_tap) == SRI_REDIRECT_TAP && sizeof(struct fetch_witness) == 100 &&
                ROWS >= REGISTER_ROWS && ROWS >= PORT_ROWS && sizeof(struct data_witness) == 12 &&
                (int)LOCAL_ROWS <= (int)VICTIM_ROWS &&
                sizeof(struct row) == 112 && sizeof(struct post_witness) == 80 &&
@@ -164,6 +181,7 @@ extern const uint32_t accu_srf_store_doubleword[], accu_srf_witness_address[];
 extern const uint32_t accu_srf_sp_address[], accu_srf_ram_address[];
 extern const uint32_t accu_srv_image[], accu_srv_end[], accu_srv_store[];
 extern const uint32_t accu_srq_image[], accu_srq_end[], accu_srq_demand[], accu_srq_close[];
+extern const uint32_t accu_sri_image[], accu_sri_end[], accu_sri_demand[], accu_sri_close[];
 extern const uint32_t accu_srv_early[], accu_srv_late[], accu_srv_witness_address[], accu_srv_peer_address[];
 extern const uint32_t accu_srv_prime_address[], accu_srv_own_prime[];
 extern const uint32_t accu_srv_intr_address[], accu_srv_mask_address[], accu_srv_ri_address[];
@@ -183,6 +201,9 @@ static const struct sampler victim_sampler = {
 };
 static const struct sampler settle_sampler = {
     accu_srq_image, accu_srq_end, accu_srq_demand, accu_srq_demand, accu_srq_close, SRV_CODE,
+};
+static const struct sampler fetch_sampler = {
+    accu_sri_image, accu_sri_end, accu_sri_demand, accu_sri_demand, accu_sri_close, SRI_CODE,
 };
 
 static volatile uint32_t *const vi = (void *)0xa4400000u;
@@ -712,8 +733,9 @@ static void victim_run(const struct packet *p, struct row *r, struct victim_witn
         words[1 + i] = victim_words[i];
     words[5] = AFTER_GUARD;
     LIVE = (struct live){.origin = p->origin, .phase = r->phase, .sink = sink, .first = SRF_LINE,
-        .prime = {PEER, RAM + 16}, .cache_hit = r->sink, .post_cached = readback};
-    ((void (*)(struct live *))SRV_CODE)(&LIVE);
+        .prime = {PEER, RAM + 16}, .cache_hit = r->sink, .post_cached = readback,
+        .fetch_cold = p->version == 10 && r->witness == FETCH_COLD};
+    ((void (*)(struct live *))(uintptr_t)p->code)(&LIVE);
 
     memcpy(r->bank, LIVE.bank, sizeof r->bank);
     memcpy(r->stamp, LIVE.stamp, sizeof r->stamp);
@@ -723,7 +745,7 @@ static void victim_run(const struct packet *p, struct row *r, struct victim_witn
     for (unsigned i = 0; i < SRW_TAG_LINES; ++i)
         if ((LIVE.tags[i] & 0x0fffff80u) != code_tag)
             r->bad_tags |= 1u << i;
-    if (p->version == 9)
+    if (p->version >= 9)
         for (unsigned i = 0; i < SRQ_EXTRA_TAGS; ++i)
             if ((LIVE.settle_tags[i] & 0x0fffff80u) != code_tag)
                 r->bad_tags |= 1u << (SRW_TAG_LINES + i);
@@ -855,6 +877,7 @@ static void score_victim(struct accu_result *result, struct packet *p)
 #include "sysad_source_width.inc"
 #include "sysad_demand_posts.inc"
 #include "sysad_dirty_demand.inc"
+#include "sysad_dirty_fetch.inc"
 
 static void restore(void)
 {
@@ -888,7 +911,9 @@ static void finish(struct accu_result *result)
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->flags, 0);
         if (!p->flags) {
-            if (p->version == 9)
+            if (p->version == 10)
+                fetch_score(result, p);
+            else if (p->version == 9)
                 dirty_score(result, p);
             else if (p->version == 8)
                 post_score(result, p);
@@ -901,7 +926,10 @@ static void finish(struct accu_result *result)
         }
     }
     size_t bytes = offsetof(struct packet, rows) + p->count * sizeof(struct row);
-    if (p->version == 9) {
+    if (p->version == 10) {
+        memmove((uint8_t *)p + bytes, p->fetch, p->count * sizeof p->fetch[0]);
+        bytes += p->count * sizeof p->fetch[0];
+    } else if (p->version == 9) {
         memmove((uint8_t *)p + bytes, p->dirty_post, p->count * sizeof p->dirty_post[0]);
         bytes += p->count * sizeof p->dirty_post[0];
     } else if (p->version == 8) {
@@ -946,25 +974,28 @@ static void sysad_read_write(struct accu_result *result)
     const bool local = profile == LOCAL_FORWARD || profile == LOCAL_REVERSE;
     const bool posts = profile == POST_FORWARD || profile == POST_REVERSE;
     const bool settle = profile >= DIRTY_PEER_FORWARD && profile <= DIRTY_OWN_REVERSE;
-    const bool victim = settle || posts || local || profile == VICTIM_FORWARD || profile == VICTIM_REVERSE;
+    const bool fetch = profile >= FETCH_SW_PEER_FORWARD && profile <= FETCH_LW_OWN_REVERSE;
+    const bool victim = fetch || settle || posts || local || profile == VICTIM_FORWARD || profile == VICTIM_REVERSE;
     const bool width = profile == WIDTH_FORWARD || profile == WIDTH_REVERSE;
     if (victim && (!accu_expansion_workspace((SRV_VICTIM & 0x1fffffffu) - 4, 24) ||
                    !accu_expansion_workspace(SRV_VICTIM_PEER & 0x1fffffffu, 4))) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
-    const struct sampler *sampler = settle ? &settle_sampler : width ? &width_sampler : victim ? &victim_sampler :
+    const struct sampler *sampler = fetch ? &fetch_sampler : settle ? &settle_sampler :
+                                    width ? &width_sampler : victim ? &victim_sampler :
                                     fill ? &fill_sampler : &register_sampler;
     const unsigned bytes = 4 * (sampler->end - sampler->image);
-    *p = (struct packet){.magic = MAGIC, .version = settle ? 9 : posts ? 8 : local ? 7 : width ? 6 : victim ? 5 : ports ? 4 : fill ? 3 : 1,
+    *p = (struct packet){.magic = MAGIC, .version = fetch ? 10 : settle ? 9 : posts ? 8 : local ? 7 : width ? 6 : victim ? 5 : ports ? 4 : fill ? 3 : 1,
         .stride = sizeof(struct row), .profile = profile,
-        .expected = settle ? dirty_row_count(profile) : posts ? POST_ROWS : local ? LOCAL_ROWS : width ? WIDTH_ROWS : victim ? VICTIM_ROWS : ports ? PORT_ROWS : fill ? FILL_ROWS : profile ? REGISTER_ROWS :
+        .expected = fetch ? FETCH_ROWS : settle ? dirty_row_count(profile) : posts ? POST_ROWS : local ? LOCAL_ROWS : width ? WIDTH_ROWS : victim ? VICTIM_ROWS : ports ? PORT_ROWS : fill ? FILL_ROWS : profile ? REGISTER_ROWS :
                     SINKS * sizeof compact_gaps * REG_READS * VISITS_PER_READ,
         .elapsed = TICKS_READ(),
         .code = sampler->base, .store = sampler->base + 4 * (sampler->store - sampler->image),
         .early = sampler->base + 4 * (sampler->early - sampler->image),
         .late = sampler->base + 4 * (sampler->late - sampler->image)};
-    if (bytes > (settle ? DIRTY_CODE_BYTES : victim || width ? SRV_CODE_BYTES : ACCU_cop1_zero_code_BYTES) ||
+    if (bytes > (fetch ? SRI_CODE_BYTES : settle ? DIRTY_CODE_BYTES :
+                 victim || width ? SRV_CODE_BYTES : ACCU_cop1_zero_code_BYTES) ||
         !accu_guard_rcp_origin(&p->origin) ||
         (*ri & ~RI_BANK) != RI_NTSC_REFRESH || accu_refresh_devices_busy()) {
         p->flags = BAD_SETUP;
@@ -1013,7 +1044,9 @@ static void sysad_read_write(struct accu_result *result)
         data_cache_hit_writeback_invalidate((void *)(SRV_VICTIM - 16), 48);
         data_cache_hit_writeback_invalidate((void *)(SRV_VICTIM_PEER & 0x9fffffffu), 16);
         *word(SRV_VICTIM_PEER) = VICTIM_PEER_WORD;
-        if (settle)
+        if (fetch)
+            fetch_sweep(p, bytes);
+        else if (settle)
             dirty_sweep(p, bytes);
         else if (posts)
             post_sweep(p, bytes);
@@ -1063,6 +1096,8 @@ static const struct accu_parameter_range ranges[] = {
     {RELEASE_RAM_FORWARD, RELEASE_RAM_REVERSE, 1, "Cached demand and register release after open-row SW"},
     {DIRTY_PEER_FORWARD, DIRTY_PEER_REVERSE, 1, "Dirty-demand follower release with sibling row open"},
     {DIRTY_OWN_FORWARD, DIRTY_OWN_REVERSE, 1, "Dirty-demand follower release with victim row open"},
+    {FETCH_SW_PEER_FORWARD, FETCH_SW_OWN_REVERSE, 1, "Allocating SW and register or instruction follower (Expansion Pak)"},
+    {FETCH_LW_PEER_FORWARD, FETCH_LW_OWN_REVERSE, 1, "Allocating LW and register or instruction follower (Expansion Pak)"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4062 = {.parameters = &parameters};

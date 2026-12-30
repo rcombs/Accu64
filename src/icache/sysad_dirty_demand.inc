@@ -132,6 +132,11 @@ static void dirty_sweep(struct packet *p, unsigned bytes)
         }
 }
 
+static int dirty_register_hold(unsigned port, unsigned demand, bool own_row)
+{
+    return (own_row ? 19 : 27) - (port == SP ? 3 : 0) - (demand == POST_SW ? 3 : 0);
+}
+
 static int dirty_expected(const struct row *r, bool own_row)
 {
     if (r->first == POST_CUT)
@@ -147,7 +152,7 @@ static int dirty_expected(const struct row *r, bool own_row)
 
     const unsigned port = r->witness == POST_MI ? MI : SP;
     if (r->sink == DIRTY && r->first >= POST_LW) {
-        const int hold = (own_row ? 19 : 27) - (port == SP ? 3 : 0) - (r->first == POST_SW ? 3 : 0);
+        const int hold = dirty_register_hold(port, r->first, own_row);
         if (hold > (int)r->gap)
             delay += hold - r->gap;
     }

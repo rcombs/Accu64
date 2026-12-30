@@ -71,7 +71,8 @@ static unsigned post_inspect(const struct packet *p, const struct row *r, const 
     if (!victim_tag(v->data.tag_before, r->sink) || !victim_tag(v->data.tag_after, allocate ? HIT : r->sink))
         flags |= BAD_CACHE;
     const uint32_t follower = r->witness == POST_MI ? VERSION_WORD : r->witness == POST_SP ? p->sp_status :
-                              r->first == POST_CUT ? MI_VERSION_ADDR : 0;
+                              r->first == POST_CUT || (p->version == 10 && r->witness == POST_ALONE) ?
+                              MI_VERSION_ADDR : 0;
     if (r->words[0] != load || v->data.first_high != (load ? UINT32_MAX : 0) || r->words[1] != follower ||
         r->seeds[0] != PEER_SEED || r->seeds[1] != RAM_SEED || v->prime != expected_prime ||
         v->backing_before != SRV_MARKER || v->cached_before != (hit ? line_data[0] : victim_words[0]) ||

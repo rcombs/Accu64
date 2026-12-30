@@ -23,6 +23,9 @@
     .globl accu_srd_allocate, accu_srd_use
     .globl accu_srq_image, accu_srq_end, accu_srq_demand, accu_srq_close, accu_srq_record
     .globl accu_srq_witness_address, accu_srq_prime_address, accu_srq_return
+    .globl accu_sri_image, accu_sri_end, accu_sri_demand, accu_sri_close, accu_sri_record
+    .globl accu_sri_witness_address, accu_sri_prime_address, accu_sri_return
+    .globl accu_sri_target, accu_sri_resume, accu_sri_launch
 
     .macro srw_stamp first,second,third
     mfc0    \first,$9
@@ -34,13 +37,15 @@
     mfc0    \third,$9
     .endm
 
-    .macro srw_image image,end,store,early,late,fill=0,victim=0,base=SRW_CODE,opening=SRW_OPEN_OFF,width=0,release=0,settle=0
+    .macro srw_image image,end,store,early,late,fill=0,victim=0,base=SRW_CODE,opening=SRW_OPEN_OFF,width=0,release=0,settle=0,fetch=0
 \image:
     lw      $a3,SRW_PHASE($a0)
     lw      $a1,SRW_SINK($a0)
     lw      $a2,SRW_FIRST($a0)
     li      $v1,SRW_PATTERN
-    .if \settle
+    .if \fetch
+accu_sri_witness_address:
+    .elseif \settle
 accu_srq_witness_address:
     .elseif \victim
 accu_srv_witness_address:
@@ -119,8 +124,37 @@ accu_srf_witness_address:
     mtc0    $t7,$29
     .endif
 
-    /* Same rising BANK guard and row priming as #4061. All instructions
-       from the poll through the last tap are in this warmed image. */
+    .if \fetch
+    /* Both arms fetch the two installed lines during preparation.
+       Invalidate only the first line in the cold arm. Neither line
+       aliases the copied runner. The BANK poll and primers follow. */
+    li      $t0,SRI_I_LINE
+    cache   0x14,0($t0)
+    cache   0x14,32($t0)
+    lw      $t1,SRI_COLD($a0)
+    beqz    $t1,.Lfetch_tags\@
+     nop
+    cache   0x10,0($t0)
+.Lfetch_tags\@:
+    mfc0    $t6,$28
+    mfc0    $t7,$29
+    cache   0x04,0($t0)
+    nop
+    nop
+    mfc0    $t3,$28
+    sw      $t3,SRI_I_BEFORE($a0)
+    cache   0x04,32($t0)
+    nop
+    nop
+    mfc0    $t3,$28
+    sw      $t3,SRI_I_BEFORE+4($a0)
+    mtc0    $t6,$28
+    mtc0    $t7,$29
+    .endif
+
+    /* Same rising BANK guard and row priming as #4061. The timed
+       path is warmed here and at the redirect's second line. Only
+       the designated first I line may be invalid at launch. */
     lui     $t1,0xa470
     lui     $t2,0x0001
     move    $t5,$t2
@@ -187,7 +221,9 @@ accu_srf_witness_address:
     .if \victim
     /* Prime the victim's bank as well as the original two banks.
        The local-return page control substitutes the victim's own row. */
-    .if \settle
+    .if \fetch
+accu_sri_prime_address:
+    .elseif \settle
 accu_srq_prime_address:
     .else
 accu_srv_prime_address:
@@ -259,7 +295,11 @@ accu_srv_prime_address:
     .endr
 \late:
     srw_stamp $t4,$t5,$t6
+    .if \fetch
+accu_sri_record:
+    .else
 accu_srq_record:
+    .endif
     .elseif \release
 \store:
     or      $t8,$zero,$zero
@@ -315,6 +355,19 @@ accu_srx_post:
 
     mfc0    $t6,$28
     mfc0    $t7,$29
+    .if \fetch
+    li      $t0,SRI_I_LINE
+    cache   0x04,0($t0)
+    nop
+    nop
+    mfc0    $t3,$28
+    sw      $t3,SRI_I_AFTER($a0)
+    cache   0x04,32($t0)
+    nop
+    nop
+    mfc0    $t3,$28
+    sw      $t3,SRI_I_AFTER+4($a0)
+    .endif
     .if \fill
     b       .Ldata_audit\@
      nop
@@ -348,7 +401,9 @@ accu_srx_post:
     .if \width
     ldc1    $f0,SRX_SAVED_FPR($a0)
     .endif
-    .if \settle
+    .if \fetch
+accu_sri_return:
+    .elseif \settle
 accu_srq_return:
     .elseif \victim
 accu_srv_return:
@@ -392,6 +447,21 @@ accu_srv_return:
     srw_image accu_srx_image,accu_srx_end,accu_srx_store,accu_srx_early,accu_srx_late,1,0,SRV_CODE,SRV_OPEN_OFF,1
     srw_image accu_srd_image,accu_srd_end,.Lrelease_pad,accu_srd_demand,accu_srd_close,1,0,SRW_CODE,SRW_OPEN_OFF,0,1
     srw_image accu_srq_image,accu_srq_end,.Lsettle_pad,accu_srq_demand,accu_srq_close,1,1,SRV_CODE,SRV_OPEN_OFF,0,0,1
+    srw_image accu_sri_image,accu_sri_end,.Lfetch_pad,accu_sri_demand,accu_sri_close,1,1,SRI_CODE,SRI_OPEN_OFF,0,0,1,1
+
+    .balign 32,0
+accu_sri_target:
+    .space SRI_I_ENTRY-SRI_I_LINE,0
+    /* Measure the very first instruction after the redirect. The
+       other taps and return branch use only the warmed next line. */
+    srw_stamp $t4,$t5,$t6
+    sw      $t7,SRI_REDIRECT_TAP($a0)
+accu_sri_resume:
+    nop
+     move   $v0,$zero
+    .org accu_sri_target+SRI_I_BYTES
+accu_sri_launch:
+    mfc0    $t7,$9
 accu_srd_allocate:
     sw      $v1,0($a2)
 accu_srd_use:

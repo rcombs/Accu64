@@ -67,4 +67,19 @@
 #define SRQ_EXTRA_TAGS  ((SRQ_CLOSE + 14) / 8 - SRW_TAG_LINES)
 #define SRQ_TAGS        176
 
+/* Grow the preparation below the victim sampler while preserving
+   the opening and demand PCs. The I target shares an existing
+   primer's bank and row, with disjoint instruction-cache indexes. */
+#define SRI_CODE        (SRV_CODE - 0x100)
+#define SRI_OPEN_OFF    (SRV_OPEN_OFF + 0x100)
+#define SRI_AUDIT       (SRI_CODE - 0x40)
+#define SRI_CODE_BYTES  0x800
+#define SRI_I_LINE      0x80201b00
+#define SRI_I_ENTRY     (SRI_I_LINE + 24)
+#define SRI_I_BYTES     64
+#define SRI_COLD        (SRQ_TAGS + 4 * SRQ_EXTRA_TAGS)
+#define SRI_I_BEFORE    (SRI_COLD + 4)
+#define SRI_I_AFTER     (SRI_I_BEFORE + 8)
+#define SRI_REDIRECT_TAP (SRI_I_AFTER + 8)
+
 #endif
