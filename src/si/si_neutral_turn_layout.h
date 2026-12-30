@@ -25,4 +25,15 @@
 #define SNW_IRQ_LOW     160
 #define SNW_TRACE_BYTES 168
 
+#ifndef __ASSEMBLER__
+#include <stdint.h>
+
+struct snw_trace {
+    uint32_t write, read, age, gap, posted;
+    uint32_t reference[3], offer[3], store_close[3], read_open[3], read_close[3];
+    uint32_t reference_value, read_value, pre_status, pre_mi;
+    uint32_t post[5], first[3], busy[2], idle[3], irq[3], irq_low[2];
+};
+#endif
+
 #endif

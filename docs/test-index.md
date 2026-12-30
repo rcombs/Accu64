@@ -1934,11 +1934,12 @@ ID | Test | Run | Registration
 4056 | cpu.sp-store-count-publication (CPU clocks) | [`scp_test`](../src/icache/ifetch_sp_count_publication.inc#L204) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L723)
 4057 | cpu.physical-reset-witness | [`reset_timing`](../src/boot/reset_timing.c#L1586) | [`reset_timing.c`](../src/boot/reset_timing.c#L1696)
 4058 | cpu.imem-watch-return-brackets (Count) | [`ipl_watch_return`](../src/boot/ipl_watch_return.c#L313) | [`ipl_watch_return.c`](../src/boot/ipl_watch_return.c#L410)
-4059 | si.direct-word-loop-release (Count) | [`si_loop_release`](../src/si/si_loop_release.c#L262) | [`si_loop_release.c`](../src/si/si_loop_release.c#L359)
+4059 | si.direct-word-loop-release (Count) | [`si_loop_release`](../src/si/si_loop_release.c#L262) | [`si_loop_release.c`](../src/si/si_loop_release.c#L361)
 4061 | cpu.store-width-to-read (CPU clocks) | [`sysad_width_read`](../src/icache/sysad_width_read.c#L421) | [`sysad_width_read.c`](../src/icache/sysad_width_read.c#L500)
 4062 | cpu.read-to-store-handback (CPU clocks) | [`sysad_read_write`](../src/icache/sysad_read_write.c#L905) | [`sysad_read_write.c`](../src/icache/sysad_read_write.c#L1043)
 4063 | cpu.rdram-row-turn-to-read (CPU clocks) | [`sysad_row_turn`](../src/icache/sysad_row_turn.c#L337) | [`sysad_row_turn.c`](../src/icache/sysad_row_turn.c#L392)
 4064 | cpu.posted-store-sync-return (CPU clocks) | [`sysad_sync_return`](../src/dcache/sysad_sync_return.inc#L258) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L332)
+4065 | si.pif.cached-saved-word-turn | [`si_cached_turn`](../src/si/si_cached_turn.inc#L144) | [`si_loop_release.c`](../src/si/si_loop_release.c#L363)
 
 ## 65500–65599
 

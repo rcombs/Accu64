@@ -355,8 +355,12 @@ static const struct accu_parameter_range ranges[] = {
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof ranges[0]};
 const struct accu_test_meta accu_meta_4059 = {.parameters = &parameters};
 
+#include "si_cached_turn.inc"
+
 ACCU_TEST_TABLE(accu_si_loop_release_tests) = {
     ACCU_ON_DEMAND(SLR_ID, "si.direct-word-loop-release (Count)", si_loop_release,
                    .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4059),
+    {SCT_ID, "si.pif.cached-saved-word-turn", si_cached_turn,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4065},
     {0},
 };
