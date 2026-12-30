@@ -3,5 +3,6 @@
 
 #define STD_ID 4069
 #define STD_OVERWRITE_WORD 0x6c2d
+#define STS_DMEM 0xa4000400
 
 #endif

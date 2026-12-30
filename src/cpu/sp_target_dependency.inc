@@ -1,11 +1,12 @@
 #include "sp_target_dependency_score.h"
+#include "sp_target_shift_score.h"
 
 #define STD_PACKET (*(struct std_packet *)(void *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof(struct std_packet) <= ACCU_probe_packet_BYTES, "SP dependency capture");
 _Static_assert(CRF_LANDING + 6 * 4 <= 64 && 6 * 4 <= CRF_LANDING,
                "Disjoint copies of the target on one SP bank");
 
-extern const uint32_t std_swap_copy[], std_add_copy[], std_overwrite[];
+extern const uint32_t std_swap_copy[], std_add_copy[], std_overwrite[], sts_xor_copy[];
 
 static void std_install_targets(unsigned consumer)
 {
@@ -23,21 +24,35 @@ static void std_install_targets(unsigned consumer)
         image[0] = *std_add_copy;
     else if (consumer == STD_WAW)
         image[0] = *std_overwrite;
+    else if (consumer == STS_XOR)
+        image[0] = *sts_xor_copy;
     memcpy(image + landing, image, 4 * (crf_target_end - body));
     accu_install_code((void *)CRF_TARGET, image, sizeof image);
     write_sp_code(CRF_TARGET_IMEM, image, sizeof image / 4);
 }
 
+#include "sp_target_shift.inc"
+
 static void std_capture(struct accu_result *result)
 {
-    (void)result;
     struct std_packet *const p = &STD_PACKET;
     p->elapsed = C0_COUNT() - p->elapsed;
-    accu_probe_capture(STD_ID, p, offsetof(struct std_packet, row) + p->count * sizeof p->row[0]);
+    size_t bytes = offsetof(struct std_packet, row) + p->count * sizeof p->row[0];
+    if (p->version == 2) {
+        sts_finish(result);
+        p->failures |= STS_PACKET.failures;
+        bytes = sizeof *p + sts_capture_bytes(&STS_PACKET);
+    }
+    accu_probe_capture(STD_ID, p, bytes);
 }
 
 static void sp_target_dependency(struct accu_result *result)
 {
+    const unsigned parameter = accu_test_argument();
+    if (parameter == STS_FORWARD || parameter == STS_REVERSE) {
+        sp_target_shift(result, parameter);
+        return;
+    }
     struct std_packet *const p = &STD_PACKET;
     *p = (struct std_packet){.magic = 0x53544431, .version = 1, .id = STD_ID,
                              .parameter = accu_test_argument(), .elapsed = C0_COUNT()};
@@ -88,11 +103,17 @@ static void sp_target_dependency(struct accu_result *result)
         p->failures |= CRF_BAD_SETUP;
     if (!p->failures)
         p->failures |= std_bank_match(p);
+    if (!p->failures) {
+        p->version = 2;
+        sts_run(parameter ? STS_REVERSE : STS_FORWARD);
+        p->failures |= STS_PACKET.failures;
+    }
     accu_exact(result, p->failures, 0);
 }
 
 static const struct accu_parameter_range std_ranges[] = {
     {0, 0, 1, "Forward dependency matrix"}, {1, 1, 1, "Reciprocal dependency matrix"},
+    {STS_FORWARD, STS_REVERSE, 1, "Posted SP store before the cached redirect"},
 };
-static const struct accu_parameters std_parameters = {.ranges = std_ranges, .range_count = 2};
+static const struct accu_parameters std_parameters = {.ranges = std_ranges, .range_count = sizeof std_ranges / sizeof std_ranges[0]};
 const struct accu_test_meta accu_meta_4069 = {.parameters = &std_parameters};

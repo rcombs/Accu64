@@ -8,9 +8,11 @@ from struct import Struct
 
 try:
     from .check_count_redirect_forward import HEAD_KEYS, ROW_KEYS, elapsed
+    from .check_sp_target_shift import check as check_shift, decode as decode_shift
     from .scope_mailbox import decode as decode_mailbox
 except ImportError:
     from check_count_redirect_forward import HEAD_KEYS, ROW_KEYS, elapsed
+    from check_sp_target_shift import check as check_shift, decode as decode_shift
     from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s12I")
@@ -33,15 +35,22 @@ def decode(data):
     p = dict(zip(HEAD_KEYS, HEADER.unpack_from(data)))
     count = p["count"]
     parameter = p["parameter"]
-    if (p["magic"] != b"STD1" or p["version"] != 1 or p["id"] != 4069
-            or parameter not in (0, 1) or count > COUNT or len(data) != HEADER.size + ROW.size * count
+    end = HEADER.size + ROW.size * count
+    if (p["magic"] != b"STD1" or p["version"] not in (1, 2) or p["id"] != 4069
+            or parameter not in (0, 1) or count > COUNT or len(data) < end
+            or (p["version"] == 1 and len(data) != end) or (p["version"] == 2 and count != COUNT)
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4069, parameter, 0)):
         raise ValueError("Invalid SP target dependency capture")
     p["magic"] = "STD1"
     p["result"] = mailbox["result"] if mailbox else None
+    if p["version"] == 2:
+        p["shift"] = decode_shift(data[end:])
+        p["shift"]["result"] = p["result"]
+        if p["shift"]["parameter"] != parameter + 2 or p["shift"]["origin"] != p["origin"]:
+            raise ValueError("The appended SP target shift capture disagrees with STD1")
     p["rows"] = []
     keys = ROW_KEYS + ["offset", "spacer"]
-    for visit, words in enumerate(ROW.iter_unpack(data[HEADER.size:])):
+    for visit, words in enumerate(ROW.iter_unpack(data[HEADER.size:end])):
         row = dict(zip(keys, words))
         expected = plan(COUNT - 1 - visit if parameter else visit)
         if row["target"] != 2 or tuple(row[k] for k in ("source", "offset", "spacer", "consumer", "phase")) != expected:
@@ -71,6 +80,8 @@ def check(p):
     if p["count"] != COUNT or p["failures"] or faults or p["result"] != [1, 0, 0, 0]:
         raise ValueError(f"STD1 flags {p['failures']:#x}, verdict {p['result']}, "
                          f"{p['count']} visits, first flagged visits {faults[:8]}")
+    if "shift" in p:
+        check_shift(p["shift"])
 
 
 def main():
