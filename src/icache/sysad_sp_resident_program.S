@@ -12,7 +12,7 @@
     .globl sps_store, sps_sync, sps_early, sps_late, sps_return, sps_ops
     .globl sps_prepare, sps_serial_reference
     .globl sps_probe_image, sps_probe_enter, sps_probe_patch, sps_probe_jump
-    .globl sps_delay_loop, sps_issue_cut
+    .globl sps_delay_loop, sps_issue_cut, sps_phase_offset, sps_serial_offset
 
     .macro count_three first,middle,last,gap=2
     mfc0   \first,$9
@@ -82,6 +82,7 @@ sps_serial_reference:
     sll    $t2,$t2,1
     addu   $t2,$t2,$t1
     subu   $t2,$s2,$t2
+sps_phase_offset:
     addiu  $t2,$t2,84-SPS_SERIAL_SLOT
     ori    $t3,$zero,6
     divu   $zero,$t2,$t3
@@ -133,6 +134,7 @@ sps_serial_reference:
     sll    $t4,$t3,6
     sll    $t3,$t3,5
     addu   $t4,$t4,$t3
+sps_serial_offset:
     addiu  $t4,$t4,SPS_SERIAL_CYCLE+SPS_SERIAL_SLOT-8
     addu   $t4,$t4,$a3
     andi   $v1,$t4,1

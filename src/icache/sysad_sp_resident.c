@@ -14,11 +14,11 @@
 
 enum { CACHED, IMEM, DMEM, PLACES };
 enum { NO_READ, EARLY, LATE, BOTH, READS };
-enum { UNTAPPED, STATUS_TAP, INTERRUPT_TAP, ISSUE_CUT };
+enum { UNTAPPED, STATUS_TAP, INTERRUPT_TAP, ISSUE_CUT, OFFER_CUT, TRANSLATED_REPLY, TRANSLATED_CUT };
 enum {
     ID = 4066, MAGIC = 0x53505331, /* SPS1 */
     FORWARD = 1, REVERSE, SERIAL_FORWARD, SERIAL_REVERSE, SERIAL_LATE,
-    FLOOR_FORWARD, FLOOR_REVERSE,
+    FLOOR_FORWARD, FLOOR_REVERSE, APERTURE_FORWARD, APERTURE_REVERSE,
     PHASES = 6, ARMS = 2,
     SINK = 0xa01b0a00, PRIME = SINK + 16,
     WORD = 0x913ad6ef, SEED = 0x994b50d2, PRIMER = 0x3ce8e12b,
@@ -61,7 +61,9 @@ struct probe_record {
 };
 
 struct row {
-    uint8_t place, store, sync, reads, gap, phase, flags, mode;
+    uint8_t place, store;
+    union { uint8_t sync, slot; };
+    uint8_t reads, gap, phase, flags, mode;
     uint32_t bank[4], open[3], close[3], primed, values[2], marker, tags, done, settled[3];
     uint32_t reference[3], followup[3], si;
 };
@@ -98,7 +100,7 @@ _Static_assert((SPS_DMEM & 0xfff) == SPS_BODY_OFFSET && (SPS_IMEM & 0xfff) == SP
 
 extern const uint32_t sps_runner[], sps_body[], sps_end[], sps_store[], sps_sync[];
 extern const uint32_t sps_early[], sps_late[], sps_return[2], sps_ops[5];
-extern const uint32_t sps_prepare[], sps_serial_reference[];
+extern const uint32_t sps_prepare[], sps_serial_reference[], sps_phase_offset[], sps_serial_offset[];
 extern const uint32_t sps_probe_image[], sps_probe_patch[2], sps_probe_jump[2];
 extern const uint32_t sps_delay_loop[4], sps_issue_cut[];
 
@@ -161,6 +163,16 @@ static bool register_tap(unsigned mode)
     return mode == STATUS_TAP || mode == INTERRUPT_TAP;
 }
 
+static bool translated(unsigned mode)
+{
+    return mode == TRANSLATED_REPLY || mode == TRANSLATED_CUT;
+}
+
+static bool offer_cut(unsigned mode)
+{
+    return mode == OFFER_CUT || mode == TRANSLATED_CUT;
+}
+
 static unsigned inspect(const struct packet *p, const struct row *r)
 {
     unsigned flags = 0;
@@ -188,16 +200,17 @@ static unsigned inspect(const struct packet *p, const struct row *r)
         flags |= BAD_CACHE;
     const uint32_t value = serial ? p->pif[0] : MI_VERSION_WORD;
     if (r->primed != (serial ? p->pif[0] : PRIMER) || r->marker != SPS_MARK ||
-        (!r->mode && r->values[0] != ((r->reads & EARLY) ? value : 0)) ||
+        ((r->mode == UNTAPPED || r->mode == TRANSLATED_REPLY) && r->values[0] != ((r->reads & EARLY) ? value : 0)) ||
         r->values[1] != ((r->reads & LATE) ? value : 0))
         flags |= BAD_DATA;
     if (serial) {
         const unsigned residue = (2 * (r->open[2] - r->reference[0]) +
                                   half(r->open) - half(r->reference)) % SPS_SERIAL_CYCLE;
+        const unsigned slot = p->profile >= APERTURE_FORWARD ? r->slot : SPS_SERIAL_SLOT;
         if (r->settled[1] != p->pif[0] || half(r->reference) > 1 || half(r->followup) > 1 ||
             r->reference[2] - r->reference[0] != 3 || r->followup[2] - r->followup[0] != 3 ||
             bank[1] - r->reference[2] > 32768 || r->followup[0] - r->close[2] > 4096 ||
-            residue < SPS_SERIAL_SLOT || residue >= SPS_SERIAL_SLOT + PHASES ||
+            (SPS_SERIAL_CYCLE + residue - slot) % SPS_SERIAL_CYCLE >= PHASES ||
             (r->si & (SI_BUSY | SI_IRQ)) != (r->store ? SI_IRQ : 0))
             flags |= BAD_SERIAL;
     } else if (r->settled[0] != LEFT || r->settled[1] != (r->store ? WORD : SEED) || r->settled[2] != RIGHT) {
@@ -232,6 +245,8 @@ static bool install(unsigned place, unsigned gap, bool store, bool sync, unsigne
     }
     if (mode == ISSUE_CUT)
         first[0] = *sps_issue_cut;
+    if (offer_cut(mode))
+        body[sps_store - sps_body] = *sps_issue_cut;
     if (register_tap(mode))
         memcpy(slots, sps_probe_jump, sizeof sps_probe_jump);
     if (delayed) {
@@ -256,7 +271,7 @@ static bool install(unsigned place, unsigned gap, bool store, bool sync, unsigne
     return true;
 }
 
-static void visit(struct packet *p, struct row r)
+static void visit_at(struct packet *p, struct row r, unsigned tap_delay)
 {
     const bool serial = p->profile >= SERIAL_FORWARD;
     if (serial) {
@@ -270,7 +285,9 @@ static void visit(struct packet *p, struct row r)
     }
     LIVE = (struct live){
         .origin = p->origin, .phase = r.phase,
-        .body = body_pc[r.place] + (serial ? (sps_store - sps_body) * 4 : 0),
+        /* Start one word earlier in the warmed body for the independent
+           cached translation. The SW and the rest of the body keep their PCs. */
+        .body = body_pc[r.place] + (serial ? (sps_store - sps_body) * 4 : 0) - (translated(r.mode) ? 4 : 0),
         .sink = serial ? SPS_PIF_DATA : SINK, .data = serial ? p->pif[0] : WORD,
         .read = r.mode == STATUS_TAP ? SI_STATUS_ADDR :
                 r.mode == INTERRUPT_TAP ? MI_INTERRUPT_ADDR : serial ? SPS_PIF_DATA : MI_VERSION_ADDR,
@@ -278,7 +295,7 @@ static void visit(struct packet *p, struct row r)
         .age = p->age,
     };
     if (register_tap(r.mode)) {
-        LIVE.probe_delay = probe_ages[r.gap];
+        LIVE.probe_delay = tap_delay;
         LIVE.probe_resume = SPS_RUNNER + (sps_serial_reference - sps_runner) * 4;
     }
     ((void (*)(struct live *))SPS_RUNNER)(&LIVE);
@@ -317,6 +334,11 @@ static void visit(struct packet *p, struct row r)
     }
     p->flags |= r.flags;
     p->rows[p->count++] = r;
+}
+
+static void visit(struct packet *p, struct row r)
+{
+    visit_at(p, r, register_tap(r.mode) ? probe_ages[r.gap] : 0);
 }
 
 static unsigned ordered(unsigned i, unsigned count, bool reverse)
@@ -577,6 +599,8 @@ static void grade_floor(struct accu_result *result, const struct packet *p)
     }
 }
 
+#include "sysad_sp_serial_aperture.inc"
+
 static void collect(struct packet *p)
 {
     const bool reverse = p->profile == REVERSE;
@@ -618,6 +642,7 @@ static void test(struct accu_result *result)
     const unsigned profile = accu_test_argument();
     const bool serial = profile >= SERIAL_FORWARD;
     const bool floor = profile >= FLOOR_FORWARD;
+    const bool aperture = profile >= APERTURE_FORWARD;
     if (serial) {
         struct accu_scope_selection selection;
         if (!accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION ||
@@ -633,7 +658,7 @@ static void test(struct accu_result *result)
     struct packet *const p = &PACKET;
     memset(p, 0, offsetof(struct packet, rows));
     p->magic = MAGIC;
-    p->version = floor ? 4 : 2;
+    p->version = aperture ? 5 : floor ? 4 : 2;
     p->profile = profile;
     p->stride = sizeof(struct row);
     p->runner = SPS_RUNNER;
@@ -641,7 +666,9 @@ static void test(struct accu_result *result)
         p->body[i] = body_pc[i] + (serial ? (sps_store - sps_body) * 4 : 0);
     p->store = serial ? SPS_PIF_DATA : SINK;
     p->age = profile == SERIAL_LATE ? LATE_SERIAL_AGE : serial ? SPS_SERIAL_AGE : SPS_BANK_AGE;
-    if (floor) {
+    if (aperture) {
+        p->expected = aperture_rows();
+    } else if (floor) {
         p->expected = FLOOR_ROWS;
     } else if (serial) {
         const unsigned bodies = profile == SERIAL_LATE ? 2 : 2 * sizeof serial_gaps + 1;
@@ -652,6 +679,8 @@ static void test(struct accu_result *result)
     }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (p->expected > MAX_ROWS ||
+        (floor && offsetof(struct packet, rows) + p->expected * (sizeof(struct row) + sizeof(struct probe_record)) >
+                  ACCU_probe_packet_BYTES) ||
         !accu_probe_quiet_ntsc_video() || !accu_guard_rcp_origin(&p->origin) ||
         (*sp_status & 13) != SP_STATUS_HALTED || accu_refresh_devices_busy()) {
         p->flags = BAD_SETUP;
@@ -666,6 +695,8 @@ static void test(struct accu_result *result)
                 p->pif[i] = pif[i];
             if (!serial_idle() || p->pif[0] != NEUTRAL || (p->pif[PIF_WORDS - 1] & 0xff)) {
                 p->flags |= BAD_SETUP;
+            } else if (aperture) {
+                collect_aperture(p);
             } else if (floor) {
                 collect_floor(p);
             } else {
@@ -691,7 +722,9 @@ static void test(struct accu_result *result)
     else
         accu_exact(result, p->flags, 0);
     if (!p->flags && p->count == p->expected) {
-        if (floor)
+        if (aperture)
+            grade_aperture(result, p);
+        else if (floor)
             grade_floor(result, p);
         else if (serial)
             grade_serial(result, p);
@@ -712,6 +745,7 @@ static const struct accu_parameter_range ranges[] = {
     {SERIAL_FORWARD, SERIAL_REVERSE, 1, "Cold neutral serial-word holdout in reciprocal order"},
     {SERIAL_LATE, SERIAL_LATE, 1, "Cold neutral serial-word holdout across falling BANK"},
     {FLOOR_FORWARD, FLOOR_REVERSE, 1, "Cold neutral store completion and untapped replies, reciprocal orders"},
+    {APERTURE_FORWARD, APERTURE_REVERSE, 1, "Cold neutral PIF write across serial phases, reciprocal orders"},
 };
 static const struct accu_parameters parameters = {
     .ranges = ranges, .range_count = sizeof ranges / sizeof *ranges,
