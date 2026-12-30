@@ -10156,6 +10156,46 @@ ports. The scoped archive
 `sysad-dirty-demand-release-4436139e3a71-scoped` retains the exact request,
 ROMs, raw packets, native regrade and compact Default holdouts.
 
+## SRW1 dirty-demand release to a first cold instruction fetch
+
+[#4062 selectors 0x1b–0x22](../cpu.md#dirty-demand-release-to-a-first-cold-instruction-fetch)
+passed 1,146 visits and 648 phase-matched follower contrasts on
+each of eight independent SummerCart64 NTSC Expansion Pak direct
+boots. Reciprocal spans and redirect Count taps agree exactly.
+The latest closing ages are 726 Count ticks with the sibling row
+primed and 723 with the victim row primed, inside the 752-tick
+quiet aperture. The two target tags confirm the first line's
+assigned residency and the second line's warm state across each
+visit. The tagged runner and the settled victim, demand and guard
+words also pass the ROM checks.
+
+At gap zero, the successor-PC cuts are 116, 116 and 117 CPU
+clocks for LW and 119, 119 and 120 for SW, from opening phase
+0 through 2. The delay-slot tap on the warm path appears one
+CPU clock after the measured issue opportunity. The cold
+delay-slot tap can already include the first-fetch stall. The
+destination starts two clocks after the warm jump and the cold
+triplet checks the first resumed instruction directly.
+
+| Primed row | Cold completion at gap zero, phases 0–2 | SW first zero cold excess | LW first zero cold excess |
+| --- | --- | --- | --- |
+| Sibling | 184, 184, 185 | 19, 20, 19 | 22, 23, 22 |
+| Victim | 176, 177, 177 | 12, 12, 12 | 15, 15, 15 |
+
+The absolute cold-fetch completion plateau is the same for LW
+and SW. Each opening phase repeats three clocks later. The
+phase-matched cold-fetch floor precedes SP_STATUS by one clock
+and MI_VERSION by four. The warm redirect has no extra wait.
+The archived replay reproduces the request's phase-specific
+PPH1 and PDF1 emulator discrepancies.
+
+The `0x17` and `0x19` register holdouts reproduce all 1,248
+archived spans and functional witnesses per row preparation.
+The compact Default scope reproduces all 540 visits, and the
+independent Default USB dispatch passes in 163.194 ms.
+
+[Exact ROMs, raw packets and scoped receipts](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-dirty-fetch-register-handoff-26423919c499-scoped/README.md>)
+
 ## SDT1 single-store turnaround
 
 [#4062 selectors 0x13–0x16](../cpu.md#single-store-turnaround-to-a-cached-demand)
