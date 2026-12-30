@@ -28,7 +28,9 @@ def decode(data):
     if not data.startswith(b"RBS1"):
         mailbox, data = decode_mailbox(data)
     magic, version, profile, flags, groups, elapsed, *saved = HEADER.unpack_from(data)
-    if magic != 0x52425331 or version not in (1, 2, 3, 4) or groups != 1 or profile not in (0x12C, 0x12D):
+    # The initial RBS1 receipts predate the allocation of 0x12c/0x12d to SIP1.
+    if (magic != 0x52425331 or version not in (1, 2, 3, 4) or groups != 1
+            or profile not in (0x12C, 0x12D, 0x134, 0x135)):
         raise ValueError("Invalid RBS1 header")
     if mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (1457, profile, 0):
         raise ValueError("RBS1 selector does not match mailbox")

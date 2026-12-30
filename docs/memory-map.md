@@ -5146,7 +5146,7 @@ access before boot lockout remain open. [N64brew memory map](https://n64brew.dev
 
 ## Independent BANK, SP fetch and PI publication cuts
 
-**#1457 RBS1** selectors `0x12c` and `0x12d` run reciprocal
+**#1457 RBS1** selectors `0x134` and `0x135` run reciprocal
 cold-selected visits after ordinary boot. The RSP is halted,
 scanout is closed, H_SYNC is 3093 and LEAP matches it. Automatic
 refresh stays enabled. The original SPA1 short register-only

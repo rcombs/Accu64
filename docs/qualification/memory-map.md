@@ -5226,8 +5226,9 @@ its own edge count and conditional timing set.
 
 ## RBS1 BANK visibility, halted IMEM fetch and PI publication
 
-#1457 selectors `0x12c` and `0x12d` passed 512 visits per
-independent NTSC Expansion Pak direct-SC64 boot. The scope ran
+#1457 RBS1 passed 512 visits per independent NTSC Expansion Pak
+direct-SC64 boot. The archived runs use selectors `0x12c` and `0x12d`.
+The integrated selectors are `0x134` and `0x135`. The scope ran
 after ordinary boot with no Reset and automatic refresh enabled.
 It took 2.303 and 2.302 seconds inside the guest. The unchanged
 SPA1 `0x7c` holdout passed both waveform groups on the same base
