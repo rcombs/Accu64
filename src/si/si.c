@@ -2081,7 +2081,6 @@ ACCU_TEST_TABLE(accu_si_tests) = {
     {SI_BURST_READ_4, "si.read.burst-four", si_burst_read_4, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {SI_BURST_RESET_1, "si.reset.burst-one", si_reset_one_scope, .emit = accu_si_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_557},
     {SI_BURST_RESET_4, "si.reset.burst-four", si_reset_four_profile, .emit = accu_si_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_558},
-    {SI_COMPLETION_OWNER, "si.pif.completion-ownership", si_completion_owner, .emit = accu_si_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_559},
     {SHORT_TIMING_ID + 0, "si.pif.read-timing-3us." "p1", short_timing_p1, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {SHORT_TIMING_ID + 1, "si.pif.read-timing-3us." "p2", short_timing_p2, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
     {SHORT_TIMING_ID + 2, "si.pif.read-timing-3us." "p3", short_timing_p3, 0, 1, .emit = accu_si_report, .flags = ACCU_TEST_QUIET},
@@ -2100,6 +2099,12 @@ ACCU_TEST_TABLE(accu_si_tests) = {
     {SIC_ID, "si.idle-register-return (CPU clocks)", sic_compact, .flags = ACCU_TEST_QUIET},
     {SSF_ID, "si.serial-busy-refill", si_serial_refill,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
+    {0},
+};
+
+ACCU_TEST_TABLE(accu_si_completion_tests) = {
+    {SI_COMPLETION_OWNER, "si.pif.completion-ownership", si_completion_owner,
+     .emit = accu_si_report, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_559},
     {0},
 };
 
