@@ -2678,6 +2678,65 @@ signed factorial excess. The raw packet and decoder retain the
 priming, timing and phase-matched controls.
 [SRT1 packet decoder](../tools/check_sysad_row_turn.py)
 
+### Store-to-read timing with instruction fetches from halted SP RAM
+
+**#4066 SPS1** runs one instruction image from IMEM, DMEM, and
+preloaded KSEG0. A cached caller opens the store's RDRAM row,
+then enters the image through a normal call. The store or matched
+register operation, SYNC or NOP, and all intervening instructions
+and optional loads execute in the selected placement. The image
+returns through its fixed jump and delay slot. Count triplets in
+the cached caller enclose the whole call and report CPU clocks
+without sampling inside the instruction stream.
+
+The MI_VERSION load can occupy the first slot after SYNC, an
+intermediate slot, or a drained slot. An independent read at a
+fixed late PC and a control with no data read reveal whether the
+store moved the instruction stream itself or delayed its next
+read. Each arm gets a fresh rising RI BANK bracket and covers all
+six openings relative to the guarded DPC origin. VI crosses an
+empty field before stopping, refresh stays enabled, and both SP
+memory banks are restored on exit.
+[VR4300 User's Manual §§4.9, 6.3.3, 12.7.2 and the SYNC entry](https://hack64.net/docs/VR43XX.pdf)
+
+Selectors 1 and 2 use reciprocal traversal of the RDRAM matrix.
+Default covers the immediate and drained gaps in all three
+placements. In either SP bank, the store adds nine clocks even
+with no data read. Each MI_VERSION read adds a separate twelve
+clocks. The cached store leaves the no-read span at 42 clocks,
+but adds 13–14 clocks to an immediate MI_VERSION read. That
+cached excess first reaches zero at gaps 14, 13, and 13 for the
+three CPU/RCP residues. The ROM scores the absolute spans and
+the signed excess after subtracting the no-read store cost.
+
+Selectors 3 and 4 select the reciprocal neutral serial holdout on
+a direct cold boot. The latter offers only the already present
+first PIF data word and rereads it at 11, 12, or 13 instructions
+after the store. The 12-instruction cut includes the cached
+control. A cached dependent read before the new BANK bracket
+anchors the serial phase. The launch gate chooses six consecutive
+clocks on that serial lattice and reaches the requested DPC
+phase. The common return keeps the SP tail short. The serial
+visit can reach the next falling BANK edge, and both BANK
+observations are retained. The post-return cached read retains
+the later reply phase. The ROM checks the complete PIF packet
+against the saved packet.
+
+After accounting for the measured opening, the typical
+SP-resident store adds 32 service periods of 96 CPU clocks.
+The cached control adds 35 periods. A reply can arrive one
+period later with the same closing residue. One SP-resident
+store and read returned another period and one CPU clock later
+in a visit whose closing bracket reached falling BANK.
+Selector 5 moves the 12-instruction SP pair later and requires
+the posted arm to cross that edge in both banks.
+The ROM grades the body timing of the cached and no-store arms
+and the later cached reply in every arm. A no-store SP return
+joins CPU/RCP residue 2, so its expected serial residue is
+projected from the measured relation between the DPC origin
+and serial reference on each boot. The SP-resident posted body
+retains its absolute span and reply residue as observations.
+
 ### MI mask reads and the context-store dependency
 
 **#2458 MIM1** compares MI_VERSION, MI_INTR and MI_INTR_MASK with the
