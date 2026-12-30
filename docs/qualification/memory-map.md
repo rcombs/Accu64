@@ -4594,6 +4594,32 @@ The addressed request SHA-256 is
 `70ca21431ca9fb48c5ba024a08c53592e8318c953bb14bde4f16bc638729960d`.
 [Exact ROMs, raw capture packets and signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-horizontal-data-read-70ca21431ca9-scoped/README.md>)
 
+### SPL1 reply-phase grading
+
+Eight independent direct-SC64 boots passed all 4,640 scored visits
+across `b2`–`b7` and the reciprocal rotated-opening holdouts
+`11a/11b`. The 4,160 crossing visits had zero contradictions in
+both the ROM's BANK enclosure and the independent refit. Moving
+only the data check six RCP clocks earlier contradicts 52 of the
+ROM apertures and 60 of the independent refits. The two holdouts
+account for 20 of the independent exclusions.
+
+On the same `b2/b3` images the selected ares and Mupen runtimes
+fail the ROM's aperture grade on 14 and 27 visits respectively.
+The corrected a740 and m742 runtimes pass `b2/b3` and both
+holdouts with zero exclusions. The archived b2 ROM bracket at
+physical visit 14 permits three extra CPU clocks. Some of the
+named older native counterexamples resolve
+only after the narrower independent refit. The ROM retains both
+costs for those visits.
+
+The unchanged SPP1 `a6` control passed all 576 visits and the
+parameter-zero #1457 compact dispatch reported MATCH.
+
+The scope addresses
+`d062e25c15fe337c78ea9c8c0215683231a77714d21a2c45d231d61a75923188`.
+[Exact ROMs, captures, native pins and negative check](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-load-reply-phase-grade-d062e25c15fe-scoped/README.md>)
+
 ## CHR1 cached CPU read at a horizontal opportunity
 
 [Fixture and selectors](../memory-map.md#cached-cpu-read-at-one-horizontal-opportunity)
