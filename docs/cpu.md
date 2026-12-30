@@ -2535,6 +2535,64 @@ python3 -B tools/scope_mailbox.py select accu64.z64 srw-release.z64 4062 17
 python3 -B tools/check_sysad_dirty_demand.py mailbox.bin --check --json release.json
 ```
 
+#### Dirty-demand release to a first cold instruction fetch
+
+#4062 selectors `0x1b`–`0x22` use the same zero-post demand at
+`0x801a63c0` with a successor at `0x801a63c8 + 4 × gap`. The
+allocator and victim occupy separate RDRAM banks. The jump target
+at `0x80201b18` uses the independently primed third bank. The cold
+and warm visits jump to the same instruction and differ in the
+first target line's I-cache residency. The second line stays warm
+and holds the remaining Count taps and the return to the recorder.
+
+| Allocating demand | Sibling row, forward / reverse | Victim row, forward / reverse |
+| --- | --- | --- |
+| SW | `0x1b` / `0x1c` | `0x1d` / `0x1e` |
+| LW | `0x1f` / `0x20` | `0x21` / `0x22` |
+
+Each traversal needs NTSC and an Expansion Pak. It visits every
+cached gap from 0 to 32 and the drained gap of 48 in all six DPC
+opening phases. It also visits a pre-demand cut and the early and
+late no-demand and clean-victim controls. The guarded RI BANK
+bracket, quiet stopped VI, cache tags and data audit remain in
+force. No uncached transaction intervenes between the demand and
+the follower.
+
+A standalone cut at the successor PC measures its earliest issue
+clock. The delay-slot Count tap on a cold redirect stalls with the
+first destination instruction. The destination's first instruction
+and the two ensuing taps measure exact return timing. The ROM grades
+absolute spans and subtracts the no-demand cold-minus-warm span at
+the realized issue phase to grade the cold-fetch excess. It chooses
+the nearer no-demand cut and requires overlapping projected BANK
+brackets. It also grades the MI_VERSION and SP_STATUS excesses at
+that phase.
+
+Relative to the earliest zero-gap successor issue, the fitted dirty
+release floors are as follows. After each floor the successor takes
+its isolated service time at the resulting phase. A warm redirect
+completes in two CPU clocks at every gap.
+
+| Primed row | Demand | Cold I fetch | SP_STATUS | MI_VERSION |
+| --- | --- | ---: | ---: | ---: |
+| Sibling | SW | 20 | 21 | 24 |
+| Sibling | LW | 23 | 24 | 27 |
+| Victim | SW | 12 | 13 | 16 |
+| Victim | LW | 15 | 16 | 19 |
+
+LW recovers three CPU clocks earlier than SW, giving them the same
+absolute release floor for each follower. Priming the victim's own
+row advances each floor by eight clocks. The cold I fetch takes
+45 or 46 clocks in isolation, depending on the issue phase, which
+can mask one clock of overlap at a crossover. These are CPU-visible
+timing fits. The fixture observes the successor and its completion
+with Count.
+[Original-console qualification](qualification/cpu.md#srw1-dirty-demand-release-to-a-first-cold-instruction-fetch)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srw-first-fetch.z64 4062 1b
+```
+
 #### Single-store turnaround to a cached demand
 
 #4062 SDT1 places one uncached SW or its ALU sham before a fixed
