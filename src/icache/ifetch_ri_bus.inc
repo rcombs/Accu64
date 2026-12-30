@@ -6,10 +6,11 @@ enum {
     RBS_WORDS = 16, RBS_LENGTH_BYTES = 4 * RBS_WORDS,
     RBS_EMPTY = 0xafe9267d, RBS_GUARD = 0x154c10be,
     RBS_SHIFT = 1200, RBS_HORIZONTAL = 3093,
+    RBS_CROSS_LEAD = 414, RBS_QUIET_LEAD = 530, RBS_BAD_BANK = 0x20000,
 };
 enum { RBS_FETCH, RBS_BANK_BEFORE, RBS_BANK_EDGE, RBS_BANK_AFTER,
        RBS_RAM_BEFORE, RBS_RAM_EDGE, RBS_RAM_AFTER, RBS_RAM_LATE, RBS_ARMS };
-static const uint16_t rbs_leads[] = {315, 360, 395, 405, 414, 423, 450, 530};
+static const uint16_t rbs_leads[] = {315, 360, 395, 405, RBS_CROSS_LEAD, 423, 450, RBS_QUIET_LEAD};
 static const uint16_t rbs_taps[] = {0, 199, 209, 219, 187, 206, 218, 285};
 enum {
     RBS_LEADS = sizeof rbs_leads / sizeof rbs_leads[0],
@@ -141,9 +142,72 @@ static void rbs_cleanup(void)
     spa_cleanup();
 }
 
+static unsigned rbs_fetch_bias(unsigned phase)
+{
+    const unsigned bias[] = {0, 2, 1};
+    return bias[phase % 3];
+}
+
+static bool rbs_offer_inside(const struct rbs_row *row, const struct spa_visit *r, int lo, int hi)
+{
+    const int first = 2 * (int32_t)(row->offer[0] - r->target) - (int)r->half;
+    const int last = 2 * (int32_t)(row->offer[1] - r->target) - (int)r->half;
+    return lo <= first && last <= hi;
+}
+
+static unsigned rbs_grade_live(const struct rbs_row *row, const struct spa_visit *r)
+{
+    /* Keep the edge enclosure in half-CPU clocks. This is the qualified
+       first-phase crossing, with the second phase retained as a control. */
+    const bool crossing = r->phase == 1 && !row->no_cross && row->lead == RBS_CROSS_LEAD &&
+                          r->edge[0] >= 840 && r->edge[1] <= 848;
+    if (row->arm == RBS_FETCH) {
+        const int quiet = 392 + 30 * SPA_TERMINAL_SLOT + rbs_fetch_bias(r->phase);
+        const int excess = (int)r->clocks - quiet;
+        /* Select one of two service steps, even where the offer and BANK
+           brackets do not distinguish which step original hardware takes. */
+        int step = excess <= 1 ? 0 : 3;
+        if (r->phase == 1 && row->no_cross && row->lead == RBS_QUIET_LEAD) {
+            if (rbs_offer_inside(row, r, -1055, -1051))
+                step = 3;
+            else if (rbs_offer_inside(row, r, -1059, -1055))
+                step = 0;
+        } else if (crossing && rbs_offer_inside(row, r, -827, -817)) {
+            step = 0;
+        }
+        return accu_timing_in_range(excess, step, step) ? 0 : SPA_BAD_APERTURE;
+    }
+    if (crossing && row->arm == RBS_BANK_EDGE && rbs_offer_inside(row, r, -823, -819)) {
+        const int open = 2 * (int32_t)(r->s.seed - r->target) - (int)r->half;
+        if (open == 425) {
+            const bool new_bank = !((r->line - r->guard_line) & 1u);
+            const bool read_new = !!(row->sample & RI_BANK) == new_bank;
+            const int width = 2 * (int32_t)(r->s.early - r->s.seed);
+            const bool valid_width = accu_timing_in_range(width, 30, 32);
+            /* This grades the sampled bit and its aperture. The interval
+               between the two stamps does not locate the BANK latch. */
+            return (read_new ? RBS_BAD_BANK : 0) | (valid_width ? 0 : SPA_BAD_APERTURE);
+        }
+    }
+    return 0;
+}
+
 static void rbs_capture(struct accu_result *result)
 {
     struct rbs_packet *const p = &RBS_PACKET;
+    if (result->kind != ACCU_FAULT && !p->header.flags && p->clock.visits == RBS_ROWS) {
+        struct spa_visit *const r = &RBS_WORK;
+        for (unsigned i = 0; i < p->clock.visits; ++i) {
+            struct rbs_row *const row = &p->rows[i];
+            if (!row->active)
+                continue;
+            memcpy(r, row->common.visit, sizeof row->common.visit);
+            r->flags = rbs_grade_live(row, r);
+            p->header.flags |= r->flags;
+            p->clock.flags |= r->flags;
+            memcpy(row->common.visit, r, sizeof row->common.visit);
+        }
+    }
     spa_finish(&p->header, result);
     accu_probe_capture(PROBE_ID, p, offsetof(struct rbs_packet, rows) + p->clock.visits * sizeof p->rows[0]);
 }
@@ -251,8 +315,7 @@ static void rbs_check(struct rbs_row *row, struct spa_visit *r, const struct spa
     }
     r->classification = row->no_cross ? SPA_QUIET_CLASS : SPA_CROSSING_CLASS;
     if (row->arm == RBS_FETCH) {
-        const unsigned bias[] = {0, 2, 1};
-        const unsigned phase_bias = bias[r->phase % 3];
+        const unsigned phase_bias = rbs_fetch_bias(r->phase);
         const unsigned quiet = 392 + 30 * SPA_TERMINAL_SLOT + phase_bias;
         const int predicted = row->no_cross ? 0 : spa_crossing_excess(r->edge[0], r->edge[1], phase_bias);
         if ((!row->active && predicted >= 0 && r->clocks != quiet + (unsigned)predicted) ||
