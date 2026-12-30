@@ -9977,6 +9977,33 @@ writeback clocks remain unobserved.
 
 [Exact ROMs, raw packets and negative replay](</Volumes/TAS-Mini External/Accu64Validation/runs/count-redirect-forwarding-03bd6a64bc1e-scoped/README.md>)
 
+## STD1 SP target dependency and entry phase
+
+#4069 passed all 162 exact visits on each of two reciprocal cold
+direct-SC64 boots. The unselected Default row ran the same forward
+matrix in 78.510 ms. Parent #4068 selector `0` passed and preserved
+all 144 exact timing tuples.
+
+For cached-to-IMEM redirects, OR with either source field and ADDIU
+share the immediate/late Count tuples. Changing only the target from
+`0xa400181c` to `0xa4001800`, or adding a cached NOP before the same
+JR with the launch compensated, preserves every normalized tuple.
+The independent first ALU and constant WAW have the same target
+stamp and enclosing clocks. The WAW retains `0x6c2d`. The one-gap
+copy reads its own later register value.
+
+At phase 2 the immediate copy is 16 Count. At phase 5 the late
+register reads 31 Count. Both phase spans are 183 CPU clocks.
+The ROM's forwarded and late checks separately reject the historical
+one-Count-short results in all four applicable OR visits per boot,
+with the correct enclosing and target readings intact. The enclosing
+check rejects an unconditional extra clock in all 162 visits.
+Counterexamples for the swapped operand, ADDIU, WAW, gap, offset and
+spacer also reach the final result. The initial port response and
+internal writeback clocks remain unresolved.
+
+[Exact ROMs, phase comparisons and negative verdicts](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-target-dependency-605899aa2a52-scoped/README.md>)
+
 ## SRW1 phase-matched CPU read-to-store handback
 
 [#4062 SRW1](../cpu.md#cpu-read-to-store-handback) passed all 1,800
