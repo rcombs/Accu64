@@ -38,5 +38,23 @@
 #define IWR_FIRST_BACKING 108
 #define IWR_RETURN_PAD 8
 
+/* The portable companions reuse these regions on separate visits. */
+#define IWR_PHASE_TRIGGER 0x801a1840
+#define IWR_PHASE_FINISH 0x801a1700
+#define IWR_PHASE_OPEN 0
+#define IWR_PHASE_OPEN_NEXT 4
+#define IWR_PHASE_ENTRY 8
+#define IWR_PHASE_SECOND 12
+#define IWR_PHASE_CAUSE 16
+#define IWR_PHASE_EPC 20
+#define IWR_PHASE_SECOND_CAUSE 24
+#define IWR_PHASE_SECOND_EPC 28
+#define IWR_PHASE_PRE_CLOSE 32
+#define IWR_PHASE_CLOSE_REG 36
+#define IWR_PHASE_MARK 40
+#define IWR_PHASE_FINAL 44
+#define IWR_PHASE_VALUE 48
+#define IWR_PHASE_ABORTED 52
+
 #define IWR_REGISTER_SEED 0x4893be71
 #endif

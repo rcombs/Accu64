@@ -263,3 +263,184 @@ iwr_\name\()_end:
     train train_long,33
 
     .set pop
+
+#include "cpu/count_phase_gate.inc"
+
+    .set push
+    .set noreorder
+    .set noat
+    .balign 32
+    .globl iwr_phase_vector, iwr_phase_vector_end
+iwr_phase_vector:
+    mfc0    $k1,$9
+    j       IWR_HANDLER
+     sw     $k1,0($t7)
+iwr_phase_vector_end:
+
+    .balign 32
+    .globl iwr_phase_worker, iwr_phase_worker_end, iwr_phase_store, iwr_phase_return
+iwr_phase_worker:
+    beqz    $t5,.Lphase_close
+     nop
+    mfc0    $t3,$14
+    mfc0    $t6,$13
+    mtc0    $zero,$18
+    lui     $t2,0x8000
+    ori     $t2,$t2,0x7c
+    and     $t2,$t6,$t2
+    addiu   $k1,$zero,0x5c
+    bne     $t2,$k1,.Lphase_abort
+     nop
+    bne     $t3,$t5,.Lphase_second
+     nop
+    sw      $t6,IWR_PHASE_CAUSE($a2)
+    sw      $t3,IWR_PHASE_EPC($a2)
+    mtc0    $a1,$14
+    mtc0    $t8,$18
+    addiu   $t7,$t7,4
+.Lphase_close:
+    move    $k0,$v1
+    sync
+    mfc0    $t4,$9
+    nop
+    nop
+    /* Same closing MFC0, two NOPs, write slot, SYNC and ERET as RIT1.
+       The preceding stamp pair resolves the half of the closing Count. */
+    mfc0    $k1,$9
+    nop
+    nop
+iwr_phase_store:
+    sw      $k1,0($k0)
+    sync
+iwr_phase_return:
+    eret
+     nop
+
+.Lphase_second:
+    sw      $k0,IWR_PHASE_CLOSE_REG($a2)
+    sw      $t6,IWR_PHASE_SECOND_CAUSE($a2)
+    sw      $t3,IWR_PHASE_SECOND_EPC($a2)
+    bne     $t3,$a1,.Lphase_abort
+     nop
+    /* WatchLo is clear. Reissue the harmless load to verify its data. */
+    nop
+    nop
+    eret
+     nop
+.Lphase_abort:
+    addiu   $t2,$zero,1
+    sw      $t2,IWR_PHASE_ABORTED($a2)
+    li      $t3,IWR_ABORT
+    mtc0    $t3,$14
+    nop
+    nop
+    nop
+    eret
+     nop
+iwr_phase_worker_end:
+
+    .globl iwr_phase_register_slot, iwr_phase_jump
+iwr_phase_register_slot:
+    move    $k0,$k1
+iwr_phase_jump:
+    jr      $a1
+
+    .balign 32
+    .globl iwr_phase_launch, iwr_phase_launch_end
+iwr_phase_launch:
+    /* The gate and Count pair must already be resident on the first visit.
+       Its entire reachable cached launch path fits below +0x200. */
+    lui     $t0,IWR_LAUNCH>>16
+    ori     $t0,$t0,IWR_LAUNCH&0xffff
+    addiu   $t1,$t0,0x200
+.Lphase_warm:
+    cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,.Lphase_warm
+     nop
+    nop
+    /* Warm the same image and addresses in every visitor. The initial
+       watched load and the ERET target occupy separate I-cache lines. */
+    li      $t0,IWR_VECTOR
+    cache   0x14,0($t0)
+    li      $t0,IWR_HANDLER
+    .irp off,0,32,64,96,128,160,192,224
+    cache   0x14,\off($t0)
+    .endr
+    li      $t0,IWR_RAM
+    cache   0x14,0($t0)
+    cache   0x14,IWR_PHASE_TRIGGER-IWR_RAM($t0)
+    li      $t0,IWR_PHASE_FINISH
+    cache   0x14,0($t0)
+    cache   0x14,32($t0)
+    move    $k0,$a0
+    lw      $a0,0($k0)
+    lw      $a1,4($k0)
+    lw      $a2,8($k0)
+    lw      $a3,12($k0)
+    lw      $v0,16($k0)
+    lw      $v1,20($k0)
+    lw      $t5,24($k0)
+    lw      $t8,28($k0)
+    lw      $t6,32($k0)
+    lw      $k1,36($k0)
+    lw      $t0,0($a0)
+    lw      $t1,8($a0)
+    mtc0    $t6,$18
+    sync
+    lui     $t9,IWR_LAUNCH>>16
+    ori     $t9,$t9,(IWR_LAUNCH&0xffff)+(.Lphase_runway-iwr_phase_launch)+20
+.Lphase_wait:
+    mfc0    $t0,$9
+    subu    $t1,$t0,$k1
+    bltz    $t1,.Lphase_wait
+     nop
+    accu_count_phase_jump $v0
+.Lphase_runway:
+    .space 20,0
+    b       .Lphase_open
+     nop
+.Lphase_open:
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    li      $t9,IWR_PHASE_FINISH
+    li      $t7,IWR_SAMPLE+IWR_PHASE_ENTRY
+    li      $t3,IWR_PHASE_TRIGGER
+    jr      $t3
+     nop
+    .org iwr_phase_launch + (IWR_PHASE_FINISH - IWR_LAUNCH)
+    mfc0    $t6,$9
+    sw      $t0,IWR_PHASE_OPEN($a2)
+    sw      $t1,IWR_PHASE_OPEN_NEXT($a2)
+    sw      $t4,IWR_PHASE_PRE_CLOSE($a2)
+    sw      $t6,IWR_PHASE_FINAL($a2)
+    sw      $t2,IWR_PHASE_MARK($a2)
+    /* The second handler already saved k0 in the two-hit visit. */
+    bnez    $t8,.Lphase_done
+     sw     $t2,IWR_PHASE_VALUE($a2)
+    sw      $k0,IWR_PHASE_CLOSE_REG($a2)
+    sw      $k1,IWR_PHASE_VALUE($a2)
+.Lphase_done:
+    jr      $ra
+     nop
+    .org iwr_phase_launch + (IWR_ABORT - IWR_LAUNCH)
+    jr      $ra
+     nop
+iwr_phase_launch_end:
+
+    .balign 32
+    .globl iwr_phase_body, iwr_phase_body_end, iwr_phase_read
+iwr_phase_body:
+    mfc0    $t2,$9
+    jr      $t9
+     nop
+    .org iwr_phase_body + IWR_PHASE_TRIGGER-IWR_RAM
+    lw      $t2,0($a0)
+    j       IWR_HANDLER
+     nop
+iwr_phase_body_end:
+iwr_phase_read:
+    lw      $t2,8($a0)
+    .set pop

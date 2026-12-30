@@ -4,6 +4,7 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "refresh.h"
+#include "refresh_hw.h"
 #include "rdram_fixtures.h"
 #include "scratch_code.h"
 #include "test_policy.h"
@@ -310,6 +311,8 @@ static void score(struct accu_result *result, struct wrt_packet *p)
     }
 }
 
+#include "ipl_watch_phase.inc"
+
 static void ipl_watch_return(struct accu_result *result)
 {
     struct wrt_packet *p = (void *)ACCU_SCRATCH(probe_packet);
@@ -319,7 +322,7 @@ static void ipl_watch_return(struct accu_result *result)
     saved = (struct wrt_saved){.status = C0_STATUS()};
     saved.lo = C0_WATCHLO();
     __asm__ volatile("mfc0 %0,$19; mfc0 %1,$14" : "=r"(saved.hi), "=r"(saved.epc));
-    if (parameter > 7 || (saved.status & 0x0040001eu) || (saved.lo & 3u) ||
+    if (parameter > 9 || (saved.status & 0x0040001eu) || (saved.lo & 3u) ||
         !accu_guard_rcp_origin(&p->origin) || !accu_probe_claim_sp_video(result)) {
         accu_exact(result, p->failed, 0);
         return;
@@ -333,6 +336,10 @@ static void ipl_watch_return(struct accu_result *result)
     saved.restore_failed = false;
     accu_on_cleanup(restore_fixture);
     C0_WRITE_STATUS(saved.status & ~0xff01u);
+    if (parameter >= 8) {
+        ipl_watch_phase(result, p->origin, parameter, vector);
+        return;
+    }
     if (!accu_probe_quiet_ntsc_video() || !accu_refresh_begin(result) ||
         image_words(iwr_vector, iwr_vector_end) > 8 ||
         image_words(iwr_handler, iwr_handler_end) > 96 ||
@@ -385,14 +392,7 @@ static void ipl_watch_return(struct accu_result *result)
     if (result->kind == ACCU_DIFFERENT)
         p->failed |= BAD_SETUP;
     restore_fixture();
-    if (saved.restore_failed || C0_STATUS() != saved.status)
-        p->failed |= BAD_RESTORE;
-    for (unsigned i = 0; i < sizeof saved.vector / sizeof *saved.vector; ++i)
-        if (saved.vector[i] != vector[i])
-            p->failed |= BAD_RESTORE;
-    for (unsigned i = 0; i < sizeof saved.imem / sizeof *saved.imem; ++i)
-        if (saved.imem[i] != imem[i])
-            p->failed |= BAD_RESTORE;
+    p->failed |= check_wrt_restore(vector);
     if (result->kind != ACCU_DIFFERENT)
         accu_exact(result, p->failed, 0);
     score(result, p);
@@ -402,6 +402,7 @@ static void ipl_watch_return(struct accu_result *result)
 static const struct accu_parameter_range ranges[] = {
     {0, 1, 1, "Original matrix in forward and reciprocal order"},
     {2, 7, 1, "Entry and return gap sweeps at six launch staggers"},
+    {8, 9, 1, "Portable BANK crossing with register-held and posted closing stamps"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof ranges[0]};
 const struct accu_test_meta accu_meta_4058 = {.parameters = &parameters};
