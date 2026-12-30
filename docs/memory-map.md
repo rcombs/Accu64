@@ -5245,9 +5245,29 @@ The ROM checks the safe guard and restoration, data and IRQ
 integrity, and the resolved SPA1 fetch schedule for PI-off visits.
 It also checks the PI-off BANK value if the complete read aperture
 is before or after the independently fitted opportunity.
-The live service and visibility contrasts remain diagnostic.
+
+For PI-live fetches the checked excess over the phase-specific quiet
+schedule is either zero or three CPU clocks. In DPC phase 1 the no-edge
+lead 530 must take the three-clock step with the measured offer wholly
+inside −1055 through −1051 CPU clocks. The preceding offer interval
+from −1059 through −1055 takes the zero step. At crossing lead 414,
+the phase-1 fetch must take the zero step when the independent edge
+enclosure is within +420 through +424 and the offer is within −827
+through −817. Its parked control retains the SPA1 schedule check.
+
+At the same crossing, the live BANK load opening at +425 reads the old
+side if its PI offer lies within −823 through −819. The observed
+Count-stamp interval is 15 or 16 Count. The parked tap provides a
+new-side control. The BANK result is a sampled value, and the read
+aperture does not locate the latch. The 395-lead RAM marker and the
+remaining live read apertures preserve their role as observations.
+
+The RBS1 selectors stay on demand. Fitting the existing guarded
+clock reference and reaching the first visit took 178–185 ms on
+original hardware. The representative fetch, BANK, and RAM control
+visits with that reference exceed the 200 ms Default budget.
 
 ```sh
-python3 -B tools/scope_mailbox.py select accu64.z64 rbs-forward.z64 1457 12c
+python3 -B tools/scope_mailbox.py select accu64.z64 rbs-forward.z64 1457 134
 python3 -B tools/check_ifetch_ri_bus.py rbs-forward/mailbox.bin --check
 ```
