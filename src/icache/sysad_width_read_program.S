@@ -10,6 +10,7 @@
     .globl accu_srt_prime, accu_srt_dirty
     .globl accu_swp_image, accu_swp_end, accu_swp_store, accu_swp_slots, accu_swp_second
     .globl accu_swc_image, accu_swc_end, accu_swc_slots, accu_swc_close, accu_swc_later
+    .globl accu_srd_width_image, accu_srd_width_end, accu_srd_width_store, accu_srd_width_slots, accu_srd_width_ops
 
     .macro swr_stamp first,second,third
     mfc0    \first,$9
@@ -21,7 +22,7 @@
     mfc0    \third,$9
     .endm
 
-    .macro swr_image image,end,store,slots,count,tags,age,row_turn=0,paired=0,capacity=0
+    .macro swr_image image,end,store,slots,count,tags,age,row_turn=0,paired=0,capacity=0,successor_width=0
 \image:
     lw      $a3,SWR_PHASE($a0)
     lw      $a1,SWR_SINK($a0)
@@ -103,7 +104,7 @@ accu_srt_prime:
     sw      $t5,SWR_SEEDS($a0)
     sw      $t6,SWR_SEEDS+4($a0)
 
-    .if \capacity
+    .if \capacity || \successor_width
     li      $t8,0xa4300004        /* Fixed later MI_VERSION address. */
     .endif
     li      $t9,SWR_CODE
@@ -152,6 +153,10 @@ accu_swc_close:
     .if \capacity
     sw      $t9,SWR_CAP_LATE($a0)
     .endif
+    .if \successor_width
+    sd      $v0,SRD_DATA($a0)
+    sw      $t9,SRD_LATER($a0)
+    .endif
 
     /* The cached window spans contiguous I lines. Warming and
        this audit are outside the opening-to-close interval. */
@@ -198,5 +203,18 @@ accu_swp_second:
     .balign 32,0
     swr_image accu_swc_image,accu_swc_end,.Lcapacity_store,accu_swc_slots,SWR_CAP_PRE+SWR_CAP_TAIL,SWR_CAP_TAGS,SWR_AGE,0,0,1
 accu_swc_later:
+    lw      $t9,0($t8)
+    or      $t9,$t9,$zero
+
+    .balign 32,0
+    swr_image accu_srd_width_image,accu_srd_width_end,accu_srd_width_store,accu_srd_width_slots,SRD_SLOTS,SRD_TAG_LINES,SWR_AGE,0,0,0,1
+accu_srd_width_ops:
+    or      $v0,$zero,$zero
+    lb      $v0,0($a2)
+    lhu     $v0,0($a2)
+    lw      $v0,0($a2)
+    lwu     $v0,0($a2)
+    ld      $v0,0($a2)
+    or      $t9,$zero,$zero
     lw      $t9,0($t8)
     or      $t9,$t9,$zero

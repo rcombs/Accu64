@@ -36,4 +36,9 @@
 #define SWR_CAP_LATE   (SWR_TAGS + 4 * SWR_CAP_TAGS)
 #define SWR_CAP_HIT    144
 
+#define SRD_SLOTS      22
+#define SRD_TAG_LINES  5
+#define SRD_DATA       96
+#define SRD_LATER      104
+
 #endif

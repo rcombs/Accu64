@@ -496,8 +496,12 @@ static const struct accu_parameter_range ranges[] = {
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4061 = {.parameters = &parameters};
 
+#include "sysad_successor_width.inc"
+
 ACCU_TEST_TABLE(accu_sysad_width_read_tests) = {
     {ID, "cpu.store-width-to-read (CPU clocks)", sysad_width_read,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4061},
+    {SRD_ID, "cpu.posted-store-to-read-width (CPU clocks)", sysad_successor_width,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4067},
     {0},
 };
