@@ -116,14 +116,14 @@ static const struct sri_row *sps_control(const struct sbe_packet *p, const struc
 {
     const unsigned pair = 2 * (group * SPS_ARMS + control);
     const unsigned cell = SRI_STROBES / 2 + pair + (bank ^ ((group ^ control) & 1));
-    return &rows[sri_order(p->profile, cell)];
+    return &rows[sri_order(p->profile, cell, SRI_ROWS)];
 }
 
 static void sps_score(struct sbe_packet *p, struct sri_row *rows)
 {
     unsigned flanks[SPS_GROUPS][2][2] = {{{0}}};
     for (unsigned i = SRI_STROBES / 2; i < SRI_STROBES / 2 + SRI_VISITS; ++i) {
-        struct sri_row *const row = &rows[sri_order(p->profile, i)];
+        struct sri_row *const row = &rows[sri_order(p->profile, i, SRI_ROWS)];
         struct sop_precise_row *const r = &row->visit;
         struct sbe_row *const tap = &r->base.tap;
         const unsigned group = (i - SRI_STROBES / 2) / (2 * SPS_ARMS);

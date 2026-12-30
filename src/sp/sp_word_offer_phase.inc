@@ -4,7 +4,9 @@ enum {
     SOP_PEER_GRADED_PAD = 16,
     SOP_BAD_CUT = 1 << 23,
 };
-enum { SRI_FORWARD = 11, SRI_REVERSE = 12, SPS_FORWARD = 13, SPS_REVERSE = 14 };
+enum {
+    SRI_FORWARD = 11, SRI_REVERSE, SPS_FORWARD, SPS_REVERSE, SRL_FORWARD, SRL_REVERSE,
+};
 static void sri_scope(struct accu_result *, unsigned);
 enum {
     SOP_MARKER, SOP_DRY, SOP_LEN_8, SOP_LEN_20, SOP_LEN_24, SOP_LEN_32,
@@ -190,7 +192,7 @@ static void sp_word_offer_phase(struct accu_result *result)
         smp_scope(result, profile);
         return;
     }
-    if (profile >= SRI_FORWARD && profile <= SPS_REVERSE) {
+    if (profile >= SRI_FORWARD && profile <= SRL_REVERSE) {
         sri_scope(result, profile);
         return;
     }
@@ -296,7 +298,7 @@ finished:
 }
 
 static const struct accu_parameter_range sop_ranges[] = {
-    {1, SPS_REVERSE, 1, "SP offer phase"},
+    {1, SRL_REVERSE, 1, "SP offer phase"},
     {SMI_FIRST, SMI_LAST, 1, "Exact phase"},
 };
 static const struct accu_parameters sop_parameters = {.ranges = sop_ranges, .range_count = ARRAY_COUNT(sop_ranges)};

@@ -42,9 +42,9 @@ _Static_assert(sizeof(struct sri_row) == 348 && sizeof(struct sri_fit) == 48 &&
                sizeof(struct sbe_packet) + SRI_ROWS * sizeof(struct sri_row) + sizeof(struct sri_fit)
                    <= ACCU_probe_packet_BYTES - 64, "SRI1 packet and wire layout");
 
-static unsigned sri_order(unsigned profile, unsigned index)
+static unsigned sri_order(unsigned profile, unsigned index, unsigned count)
 {
-    return profile == SRI_REVERSE || profile == SPS_REVERSE ? SRI_ROWS - 1 - index : index;
+    return profile == SRI_REVERSE || profile == SPS_REVERSE || profile == SRL_REVERSE ? count - 1 - index : index;
 }
 
 /* Install the independent RI sample at the instruction after the normal
@@ -121,19 +121,25 @@ static bool sri_bank_neighbors(struct sbe_row *tap, uint32_t initial)
 
 static void sri_plan(struct sri_row *, unsigned);
 #include "sp_strobe_payload_service.inc"
+#include "sp_return_length_bracket.inc"
 
 static unsigned sri_sample(struct sop_precise_row *r, const struct sbe_packet *p, const struct sri_fit *fit,
-                           uint32_t source)
+                           uint32_t source, struct srl_reads *reads)
 {
     struct sbe_row *const tap = &r->base.tap;
     const bool calibration = tap->arm == SRI_BANK_READ;
     const bool service = p->magic == SPS_MAGIC;
+    if (reads)
+        *reads = (struct srl_reads){0};
     if (!calibration) {
         if (!prepare(ADDRESS_LENGTH))
             return BAD_SETUP;
         if (service)
             sps_patch(&r->base, source);
-        else if (!sri_patch(&r->base))
+        else if (reads) {
+            if (!srl_patch(&r->base, source))
+                return BAD_SETUP;
+        } else if (!sri_patch(&r->base))
             return BAD_SETUP;
     }
     if (calibration && ((sp[4] & (SP_STATUS_HALTED | DMA_FLAGS)) != SP_STATUS_HALTED || *mi != fit->idle_mi))
@@ -159,6 +165,8 @@ static unsigned sri_sample(struct sop_precise_row *r, const struct sbe_packet *p
     errors |= terminal_common(tap, p->end_pc, source, dry, true);
     if (tap->raw != (fit->idle_mi | SWR_MI_SP) || tap->acked != fit->idle_mi)
         errors |= SWR_BAD_MI;
+    if (reads)
+        return errors | srl_collect(&r->base, reads);
     if (service) {
         if (tap->arm == SPS_LENGTH)
             return errors | (tap->sample == 0xff8 ? 0 : BAD_SAMPLE_LEN);
@@ -286,17 +294,17 @@ static bool sri_cutoff(struct sri_interval *epoch, const struct sri_row *row, ui
     return epoch->lo <= epoch->hi;
 }
 
-static bool sri_cutoff_epoch(struct sri_interval *cutoff, const struct sri_row *rows, struct sri_fit *fit,
-                             uint32_t base, int32_t drift)
+static bool sri_cutoff_epoch(struct sri_interval *cutoff, const struct sri_row *rows, unsigned count,
+                             struct sri_fit *fit, uint32_t base, int32_t drift)
 {
-    for (unsigned i = 0; i < SRI_ROWS; ++i)
+    for (unsigned i = 0; i < count; ++i)
         if (i % 5 != 4 && !sri_cutoff(cutoff, &rows[i], base, drift))
             return false;
     if (cutoff->lo == INT32_MIN || cutoff->hi == INT32_MAX)
         return false;
     ++fit->cutoff_training;
     struct sri_interval held = *cutoff;
-    for (unsigned i = 4; i < SRI_ROWS; i += 5)
+    for (unsigned i = 4; i < count; i += 5)
         if (!sri_cutoff(&held, &rows[i], base, drift))
             return false;
     if (!fit->cutoff_models++)
@@ -305,12 +313,12 @@ static bool sri_cutoff_epoch(struct sri_interval *cutoff, const struct sri_row *
     return true;
 }
 
-static bool sri_fit_epoch(struct sri_row *rows, struct sri_fit *fit)
+static bool sri_fit_epoch(struct sri_row *rows, unsigned count, struct sri_fit *fit)
 {
     const uint32_t base = rows[0].visit.base.tap.trace.pre[0].lo;
     struct rsa_clock_anchor bounds[SBE_PREFETCH + SBE_POSTFETCH];
     unsigned view[2][2] = {{0}};
-    for (unsigned i = 0; i < SRI_ROWS; ++i) {
+    for (unsigned i = 0; i < count; ++i) {
         struct sri_row *const row = &rows[i];
         const struct sbe_row *const tap = &row->visit.base.tap;
         const struct sbe_trace *const t = &tap->trace;
@@ -320,7 +328,7 @@ static bool sri_fit_epoch(struct sri_row *rows, struct sri_fit *fit)
         if (i == 0)
             for (unsigned j = 0; j < SBE_PREFETCH; ++j)
                 bounds[j] = sri_anchor(&t->pre[j], base, sri_line(base, t->pre[j].hi));
-        if (i == SRI_ROWS - 1)
+        if (i == count - 1)
             for (unsigned j = 0; j < SBE_POSTFETCH; ++j)
                 bounds[SBE_PREFETCH + j] = sri_anchor(&t->post[j], base, sri_line(base, t->post[j].hi));
         if (tap->arm == SRI_BANK_READ && !sri_missed_bank(tap))
@@ -335,7 +343,7 @@ static bool sri_fit_epoch(struct sri_row *rows, struct sri_fit *fit)
     fit->rate_hi = INT32_MIN;
     for (int32_t drift = low; drift <= high; ++drift) {
         struct sri_interval epoch = {INT32_MIN, INT32_MAX};
-        for (unsigned i = 0; i < SRI_ROWS && epoch.lo <= epoch.hi; ++i)
+        for (unsigned i = 0; i < count && epoch.lo <= epoch.hi; ++i)
             if (i % 5 != 4)
                 sri_constraints(&epoch, &rows[i], base, drift);
         if (epoch.lo > epoch.hi)
@@ -344,7 +352,7 @@ static bool sri_fit_epoch(struct sri_row *rows, struct sri_fit *fit)
         /* All withheld RI results must share one of the trained clocks.
            Keep the training-only epoch for the reported projection. */
         struct sri_interval held = epoch;
-        for (unsigned i = 4; i < SRI_ROWS && held.lo <= held.hi; i += 5)
+        for (unsigned i = 4; i < count && held.lo <= held.hi; i += 5)
             sri_constraints(&held, &rows[i], base, drift);
         if (held.lo > held.hi)
             continue;
@@ -353,8 +361,8 @@ static bool sri_fit_epoch(struct sri_row *rows, struct sri_fit *fit)
             fit->rate_lo = drift;
         fit->rate_hi = drift;
         struct sri_interval cutoff = {INT32_MIN, INT32_MAX};
-        const bool refined = sri_cutoff_epoch(&cutoff, rows, fit, base, drift);
-        for (unsigned i = 0; i < SRI_ROWS; ++i) {
+        const bool refined = sri_cutoff_epoch(&cutoff, rows, count, fit, base, drift);
+        for (unsigned i = 0; i < count; ++i) {
             struct sri_row *const row = &rows[i];
             const struct sop_precise_row *const r = &row->visit;
             const int32_t line = row->line;
@@ -379,7 +387,7 @@ static bool sri_fit_epoch(struct sri_row *rows, struct sri_fit *fit)
     }
     if (!fit->models)
         return false;
-    for (unsigned i = 0; i < SRI_ROWS; ++i) {
+    for (unsigned i = 0; i < count; ++i) {
         const struct sri_row *const row = &rows[i];
         const unsigned width = row->release_hi - row->release_lo;
         if (width > fit->width)
@@ -400,10 +408,10 @@ static void sri_score(struct sbe_packet *p, struct sri_row *rows)
         if (tap->arm == SRI_BANK_READ)
             continue;
         const int32_t marker = sop2_marker_close(r);
-        const unsigned cell = sri_order(p->profile, i) - SRI_STROBES / 2;
+        const unsigned cell = sri_order(p->profile, i, SRI_ROWS) - SRI_STROBES / 2;
         const unsigned group = cell / (2 * SRI_ARMS);
         const unsigned control = SRI_STROBES / 2 + 2 * group * SRI_ARMS + (tap->bank ^ (group & 1));
-        const int32_t delta = marker - sop2_marker_close(&rows[sri_order(p->profile, control)].visit);
+        const int32_t delta = marker - sop2_marker_close(&rows[sri_order(p->profile, control, SRI_ROWS)].visit);
         if (delta < -4 || delta > 4 || (tap->arm == SRI_ACTIVE && marker != (r->clock.phase == 2 ? 1072 : 1068)))
             tap->errors |= SWR_BAD_MARKER;
 
@@ -440,9 +448,10 @@ static void sri_scope(struct accu_result *result, unsigned profile)
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
-    const bool service = profile >= SPS_FORWARD;
-    volatile uint32_t *const alt = service ? accu_expansion_workspace(SWB_ALT_SOURCE, 8) : NULL;
-    if (service && !alt) {
+    const bool service = profile == SPS_FORWARD || profile == SPS_REVERSE;
+    const bool bracket = profile >= SRL_FORWARD;
+    volatile uint32_t *const alt = service || bracket ? accu_expansion_workspace(SWB_ALT_SOURCE, 8) : NULL;
+    if ((service || bracket) && !alt) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
@@ -455,9 +464,11 @@ static void sri_scope(struct accu_result *result, unsigned profile)
 
     struct sbe_packet *const p = UncachedAddr(&PACKET);
     struct sri_row *const rows = (void *)p->rows;
+    struct srl_reads *const reads = (void *)(rows + SRL_ROWS);
     struct sri_fit fit = {0};
     *p = (struct sbe_packet){
-        .magic = service ? SPS_MAGIC : SRI_MAGIC, .version = service ? 3 : 2, .profile = profile, .expected = SRI_ROWS,
+        .magic = bracket ? SRL_MAGIC : service ? SPS_MAGIC : SRI_MAGIC,
+        .version = bracket ? 1 : service ? 3 : 2, .profile = profile, .expected = bracket ? SRL_ROWS : SRI_ROWS,
         .stride = sizeof(*rows), .period = SBE_REFRESH_PERIOD, .source = SOURCE,
         .destination = RESPONSE_DESTINATION, .offer_pc = 4 * (sbe_rsp_offer - sbe_rsp),
         .sample_pc = 4 * (sbe_rsp_slots - sbe_rsp), .end_pc = 4 * (sbe_rsp_end - sbe_rsp - 1),
@@ -465,6 +476,8 @@ static void sri_scope(struct accu_result *result, unsigned profile)
     };
     if (service)
         p->end_pc += 4 * (SPS_FIXED_SLOT - SOP_MARKER_SLOT);
+    if (bracket)
+        p->end_pc += 4 * SRL_TAPS;
     p->dram_pc = p->offer_pc - 4;
     if (!address_video(false) || !address_video_guard(device_state(), false)) {
         p->errors = BAD_VIDEO;
@@ -491,12 +504,14 @@ static void sri_scope(struct accu_result *result, unsigned profile)
     install_rsp(p->dram_pc);
     if (!service)
         sop_install_runway();
-    for (unsigned i = 0; i < SRI_ROWS; ++i) {
+    for (unsigned i = 0; i < p->expected; ++i) {
         struct sri_row *const row = &rows[i];
-        const unsigned cell = sri_order(profile, i);
+        const unsigned cell = sri_order(profile, i, p->expected);
         uint32_t source = SOURCE;
         if (service)
             source = sps_plan(row, cell);
+        else if (bracket)
+            source = srl_plan(row, cell);
         else
             sri_plan(row, cell);
         const unsigned arm = row->visit.base.tap.arm;
@@ -511,7 +526,7 @@ static void sri_scope(struct accu_result *result, unsigned profile)
             image = next_image;
         }
         ++p->count;
-        row->visit.base.tap.errors = sri_sample(&row->visit, p, &fit, source);
+        row->visit.base.tap.errors = sri_sample(&row->visit, p, &fit, source, bracket ? &reads[i] : NULL);
         p->errors |= row->visit.base.tap.errors;
         if (row->visit.base.tap.errors & (BAD_SETUP | BAD_STOP | BAD_STAMP | BAD_PHASE | SOP_BAD_OPEN | SRI_BAD_BANK))
             break;
@@ -525,17 +540,23 @@ finish:
         p->errors |= BAD_VIDEO;
     if (p->count != p->expected)
         p->errors |= BAD_SETUP;
-    if (!p->errors && !sri_fit_epoch(rows, &fit))
+    if (!p->errors && !sri_fit_epoch(rows, p->count, &fit))
         p->errors |= SRI_BAD_FIT;
     if (!p->errors && (!fit.cutoff_models || fit.cutoff_width > 24))
         p->errors |= SRI_BAD_CUTOFF;
     if (!p->errors) {
         if (service)
             sps_score(p, rows);
+        else if (bracket)
+            srl_score(p, rows);
         else
             sri_score(p, rows);
     }
-    const size_t bytes = sizeof(*p) + p->count * sizeof(*rows);
+    size_t bytes = sizeof(*p) + p->count * sizeof(*rows);
+    if (bracket) {
+        memmove((uint8_t *)p + bytes, reads, p->count * sizeof(*reads));
+        bytes += p->count * sizeof(*reads);
+    }
     memcpy((uint8_t *)p + bytes, &fit, sizeof fit);
     if (service)
         accu_exact_scored(result, p->errors, SWR_BAD_MARKER | SOP_BAD_CUT | BAD_SAMPLE_LEN);

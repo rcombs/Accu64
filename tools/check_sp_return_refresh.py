@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode SRI1 and SPS1 BANK projections, SP markers and single taps."""
+"""Decode SRI1, SPS1 and SRL1 BANK projections, SP markers and taps."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -35,6 +35,11 @@ SERVICE_ARMS = ("marker", "dry", "length", "word", "busy", "retired", "retired-d
 SERVICE_FIXED_SLOT = 96
 SERVICE_CONTROLS = (0, 1, 5, 6, 2)
 SERVICE_VISITS_PER_GROUP = 39
+LENGTH_SINGLES = (12, 40, *range(20, 26))
+LENGTH_ARMS = ("marker", "dry", *(f"len-{slot}" for slot in LENGTH_SINGLES), "dense", "even", "odd")
+LENGTH_TRAINS = ((12, *range(20, 26), 40), (12, 20, 22, 24, 40), (12, 21, 23, 25, 40))
+LENGTH_VISITS = 8 * len(PHASES) * len(LENGTH_ARMS)
+LENGTH_SPILLS = Struct(">8I")
 
 
 def plan(cell):
@@ -68,28 +73,56 @@ def service_plan(cell, version):
     return arm, (cell ^ group ^ index) & 1, -8 if peak else 8, (1, 2)[group // 2 % 2], slot, source
 
 
+def length_plan(cell):
+    cell -= STROBES // 2
+    group, arm = cell // (2 * len(LENGTH_ARMS)), cell // 2 % len(LENGTH_ARMS)
+    pad = group & 1
+    single = 2 <= arm < 2 + len(LENGTH_SINGLES)
+    slot = LENGTH_SINGLES[arm - 2] - pad if single else 0
+    return arm, (cell ^ group ^ arm) & 1, 8, pad, PHASES[group // 2 % len(PHASES)], slot, group // (2 * len(PHASES))
+
+
+def length_reads(row, slots, values, sample_pc):
+    if not slots or "marker_from_issue_qcount" not in row or row["cutoff_open"] is None or row["missed_bank"]:
+        return [dict(slot=slot, value=value) for slot, value in zip(slots, values)]
+    cut_lo, cut_hi = row["cutoff_open"]
+    mark_lo, mark_hi = row["marker_from_issue_qcount"]
+    reads = []
+    for slot, value in zip(slots, values):
+        distance = 3 * (slot + row["pad"] - MARKER_SLOT)
+        reads.append(dict(slot=slot, value=value,
+                          causal_issue_master=[cut_lo + 3 * (sample_pc // 4 + slot + row["pad"]),
+                                               cut_hi + mark_hi + distance],
+                          marker_projection_master=[cut_lo + mark_lo + distance, cut_hi + mark_hi + distance]))
+    return reads
+
+
 def decode(raw):
     mailbox = None
     if raw.startswith(MAILBOX_MAGIC):
         mailbox, raw = decode_mailbox(raw)
-        if (mailbox["id"], mailbox["status"]) != (ID, 0) or mailbox["raw_magic"] not in ("SRI1", "SPS1"):
-            raise ValueError("expected an SRI1 or SPS1 mailbox")
+        if (mailbox["id"], mailbox["status"]) != (ID, 0) or mailbox["raw_magic"] not in ("SRI1", "SPS1", "SRL1"):
+            raise ValueError("expected a #2856 refresh mailbox")
     if len(raw) < HEADER.size + FOOTER[1].size:
         raise ValueError("truncated SRI1 packet")
     (magic, version, profile, count, expected, stride, errors, period, source, destination,
      dram_pc, offer_pc, sample_pc, end_pc, code, release_pc, initial_ri, final_ri, *video) = HEADER.unpack_from(raw)
     service = magic == b"SPS1"
-    profiles = {13: False, 14: True} if service else REVERSE_BY_PROFILE
+    length = magic == b"SRL1"
+    profiles = {15: False, 16: True} if length else {13: False, 14: True} if service else REVERSE_BY_PROFILE
+    visits = LENGTH_VISITS if length else VISITS
     fixed_slot = SERVICE_FIXED_SLOT if service else MARKER_SLOT
-    lattice, footer = LATTICE.get(version), FOOTER.get(version)
-    if (not lattice or not footer or magic not in (b"SRI1", b"SPS1") or
-            version not in ((2, 3) if service else (1, 2)) or
-            (stride, expected) != (CLOCK_OFFSET + lattice.size, STROBES + VISITS) or
+    layout = 2 if length else version
+    lattice, footer = LATTICE.get(layout), FOOTER.get(layout)
+    spill_bytes = LENGTH_SPILLS.size if length else 0
+    if (not lattice or not footer or magic not in (b"SRI1", b"SPS1", b"SRL1") or
+            version not in ((1,) if length else (2, 3) if service else (1, 2)) or
+            (stride, expected) != (CLOCK_OFFSET + lattice.size, STROBES + visits) or
             profile not in profiles or count > expected or (mailbox and mailbox["parameter"] != profile) or
-            len(raw) != HEADER.size + count * stride + footer.size):
-        raise ValueError("invalid SRI1 or SPS1 layout or selection")
+            len(raw) != HEADER.size + count * (stride + spill_bytes) + footer.size):
+        raise ValueError("invalid #2856 refresh packet layout or selection")
     if (period, source, destination, dram_pc, offer_pc, sample_pc, end_pc) != (
-            2979, 0x1e0000, 0x380, 0x448, 0x44c, 0x450, 0x55c + 4 * (fixed_slot - MARKER_SLOT)):
+            2979, 0x1e0000, 0x380, 0x448, 0x44c, 0x450, 0x55c + 4 * (fixed_slot - MARKER_SLOT) + spill_bytes):
         raise ValueError("unexpected SP worker layout")
     idle, origin, training, models, width, rate_lo, rate_hi, *cutoff = footer.unpack_from(raw, len(raw) - footer.size)
     cut_training, cut_models, cut_width, cut_rate_lo, cut_rate_hi = cutoff or (0, 0, 0, 0, 0)
@@ -101,21 +134,25 @@ def decode(raw):
         clock_at = start + ROW.size + EXTRA.size
         proof = (origin, *PRECISE_SHARED_ORIGIN.unpack_from(raw, clock_at))
         ages = lattice.unpack_from(raw, start + CLOCK_OFFSET)
-        if version == 1:
+        if layout == 1:
             line, post_line, lo, hi = ages
             cut_lo, cut_hi = 0, 0
         else:
             line, lo, hi, cut_lo, cut_hi = ages
             post_line = None
         cell = expected - 1 - index if profiles[profile] else index
-        strobe = cell < STROBES // 2 or cell >= STROBES // 2 + VISITS
+        strobe = cell < STROBES // 2 or cell >= STROBES // 2 + visits
         selected_source = source
         if service and not strobe:
             arm, bank, offset, phase, expected_slot, device = service_plan(cell, version)
             selected_source += 0x200000 * device
             expected_pad, name = 0, SERVICE_ARMS[arm]
+        elif length and not strobe:
+            arm, bank, offset, expected_pad, phase, expected_slot, device = length_plan(cell)
+            selected_source += 0x200000 * device
+            name = LENGTH_ARMS[arm]
         else:
-            arm, bank, offset, expected_pad, phase = plan(cell)
+            arm, bank, offset, expected_pad, phase = plan(cell + VISITS - visits if cell >= STROBES // 2 + visits else cell)
             expected_slot, name = SLOTS[arm], ARMS[arm]
         if (*words[:3], pad, slot, proof[1]) != (arm, bank, offset, expected_pad, expected_slot, phase):
             raise ValueError(f"unexpected {magic.decode()} coordinates at row {index}")
@@ -126,7 +163,7 @@ def decode(raw):
                    cutoff_open=[cut_lo, cut_hi] if cut_models else None)
         release = precise_clocks(row, proof)
         row.update(release)
-        if service:
+        if service or length:
             row["source"] = selected_source
         retirement = service and name in ("retired", "retired-dry")
         if strobe or retirement:
@@ -160,6 +197,14 @@ def decode(raw):
                 row["tap_age_master"] = [lo + tap, tail + tap]
                 if cut_models:
                     row["tap_cutoff_master"] = [cut_lo + first - marker + tap, cut_hi + last - marker + tap]
+        if length and not strobe:
+            if name in ("dense", "even", "odd"):
+                nominal = LENGTH_TRAINS[arm - 2 - len(LENGTH_SINGLES)]
+                values = LENGTH_SPILLS.unpack_from(raw, HEADER.size + count * stride + index * spill_bytes)
+                row["spills"] = values
+                row["reads"] = length_reads(row, [tap - pad for tap in nominal], values, sample_pc)
+            else:
+                row["reads"] = length_reads(row, (slot,) if slot else (), (row["sample"],), sample_pc)
         rows.append(row)
     return dict(mailbox=mailbox, magic=magic.decode(), version=version, profile=profile,
                 count=count, expected=expected, errors=errors, period=period,
@@ -221,6 +266,37 @@ def service_groups(report):
         yield summary
 
 
+def length_brackets(report):
+    groups = defaultdict(dict)
+    for row in report["rows"]:
+        if row["arm"] != "bank-read":
+            groups[row["source"], row["pad"], row["phase"], row["bank"]][row["arm"]] = row
+    for row in report["rows"]:
+        if row["arm"] not in ("dense", "even", "odd"):
+            continue
+        key = row["source"], row["pad"], row["phase"], row["bank"]
+        old = [tap for tap in row["reads"] if tap["value"] == 0]
+        new = [tap for tap in row["reads"] if tap["value"] == 0xff8]
+        controls = groups[key]
+        marker = row.get("marker_from_issue_qcount")
+        reference = controls.get("marker", {}).get("marker_from_issue_qcount")
+        old, new = old[-1] if old else None, new[0] if new else None
+        comparison = []
+        for tap in row["reads"]:
+            single = controls.get(f"len-{tap['slot'] + row['pad']}")
+            if single is None or "marker_projection_master" not in tap or "tap_cutoff_master" not in single:
+                continue
+            lo, hi = row["cutoff_open"]
+            solo_lo, solo_hi = single["cutoff_open"]
+            comparison.append(dict(slot=tap["slot"], single_row=single["index"],
+                                   release_overlap=max(lo, solo_lo) <= min(hi, solo_hi),
+                                   single_value=single["sample"], train_value=tap["value"]))
+        yield dict(row=row["index"], source=key[0], pad=key[1], phase=key[2], bank=key[3], arm=row["arm"],
+                   cutoff_open=row["cutoff_open"], actual_phase=row["actual_phase"],
+                   marker_minus_control_master=marker[1] - reference[1] if marker and reference else None,
+                   last_old=old, first_new=new, isolated_comparison=comparison)
+
+
 def mailbox_passed(mailbox):
     if mailbox is None:
         return True
@@ -252,6 +328,10 @@ def main():
         report["service_groups"] = list(service_groups(report))
         for group in report["service_groups"]:
             print(group)
+    elif report["magic"] == "SRL1":
+        report["length_brackets"] = list(length_brackets(report))
+        for bracket in report["length_brackets"]:
+            print(bracket)
     for group in report["pairs"]:
         args_at_open = tuple(group[name] for name in ("offset", "pad", "phase", "bank"))
         print(args_at_open, {name: (f"{arm['value']:#x}", arm['tap']) for name, arm in group["arms"].items()})
