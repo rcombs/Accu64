@@ -961,6 +961,43 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvr-reply.z64 2680 28
 python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin --json
 ```
 
+#### SP DMA launch across descriptor lengths
+
+#2680 selectors `0x2a` and `0x2b` use the address-store and NOP
+controls at the same opening and with the same source primer. Each
+active replay launches one aligned RDRAM-to-DMEM transfer of 8, 120,
+128, or 136 bytes. The two orders take VI_WIDTH, MI_VERSION, and
+Count-only issue samples at gaps 1, 6, 8–15, and 160 in all six
+CPU phases. The unchanged read PC is `0x801a6380`. All replays
+warm the same sampler, wait for a fresh rising BANK edge, and use
+the guarded DPC Count origin. The ROM checks the exact return
+spans and values with overlapping BANK brackets.
+
+| Gap in CPU clocks | VI_WIDTH excess of RD_LEN over the address store |
+| --- | --- |
+| 1, 6, 8 | 3 / 3 / 3 |
+| 9 | 5 / 4 / 3 |
+| 10 | 5 / 3 / 4 |
+| 11 | 3 / 3 / 3 |
+| 12 | 2 / 1 / 3 |
+| 13 | 2 / 0 / 1 |
+| 14, 15, 160 | 0 / 0 / 0 |
+
+All four lengths produce this curve in both Count halves.
+MI_VERSION adds zero clocks over the address store at every
+sampled cut. The active replays advance both cursors by the exact
+requested length, with RD_LEN at `0xff8` and HALT set. The payload
+check includes the untouched destination beyond each transfer.
+Even an eight-byte transfer incurs the early VI_WIDTH launch delay.
+The result covers the first launch window and leaves later packet
+timing to the continuation profiles.
+[RSP Programmer’s Guide, DMA length and skip](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=84)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvr-width.z64 2680 2a
+python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin --json
+```
+
 ## Hit Writeback D before a cold jump
 
 **#2533 HWJ1** uses the [PDF1 trampoline workspace](cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
