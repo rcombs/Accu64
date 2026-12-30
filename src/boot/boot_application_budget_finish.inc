@@ -11,6 +11,13 @@ static void boot_budget_landing(void)
     volatile struct accu_ipl3_budget *const budget = BOOT_BUDGET;
     volatile struct accu_ipl3_divider *const divider = (void *)ACCU_IPL3_REFRESH_ADDRESS;
     volatile struct accu_ipl3_divider *const marks = (void *)ACCU_IPL3_DIVIDER_IMEM;
+#ifdef ACCU64_BOOT_CACHE_DRAIN
+    const volatile uint32_t *const selection =
+        (void *)(0xb0001000u + ACCU_ROM_PAYLOAD_BYTES - ACCU_SCOPE_CONFIG_BYTES);
+    const unsigned requested = selection[3];
+    if (boot_reset_transfer_profile(requested))
+        boot_local_horizontal_on_stack(requested, 2);
+#endif
     const volatile uint32_t *const vi = (void *)0xa4400000;
     budget->vi_landing[0] = vi[0];
     budget->vi_landing[1] = vi[6];
@@ -61,9 +68,6 @@ static void boot_budget_landing(void)
     }
 #ifdef ACCU64_BOOT_CACHE_DRAIN
     /* Keep the original divider captures and SP DMA cleanup first. */
-    const volatile uint32_t *const selection =
-        (void *)(0xb0001000u + ACCU_ROM_PAYLOAD_BYTES - ACCU_SCOPE_CONFIG_BYTES);
-    const unsigned requested = selection[3];
     if (boot_horizontal_profile(requested))
         boot_horizontal_capture(requested);
     else if (boot_local_horizontal_profile(requested) || boot_thermal_profile(requested) ||

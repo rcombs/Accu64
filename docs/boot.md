@@ -1219,7 +1219,8 @@ Early BANK and SP measurements use the existing BHT1/BTF1 routines.
 The response fit uses the epoch on its own side of the timer, then
 translates it with the saved Compare and Count bridge. A separate
 late launcher requests the 19.8-million-Count aperture from the
-reset or sham slot. It observes two successive BANK transitions
+reset or sham slot before the legacy landing observer. It brackets
+each BANK read through dependent return and records two transitions
 without the allocation body running. Reciprocal eight-line cold
 cached `LW` and register-sham visits preserve the offer schedule and
 return the payload sum. All timed launch bodies run from fixed,

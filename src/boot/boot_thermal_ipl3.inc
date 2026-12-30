@@ -190,7 +190,7 @@ static void brt_launch_capture(unsigned profile)
     brt_warm();
     w->target = BRT_LAUNCH_AGE + ((profile & BRT_KEEP_COUNT) ? divider->reset[2] : 0);
     w->ready = boot_budget_count();
-    w->goal = (int32_t)(w->target - w->ready) > 256 ? w->target : w->ready + 256;
+    w->goal = (int32_t)(w->target - w->ready) > 8192 ? w->target : w->ready + 8192;
     w->vi = *beam;
     unsigned (*const bank)(volatile struct brt_bank_cut *, uint32_t) =
         (void *)(BRT_CODE + (brt_bank - brt_sample) * 4);
@@ -213,7 +213,7 @@ static void brt_launch_capture(unsigned profile)
         a->vi = *beam;
         /* A separate visit keeps the preceding BANK reads outside the
            allocation window. The request age is set without the fit. */
-        a->goal = w->goal + (5 + i) * ACCU_IPL3_DIVIDER_NOMINAL;
+        a->goal = w->goal + 32 * (1 + i) * ACCU_IPL3_DIVIDER_NOMINAL;
         alloc(a, a->goal, BRT_DATA);
     }
 }
@@ -248,8 +248,6 @@ static void btf_capture(unsigned profile, unsigned stage)
     }
     if (calibration && !stage)
         return;
-    if (stage && boot_reset_transfer_profile(profile))
-        brt_launch_capture(profile);
     volatile uint32_t *const bank = (void *)(ACCU_IPL3_PRECLEAR_CODE | 0x20000000u);
     for (unsigned i = 0; i < (unsigned)(blh_bank_end - blh_bank_image); ++i)
         bank[i] = blh_bank_image[i];

@@ -85,7 +85,7 @@ static bool budget_reset_transfer_valid(unsigned profile, const struct brt_timer
           timer->after[0] < timer->after[1] && timer->after[1] < right))
         return false;
     if (launch->flags || launch->target != BRT_LAUNCH_AGE + (keep ? p->reset[2] : 0) ||
-        launch->ready <= b->observed_end || launch->ready >= launch->goal ||
+        launch->ready <= b->stage3_drained || launch->ready >= launch->goal ||
         !(launch->goal <= launch->initial.open && launch->initial.open < launch->initial.close))
         return false;
     const uint32_t mask = ACCU_IPL3_REFRESH_BANK;
@@ -103,13 +103,13 @@ static bool budget_reset_transfer_valid(unsigned profile, const struct brt_timer
     for (unsigned i = 0; i < 2; ++i) {
         const bool active = i ^ !!(profile & BRT_WORK_BEFORE);
         const struct brt_alloc *const alloc = &launch->alloc[active];
-        if (alloc->goal != launch->goal + (5 + i) * ACCU_IPL3_DIVIDER_NOMINAL ||
+        if (alloc->goal != launch->goal + 32 * (1 + i) * ACCU_IPL3_DIVIDER_NOMINAL ||
             !(previous < alloc->open && alloc->goal <= alloc->open && alloc->open < alloc->close) ||
             alloc->sum != (active ? 8 * 0x19 + 28 : 0))
             return false;
         previous = alloc->close;
     }
-    return previous < b->handoff;
+    return previous < b->landing;
 }
 #endif
 _Static_assert(sizeof(struct count_cache_drain_report) + 864 + sizeof(struct blh_report) <= ACCU_probe_packet_BYTES &&

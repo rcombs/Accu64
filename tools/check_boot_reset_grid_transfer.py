@@ -47,7 +47,7 @@ def edge_band(polygon, origin, i):
     return bounds(origin + position + i * period for period, position in polygon)
 
 
-def project(polygon, origin, opening, held, rising_first):
+def project(polygon, origin, opening, held, rising_first, skip_first=False):
     """Bind the prediction to the opening before presenting either held edge."""
     low = ceil(min((opening[0] - origin - phase) / rate for rate, phase in polygon))
     high = floor(max((opening[1] - origin - phase) / rate for rate, phase in polygon)) + 1
@@ -60,12 +60,21 @@ def project(polygon, origin, opening, held, rising_first):
         if not at_open:
             continue
         intervals = [edge_band(at_open, origin, ordinal + i) for i in range(2)]
-        joint = at_open
-        for i, (left, right) in enumerate(held):
-            joint = constrain(joint, ordinal + i, left - origin, right - origin) if joint else []
+        first_index = ordinal + int(skip_first)
+        first_seen = constrain(at_open, first_index, held[0][0] - origin, held[0][1] - origin)
+        matches = []
+        if first_seen:
+            min_period = min(rate for rate, _ in at_open)
+            last_gap = ceil((held[1][1] - held[0][0]) / min_period)
+            for gap in range(1, last_gap + 1):
+                second_index = first_index + gap
+                joint = constrain(first_seen, second_index, held[1][0] - origin, held[1][1] - origin)
+                if joint:
+                    matches.append(dict(held_ordinals=(first_index, second_index),
+                                        intervening_opportunities=gap - 1, joint_region=joint))
         first_rises = rising_first ^ bool(ordinal & 1)
         predictions.append(dict(ordinal=ordinal, predicted=intervals, rising_first=first_rises,
-                                timing_compatible=bool(joint), joint_region=joint))
+                                timing_compatible=bool(matches), matching_edge_aliases=matches))
     return predictions
 
 
@@ -104,14 +113,15 @@ def analyze(packet):
     cases = []
     for i, fit in enumerate(regions):
         sources = [("free_running", origin, fit.polygon, True),
-                   ("one_missed_toggle", origin, fit.polygon, False)]
+                   ("opposite_retained_polarity", origin, fit.polygon, False),
+                   ("missed_first_launch_opportunity", origin, fit.polygon, True)]
         rate = bounds(period for period, _ in fit.polygon)
         if not t["profile"] & 2:
             sources.append(("reset_relative", d["reset"][2], box(rate, 0, Fraction(1, 2)), False))
         enable_a, enable_b = d["enable_store"], d["readback"][0]
         sources.append(("enable_relative", enable_a, box(rate, 0, enable_b - enable_a + Fraction(1, 2)), False))
         for model, base, polygon, rising in sources:
-            forecasts = project(polygon, base, opening, held, rising)
+            forecasts = project(polygon, base, opening, held, rising, model == "missed_first_launch_opportunity")
             for forecast in forecasts:
                 forecast["polarity_compatible"] = forecast["rising_first"] == measured_rise
             cases.append(dict(fit=i, rotation=fit.rotation, model=model, bank_earlier_ordinals=fit.groups,

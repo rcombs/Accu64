@@ -97,6 +97,7 @@ brt_sample:
     .macro brt_read open, word, close
     mfc0    \open,$9
     lw      \word,16($t9)
+    or      \word,\word,$zero
     mfc0    \close,$9
     .endm
 
@@ -109,7 +110,7 @@ brt_bank:
     sw      $t2,4($a0)
     sw      $t1,8($a0)
     addiu   $a0,$a0,12
-    addiu   $a2,$a1,8192
+    addiu   $a2,$t2,8192
     ori     $a3,$zero,2
 1:  brt_read $t3,$t4,$t5
     xor     $t6,$t4,$t1
