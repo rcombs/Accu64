@@ -172,6 +172,16 @@
 #define RIT_GRID_ENTRY (RIT_GRID_RETAIN + RIT_GRID_HITS_BYTES)
 #define RIT_GRID_NONCE (RIT_GRID_ENTRY + 16)
 #define RIT_GRID_LEAVE (RIT_GRID_NONCE + 4)
+#define RIT_GRID_MODE_EPC 0xa40000f8
+/* The long MODE-clear visitor shares this retained workspace with the BANK
+   visitors, and leaves the grid prefix and nonce intact. */
+#define RIT_TIMER_RECORD (RIT_GRID_RETAIN + 0x80)
+#define RIT_TIMER_TRACE_BYTES 120
+#define RIT_TIMER_START 88
+#define RIT_TIMER_RELEASE 116
+#define RIT_TIMER_SETTLED (RIT_CADENCE_SAVE + 0x110)
+#define RIT_TIMER_TAPS 8
+#define RIT_TIMER_MAX_OFFER 64
 
 #define RIT_RESET_RUNNER 0xa01a0600
 #define RIT_RESET_SAVE 0xa01a0a00

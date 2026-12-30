@@ -30,6 +30,10 @@ CADENCE = Struct(">70I")
 TAIL_GRID_SETTLED = Struct(">29I")
 TAIL_GRID_EPOCH = Struct(">5I")
 TAIL_GRID_CASES = {0xA8: 896, 0xA9: 920, 0xAA: 944, 0xAB: None}
+TIMER_CASES = (0xC6, 0xC7)
+TIMER_HEADER = Struct(">3I")
+TIMER_TRAIN = Struct(">11Q8I")
+TIMER_TAPS = (0, 7, 15, 31, 47, 63, 79, 95)
 STORE_GRID_DWELLS = {0xAF + i: 324 + 6 * i for i in range(8)}
 STORE_GRID_STATUS = {0xB7: 0, 0xB8: 342, 0xB9: 366}
 STORE_GRID_EARLY_LW = 0xa40015c8
@@ -149,6 +153,7 @@ def decode(raw):
     phase_case = phase_setting(profile)
     pair_case = PAIR_CASES.get(profile)
     tail_grid = profile in TAIL_GRID_CASES or profile in STORE_GRID_DWELLS or profile in STORE_GRID_STATUS
+    timer_case = profile in TIMER_CASES
     entry_case = profile in ENTRY_CASES
     cadence_case = profile in CADENCE_DWELLS
     long_case = profile in LONG_CASES
@@ -157,7 +162,7 @@ def decode(raw):
     bank_ordinals = bool(bank_age and version >= 3)
     bank_train = profile in BANK_TRAIN_CASES
     early_watch = (profile in (4, 5, 6) or progress or reply_case or phase_case or pair_case or
-                   entry_case or cadence_case or long_case or split_case or tail_grid)
+                   entry_case or cadence_case or long_case or split_case or tail_grid or timer_case)
     if (magic != b"RIT1" or version not in (1, 2, 3, 4) or (version == 3 and not bank_ordinals)
             or (version == 4) != bank_train
             or not (profile in range(1, 7) or early_watch)
@@ -166,6 +171,7 @@ def decode(raw):
                                           REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
                                           PHASE.size if phase_case or pair_case else ENTRY.size if entry_case else
                                           PHASE.size + TAIL_GRID_EPOCH.size + 2 * TAIL_GRID_SETTLED.size if tail_grid else
+                                          PHASE.size + TAIL_GRID_EPOCH.size + TIMER_HEADER.size + 2 * TIMER_TRAIN.size if timer_case else
                                           CADENCE.size if cadence_case else LONG_CADENCE.size if long_case else
                                           PHASE.size + SPLIT_OBSERVATION.size +
                                           (BANK_OBSERVATION.size if bank_age else 0) +
@@ -266,6 +272,8 @@ def decode(raw):
         phase_payload["pair"] = decode_pair(raw, pair_case, first, failed)
     elif tail_grid:
         phase_payload["tail_grid"] = decode_tail_grid(raw, profile, first, failed)
+    elif timer_case:
+        phase_payload["timer_train"] = decode_timer_train(raw, profile)
     elif cadence_case:
         phase_payload["cadence"] = decode_cadence(raw, profile)
     elif long_case:
@@ -499,7 +507,7 @@ def decode_pair(raw, setting, first_ipl3, failed):
 
 def tail_grid_plan(profile):
     """Expected EPCs and selected handler deadlines for this warm visitor."""
-    if profile == 0xAB:
+    if profile == 0xAB or profile in TIMER_CASES:
         return [(REPLY_TAIL[1], 0), (RELOCATION[1], 0)], RELOCATION[0]
     plan = [(REPLY_TAIL[1], 0), (STORE_GRID_EARLY_LW, 0)]
     store = STORE_GRID_DWELLS.get(profile, STORE_GRID_STATUS.get(profile, 0))
@@ -510,13 +518,22 @@ def tail_grid_plan(profile):
             (REPLY_NEXT_WRITE[1], 0)], REPLY_NEXT_WRITE[0]
 
 
-def decode_tail_grid(raw, profile, first, failed):
+def decode_grid_witness(raw, profile):
     plan, final = tail_grid_plan(profile)
     *records, hits, initial, exit_ops = PHASE.unpack_from(raw, PACKET.size)
     epoch_offset = PACKET.size + PHASE.size
     epoch = dict(zip(("entry", "cause", "epc", "status", "leave"), TAIL_GRID_EPOCH.unpack_from(raw, epoch_offset)))
     stages = [dict(zip(("entry", "cause", "epc", "status", "leave"), records[i:i+5]))
               for i in range(0, 5 * len(plan), 5)]
+    witness = dict(hits=hits, initial_watchlo=initial, final_watchlo=final, instructions_before_eret=exit_ops,
+                   stages=stages, epoch=epoch)
+    return witness, epoch_offset + TAIL_GRID_EPOCH.size
+
+
+def decode_tail_grid(raw, profile, first, failed):
+    grid, warm_offset = decode_grid_witness(raw, profile)
+    plan, _ = tail_grid_plan(profile)
+    stages = grid["stages"]
     def train(offset):
         start, *words = TAIL_GRID_SETTLED.unpack_from(raw, offset)
         closes = [words[i:i+3] for i in range(0, 24, 3)]
@@ -529,13 +546,11 @@ def decode_tail_grid(raw, profile, first, failed):
                     close_residues_cpu_mod96=residues,
                     close_grid_cpu_mod96=residues[0] if len(set(residues)) == 1 else None)
 
-    warm_offset = epoch_offset + TAIL_GRID_EPOCH.size
     warm = train(warm_offset)
     settled = train(warm_offset + TAIL_GRID_SETTLED.size)
     dwell = dict(plan)
-    grid = dict(deadline=dwell.get(REPLY_READ[1]), store_deadline=dwell.get(STORE_GRID_SW),
-                hits=hits, initial_watchlo=initial, final_watchlo=final, instructions_before_eret=exit_ops,
-                stages=stages, epoch=epoch, warm=warm, settled=settled)
+    grid.update(deadline=dwell.get(REPLY_READ[1]), store_deadline=dwell.get(STORE_GRID_SW),
+                warm=warm, settled=settled)
     if not failed:
         residue = warm["close_grid_cpu_mod96"]
         first_close = warm["closes"][0][0]
@@ -553,6 +568,43 @@ def decode_tail_grid(raw, profile, first, failed):
                     lower = 2 * (first_close_unwrapped - elapsed(first_close, hit[edge]))
                     hit[f"{edge}_vs_warm_close_cpu_mod96"] = [(lower + half - residue) % 96 for half in (0, 1)]
     return grid
+
+
+def decode_timer_trace(words, floor, sham):
+    packed, residues = words[:8], words[8:11]
+    start, minimum, maximum, min_offer, max_offer, integrity, reads, release = words[11:]
+    closes = []
+    for tap in packed:
+        first = tap & MASK
+        closes.append((first, (first + ((tap >> 32) & 255)) & MASK, (first + ((tap >> 40) & 255)) & MASK))
+    intervals = [tap_clocks(a, b) for a, b in zip(closes, closes[1:])]
+    duration = tap_clocks(closes[0], closes[-1])
+    halves = list(map(count_half, closes))
+    phases = [None if half is None else (2 * (start + elapsed(tap[0], start)) + half) % 96
+              for tap, half in zip(closes, halves)]
+    gap_residues = None if sham else [(residues[i // 32] >> (2 * (i % 32))) & 3 for i in range(95)]
+    gap_words = None
+    if not sham and reads == 96 and not integrity and 0 <= maximum - minimum < 384 and minimum % 96 == 0:
+        shortest = minimum // 96
+        gap_words = [shortest + ((residue - shortest) & 3) for residue in gap_residues]
+    return dict(start=start, first_offer=(closes[0][0] - (packed[0] >> 48)) & MASK, reads=reads,
+                close_indices=TIMER_TAPS, closes=closes, packed_closes=packed, halves=halves,
+                release=release, release_age=elapsed(release, start), intervals_cpu=intervals,
+                duration_cpu=duration, close_cpu_mod96=phases, min_gap_cpu=minimum, max_gap_cpu=maximum,
+                min_offer_count=min_offer, max_offer_count=max_offer, integrity=integrity,
+                floor_words=None if sham else floor,
+                extra_words=None if sham or duration is None or duration % 96 else duration // 96 - 95 * floor,
+                gap_residues_mod4=gap_residues, gap_words=gap_words)
+
+
+def decode_timer_train(raw, profile):
+    result, offset = decode_grid_witness(raw, profile)
+    lw_pc, port, reserved = TIMER_HEADER.unpack_from(raw, offset)
+    offset += TIMER_HEADER.size
+    sham = profile == TIMER_CASES[1]
+    return dict(result, sham=sham, port=port, lw_pc=lw_pc, reserved=reserved,
+                warm=decode_timer_trace(TIMER_TRAIN.unpack_from(raw, offset), 28, sham),
+                settled=decode_timer_trace(TIMER_TRAIN.unpack_from(raw, offset + TIMER_TRAIN.size), 31, sham))
 
 
 def decode_split(raw, setting, first_ipl3, failed):
@@ -775,6 +827,9 @@ def check(packet, nonce):
     if "tail_grid" in packet:
         check_tail_grid(packet)
         return
+    if "timer_train" in packet:
+        check_timer_train(packet)
+        return
     if "cadence" in packet:
         check_cadence(packet)
         return
@@ -949,6 +1004,38 @@ def check_tail_grid(packet):
         if not (0 < ages[0] and ages == sorted(set(ages))
                 and ages[-1] < elapsed(train["release"], train["start"]) < packet["budget"]):
             raise ValueError("RIT1 serial witness did not complete in order")
+
+
+def check_timer_train(packet):
+    case = packet["timer_train"]
+    plan, watchlo = tail_grid_plan(packet["profile"])
+    check_phase_hits(packet, case, [epc for epc, _ in plan], watchlo)
+    epoch, warm = case["epoch"], case["warm"]
+    first = packet["ipl3"]["first"]
+    before = packet["ipl3"]["before_count_reset"]
+    if (case["port"] != 0xbfc007c0 or case["reserved"] or not 0x801a1400 <= case["lw_pc"] < 0x801a2400
+            or epoch["epc"] != 0xa40000f8 or epoch["cause"] & 0x8000007c != 0x5c
+            or epoch["status"] & 0x00400006 != 2
+            or not elapsed(epoch["entry"], first) < elapsed(warm["start"], first)
+                < elapsed(warm["release"], first) < elapsed(epoch["leave"], first)
+                < elapsed(before, first) < packet["budget"]):
+        raise ValueError("RIT1 long MODE-clear Watch or chronology failed")
+    for t in (warm, case["settled"]):
+        if (t["reads"] != 96 or t["integrity"] or not 196608 <= t["release_age"] <= 196616
+                or not 0 < t["min_offer_count"] <= t["max_offer_count"] <= 64
+                or not 0 < elapsed(t["first_offer"], t["start"]) < elapsed(t["closes"][0][0], t["start"])
+                or not 0 < t["min_gap_cpu"] <= t["max_gap_cpu"]
+                or any(half is None for half in t["halves"])):
+            raise ValueError("RIT1 long MODE-clear trace guards failed")
+        if case["sham"]:
+            if t["max_gap_cpu"] > 2 * t["max_offer_count"] + 16:
+                raise ValueError("RIT1 annulled control contains an unexpected wait")
+        elif t["min_gap_cpu"] < t["floor_words"] * 96 or len(set(t["close_cpu_mod96"])) != 1:
+            raise ValueError("RIT1 long MODE-clear serial floor or grid failed")
+        if t["gap_words"] is not None:
+            sums = [96 * sum(t["gap_words"][i:j]) for i, j in zip(TIMER_TAPS, TIMER_TAPS[1:])]
+            if sums != t["intervals_cpu"]:
+                raise ValueError("RIT1 long MODE-clear gap vector disagrees with checkpoint sums")
 
 
 def check_split(packet):

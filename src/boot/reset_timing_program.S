@@ -23,6 +23,8 @@
     .globl rit_phase_vector, rit_phase_vector_end
     .globl rit_phase_hot, rit_phase_hot_end
     .globl rit_grid_vector, rit_grid_vector_end, rit_grid_late, rit_grid_late_end
+    .globl rit_grid_call, rit_grid_timer_call
+    .globl rit_timer_body, rit_timer_end, rit_timer_read
     .globl rit_split_hot, rit_split_hot_end
     .globl rit_split_close, rit_bank_hot, rit_bank_hot_end, rit_bank_jump
     .globl rit_bank_train_hot, rit_bank_train_hot_end
@@ -1192,6 +1194,7 @@ rit_grid_late:
      nop
     lui    $k0,RIT_CADENCE_HOT>>16
     ori    $k0,$k0,RIT_CADENCE_HOT&0xffff
+rit_grid_call:
     addiu  $k0,$k0,rit_cadence_body-rit_cadence_hot
     jalr   $k0
      nop
@@ -1216,6 +1219,189 @@ rit_grid_late:
      nop
 rit_grid_late_end:
 
+rit_grid_timer_call:
+    addiu   $k0,$k0,0
+
+    /* Recover the original triplet from its first Count and two deltas.
+       The high 16 bits are available for the first offer lead. */
+    .macro rit_timer_tap reg
+    dsll32  $\reg,$t0,0
+    dsrl32  $\reg,$\reg,0
+    dsll32  $t5,$t6,0
+    or      $\reg,$\reg,$t5
+    subu    $t5,$t2,$t0
+    dsll32  $t5,$t5,8
+    or      $\reg,$\reg,$t5
+    .endm
+
+    .balign 32
+rit_timer_body:
+    rit_cadence_regs sd
+    mfhi    $t0
+    mflo    $t1
+    sd      $t0,(RIT_CADENCE_LONG_HI&0xffff)($k0)
+    sd      $t1,(RIT_CADENCE_LONG_LO&0xffff)($k0)
+    lw      $t0,(RIT_TIMER_SETTLED&0xffff)($k0)
+    bnez    $t0,.Ltimer_admit
+     mfc0   $t1,$14
+    li      $t0,RIT_GRID_MODE_EPC
+    bne     $t1,$t0,.Ltimer_restore
+     nop
+.Ltimer_admit:
+    li      $k0,RIT_CADENCE_HOT
+    addiu   $t0,$k0,rit_timer_end-rit_timer_body
+1:  cache   0x14,0($k0)
+    addiu   $k0,$k0,32
+    bne     $k0,$t0,1b
+     nop
+    li      $v0,0x7fffffff      /* minimum inter-close CPU clocks */
+    move    $v1,$zero
+    move    $fp,$v0           /* minimum next-offer Count from prior close */
+    move    $gp,$zero
+    move    $ra,$zero        /* accumulated timing integrity flags */
+    move    $a3,$zero        /* three groups of 32 gap residues */
+    move    $t8,$zero
+    move    $t9,$zero
+    li      $a0,RIT_CADENCE_LONG_READS
+    lui     $k0,RIT_CADENCE_SAVE>>16
+    lw      $k1,(RIT_CADENCE_ACTIVE&0xffff)($k0)
+    lui     $k0,RIT_TIMER_RECORD>>16
+    mfc0    $t0,$9
+    nop
+    nop
+    sw      $t0,((RIT_TIMER_RECORD&0xffff)+RIT_TIMER_START)($k0)
+    li      $k0,RIT_CADENCE_PORT
+
+.Ltimer_offer:
+    mfc0    $t3,$9
+    nop
+    nop
+    rit_cadence_read rit_timer_read,$t0,$t1,$t2
+    subu    $t6,$t1,$t0
+    subu    $t5,$t2,$t0
+    xori    $t5,$t5,3
+    addiu   $t7,$t6,-1
+    srl     $t7,$t7,1
+    or      $ra,$ra,$t5
+    or      $ra,$ra,$t7
+    li      $t5,RIT_CADENCE_LONG_READS
+    beq     $a0,$t5,.Ltimer_first
+     subu   $t4,$t0,$a1
+    subu    $t3,$t3,$a1
+    sll     $t4,$t4,1
+    addu    $t4,$t4,$t6
+    subu    $t4,$t4,$a2
+    sltu    $t5,$t4,$v0
+    beqz    $t5,1f
+     nop
+    move    $v0,$t4
+1:  sltu    $t5,$v1,$t4
+    beqz    $t5,2f
+     nop
+    move    $v1,$t4
+2:  sltu    $t5,$t3,$fp
+    beqz    $t5,3f
+     nop
+    move    $fp,$t3
+3:  sltu    $t5,$gp,$t3
+    beqz    $t5,4f
+     nop
+    move    $gp,$t3
+4:  beqz    $k1,.Ltimer_checkpoint
+     li     $t5,2*RIT_CADENCE_PERIOD
+
+    /* Keep every gap's serial-word residue in registers. The host uses
+       the exact extrema to unfold it when the range is under four words. */
+    divu    $zero,$t4,$t5
+    li      $t7,RIT_CADENCE_LONG_READS-1
+    subu    $t7,$t7,$a0
+    sll     $t5,$t7,1
+    mfhi    $t3
+    mflo    $t4
+    andi    $t4,$t4,3
+    dsllv   $t4,$t4,$t5
+    or      $ra,$ra,$t3
+    sltiu   $t5,$t7,32
+    bnez    $t5,.Ltimer_residue_first
+     sltiu  $t5,$t7,64
+    bnez    $t5,.Ltimer_residue_second
+     nop
+    b       .Ltimer_checkpoint
+     or     $t9,$t9,$t4
+.Ltimer_residue_first:
+    b       .Ltimer_checkpoint
+     or     $a3,$a3,$t4
+.Ltimer_residue_second:
+    or      $t8,$t8,$t4
+
+.Ltimer_checkpoint:
+    .irp index,7,15,31,47,63,79,95
+    li      $t5,RIT_CADENCE_LONG_READS-\index
+    beq     $a0,$t5,.Ltimer_tap_\index
+     nop
+    .endr
+.Ltimer_next:
+    move    $a1,$t0
+    move    $a2,$t6
+    b       .Ltimer_offer
+     addiu  $a0,$a0,-1
+.Ltimer_first:
+    rit_timer_tap s0
+    subu    $t3,$t0,$t3
+    srl     $t5,$t3,16
+    or      $ra,$ra,$t5
+    dsll32  $t3,$t3,16
+    b       .Ltimer_next
+     or     $s0,$s0,$t3
+    .macro rit_timer_checkpoint index,reg
+.Ltimer_tap_\index:
+    rit_timer_tap \reg
+    b       .Ltimer_next
+     nop
+    .endm
+    rit_timer_checkpoint 7,s1
+    rit_timer_checkpoint 15,s2
+    rit_timer_checkpoint 31,s3
+    rit_timer_checkpoint 47,s4
+    rit_timer_checkpoint 63,s5
+    rit_timer_checkpoint 79,s6
+.Ltimer_tap_95:
+    rit_timer_tap s7
+    lui     $k0,RIT_TIMER_RECORD>>16
+    .set rit_cadence_offset, RIT_TIMER_RECORD&0xffff
+    .irp reg,s0,s1,s2,s3,s4,s5,s6,s7,a3,t8,t9
+    sd      $\reg,rit_cadence_offset($k0)
+    .set rit_cadence_offset, rit_cadence_offset+8
+    .endr
+    lw      $k1,rit_cadence_offset($k0)
+    .set rit_cadence_offset, rit_cadence_offset+4
+    li      $t5,RIT_CADENCE_LONG_READS+1
+    subu    $t5,$t5,$a0
+    .irp reg,v0,v1,fp,gp,ra,t5
+    sw      $\reg,rit_cadence_offset($k0)
+    .set rit_cadence_offset, rit_cadence_offset+4
+    .endr
+    li      $t1,RIT_CADENCE_LONG_AGE
+    addu    $k1,$k1,$t1
+1:  mfc0    $t0,$9
+    nop
+    nop
+    subu    $t1,$t0,$k1
+    bltz    $t1,1b
+     nop
+    sw      $t0,((RIT_TIMER_RECORD&0xffff)+RIT_TIMER_RELEASE)($k0)
+    sync
+.Ltimer_restore:
+    lui     $k0,RIT_CADENCE_SAVE>>16
+    ld      $t0,(RIT_CADENCE_LONG_HI&0xffff)($k0)
+    ld      $t1,(RIT_CADENCE_LONG_LO&0xffff)($k0)
+    mthi    $t0
+    mtlo    $t1
+    rit_cadence_regs ld
+    jr      $ra
+     nop
+    .balign 32
+rit_timer_end:
 
     .balign 16
 rit_reset_runner:
