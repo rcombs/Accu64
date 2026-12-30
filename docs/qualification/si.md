@@ -4127,6 +4127,27 @@ The original forward ROM SHA-256
 `27e417a7225e72f1d27ad3010dbb7813f15a084168d7e7f1caaf8afbb28339ef`
 identifies the scoped archive and exact native replays.
 
+### DLH1 with automatic refresh enabled
+
+During GSO1 qualification a cold `0x190` holdout booted and
+timed out before returning a packet. An earlier cold run of
+the paused fixture had passed. Its copied worker disabled
+refresh just after the final PIF guard without independent
+BANK clearance. DLH1 version 3 keeps refresh enabled and
+records RI at the train endpoints. Both orders pass all 18
+five-close paths with the same expected positions and timing
+allowances. The measured word vectors agree with the prior
+paused receipt. BANK changes between those endpoints in
+eight forward and five reverse visits.
+
+The archive retains the timed-out transcript, the passing
+paused packet, and the two refresh-enabled captures. The
+ROM grader replay rejects a disabled endpoint and wrong
+first-read data in 18 of 18 visits of each order. The existing
+#559 Default path returned `TIMING_MATCH`. USB command to
+test-end took 267.586 ms, above the 200 ms host cutoff used
+for this run. The Default path does not dispatch to DLH1.
+
 ## IFA1 absolute first PIF slot from halted IMEM
 
 `RUN 559 1a0` and `RUN 559 1a4` cross both DLH1 histories
@@ -5370,6 +5391,74 @@ original-console packets retain their separately realized
 phases and absolute ages.
 
 [Scoped ROMs, raw receipts and scorer challenges](</Volumes/TAS-Mini External/Accu64Validation/runs/si-supply-context-25ec5a1879bb-scoped/README.md>)
+
+## GSO1 SI store after a recognized PIF guard
+
+#4059 `0x18` and `0x19` passed all 108 visits per order
+on separate NTSC Expansion Pak direct-SC64 cold boots.
+Each visit acquired a known position 75 or 76. The final
+forward and reverse guard phase/residue pairs were 0/30 and
+5/83. The earlier register-graded forward capture realized
+3/63, also seen in the original SCX1 comparison. The store
+gate targets DPC phase zero. The guard ring, both target
+stamps, tags, independent SW cut, BANK brackets and five
+dependent closes are retained.
+
+The table gives the first posted close in serial words from
+guard 76, for the nominal skew in both orders. It agrees
+with PST1's prompt candidate and the path from moving it
+one word later for the cold delay-slot store. The first
+reply at candidate 77 changes by three serial periods
+because the following read encounters the two blocked words.
+At candidate 79, nominal and one-word-late write candidates
+both reach eligible word 81.
+
+| Nominal candidate | Warm delay slot | Second-cold delay slot | Second-cold SW before JR |
+| --- | ---: | ---: | ---: |
+| 77 | 66 | 69 | 66 |
+| 78 | 69 | 70 | 69 |
+| 79 | 70 | 70 | 70 |
+| 81 | 70 | 71 | 70 |
+
+The no-write visits at candidate 77 all follow the five
+closes at words 48, 79, 110, 141 and 172. In the earlier
+reverse capture the second-cold delay reply and its early
+register visits share
+the position-76 suffix `12a042a`, scheduled SW bracket
+[1010,1011] and target brackets [1054,1055]. The visits at
++1867 see IO_BUSY and clear MI.SI. The +1937 visits see idle
+and asserted MI.SI. The warm and SW-first controls already
+see idle and asserted MI.SI at +1867. These independent
+cuts distinguish a later write terminal in the guarded
+fixture from a delay limited to the following read.
+
+The posted recovery sequence alone can still fit an extra
+observation deferral in the cases where it fits a late SW.
+The original unguarded SCX1 visits do not carry the suffix
+needed to select their active background word. In the
+guarded forward comparison, both research builds reproduce
+the nominal candidate distinctions. At candidate 78 with a
++6-clock skew they also take word 70 on two paths where the
+console takes word 69. Phase-3 captures retain their
+different full reference residues.
+
+The short, second-cold delay controls retain a 46-clock
+pre-store-to-target interval with an unchanged BANK bit in
+both orders. The changed-BANK control in the reverse order
+also has 46 clocks. The scout's shorter sham missed the
+observer gate twice on changing-BANK SW-first visits. Its
+longer final window keeps these conditions measurable,
+while passive BANK brackets leave exact refill overlap
+unresolved.
+
+The final ROM also passed all 498 visits in the reciprocal
+SCX1 `0x17` holdout. Its unchanged #4059 Default row ran
+the SLR1 check in 161.028 ms from USB command to test end.
+The guarded sweep stays on demand. It reacquires a full
+history for each treatment and uses independent boots for
+the reciprocal order. The TAS-Mini validation archive
+`si-guarded-cold-offer-c685f035c227-scoped` retains the scoped
+ROMs, raw receipts, exact phase comparison and grader challenges.
 
 ## SLW1 RSP competition at a settled SI word
 
