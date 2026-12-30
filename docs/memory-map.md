@@ -3636,6 +3636,46 @@ rows. The finer per-slot interpretation uses the independent clock fit.
 python3 -B tools/scope_mailbox.py select accu64.z64 sml-rotation.z64 1457 124
 ```
 
+#### Single-store and single-load clusters
+
+SML1 selectors `136/137`, `138/139` and `13a/13b` run reciprocal
+one-opportunity sweeps with zero, one and two independent ALUs between
+a single SW and LW. Three shams enable just SW, just LW, or only ALUs.
+The SW and LW use the disjoint guarded IMEM words at `0xa4001400` and
+`0xa4001600`. The instructions following LW first execute an
+independent ALU and later accumulate the loaded value into a checksum.
+The rotated cuts move the group one instruction later while leaving
+the branch, delay slot, code base and data addresses fixed.
+
+The short scopes use an absolute Count opening at the guarded DPC
+phase. A warmed poll brackets an earlier rising BANK edge with refresh
+enabled. Independent BANK markers
+on both sides bound the edge at the selected SW shoulder or LW turn.
+Quiet visits independently check one and two trips at all six phases.
+The exact trip costs are 480, 489, 507 and 516 CPU clocks for the ALU,
+store, load and mixed arms respectively.
+
+Selectors `13c/13d`, `13e/13f` and `140/141` carry the same
+four arms through exactly eight or 64 rising BANK opportunities.
+Count taps enclose the loop. The ROM projects each slot
+band from the surrounding markers, intersects it with the trajectory
+already chosen, and carries each possible accumulated stall to the
+next opportunity. A fitted edge can admit several slot bands. The ROM
+accepts only the resulting possible durations. A single adjacent
+SW/LW opportunity can cost six CPU clocks, two three-clock service
+increments in the end-to-end interval.
+
+SML1 packet version 5 retains the raw Count triplets, BANK observations,
+rank and period bounds, code and payload checks, and possible cost bits.
+Run these on demand. The decoder independently fits the clock and can
+compare the coupled trajectory with independent service windows and a
+model that omits the carry. [VR4300 User’s Manual §§4.9 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=120)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sml-cluster.z64 1457 136
+python3 -B tools/check_ifetch_sp_cluster.py --scored --compare forward/mailbox.bin reverse/mailbox.bin
+```
+
 #### SP instruction and data memory turnaround
 
 #1457 SIP1 reuses the ten-trip straight instruction layout from
