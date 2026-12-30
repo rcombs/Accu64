@@ -3128,6 +3128,46 @@ python3 -B tools/check_si_sp_transition.py mailbox.bin --check
 [N64 RCP interfaces](https://ultra64.ca/files/documentation/nintendo/Nintendo_64_Programming_Manual_NU6-06-0030-001G_HQ.pdf#page=102) ·
 [Original-console qualification](qualification/si.md#srt1-pif-successor-and-return-through-halted-sp-banks)
 
+### PIF admission across a witnessed IMEM fetch turn
+
+#559 selectors `0x1e0` and `0x1e4` run reciprocal settled scopes.
+Each treatment crosses an IMEM LW, a register-copy control at the
+same IMEM PCs, and a cached LW with the same nominal worker-entry
+age and Count half. The original call, offer, dependent copy, and
+return stay at fixed offsets. The return delay slot stamps Count
+after the dependent copy. A warmed caller records the closing
+triplet and four subsequent reads from the same PIF word.
+
+The guarded DPC origin, complete 32-reply history, final guard
+Count triplet, and read-only BANK bracket set the opening before
+the worker starts. Position 75 covers the nominal +1019 and +1017
+CPU-clock entries and their ±3-clock neighbors. Another start a
+whole serial word later keeps the launch residue where the history
+allows adjacent replies. Position 76 supplies a displaced history.
+The capture retains both opening halves, quiet controls, and the
+actual BANK bounds of fallback visits. It also keeps three BANK
+marker groups after refresh resumes. The original guard gives the
+time origin for the entire response train.
+
+The guest checks the actual history and gate, the order of the
+independent Count stamps, the data, and the restored state. With
+enough BANK clearance it checks the exact first close. Otherwise
+an active visit checks the earliest reply admitted by the first
+worker stamp and the serial history. A recent guard with a quiet
+close anchors the serial grid even when the final guard is late.
+The host comparison groups visits by the actual history, nominal
+entry age and half, reference slot, guard delay and BANK polarity.
+It reports overlapping raw BANK enclosures
+and the optional read-shape fit separately. Acquisition misses
+have their own result and retain the last guard and rejection.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ifm.z64 559 0x1e0
+python3 -B tools/check_si_imem_horizontal.py forward/mailbox.bin --raw --compare reverse/mailbox.bin
+```
+
+[Original-console qualification](qualification/si.md#ifm-matched-launch-and-serial-admission)
+
 ### Count write position before the warm SP return
 
 Cold #559 profiles `0x178` and `0x17c` run SCW1 in reciprocal

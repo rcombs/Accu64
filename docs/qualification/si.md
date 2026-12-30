@@ -4528,6 +4528,42 @@ The exact ROMs, raw packets, failure trace and qualification
 are in
 `Accu64Validation/runs/si-imem-stamp-turn-boundary-1ff671d176c3-scoped`.
 
+### IFM matched launch and serial admission
+
+`RUN 559 1e0` and `RUN 559 1e4` traverse the same 33 visits in
+opposite orders. The four-port neutral fixture runs on direct-SC64
+NTSC Expansion Pak hardware. Each triplet includes an IMEM word
+load, a dry word copy, and a cached word load. The cached launch
+uses 87 more guard-relative CPU clocks to compensate for its
+shorter dispatch. The IMEM worker's offer and dependent OR use
+the IFH1 PCs, with the post-dependency Count stamp in the original
+return delay slot. Count increments every second CPU clock.
+[VR4300 User’s Manual, §§4.6.5, 6.3.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf)
+
+The guarded DPC witness precedes code warming on each attempt.
+The 32-close PXS history identifies the final guard and its serial
+residue. A read-only BANK poll between guard offers can supply the
+refresh-store bracket when a fresh RI read confirms its polarity
+and the store still meets the original settle and deadline checks.
+The packet retains the tight projection bracket, the store bracket
+and the fresh confirmation tap. No RI read runs during the measured
+train. Post-restoration marker groups at 0, 31 and 1024 lines retain
+an independent raw enclosure and support the optional ROS1 fit.
+All phase estimates use BANK and Count measurements, independent
+of the active reply.
+
+The guest scores the full final guard, data, restoration, independent
+entry and return order, an exact quiet first close where the entire
+path clears BANK, and the earliest legal active close from the
+independent first worker stamp elsewhere. A stamp bracket that spans
+the acceptance cutoff leaves both slots possible. The four later
+word reads exercise immediate recovery and preserve their raw
+timings. Insufficient history yields `OBSERVED 0x20` in the absence
+of hard failures. The host compares visits with equal history,
+guard slot, nominal worker entry age and half, and BANK polarity.
+Raw overlap bounds phase comparability. The optional narrower fit
+remains a separate observation.
+
 ### PUI1 settled idle read admission
 
 Reciprocal NTSC Expansion Pak boots ran #559 selectors `0x1d0`
