@@ -5316,6 +5316,61 @@ with the +5568 reply is retained with its full target brackets.
 
 [Scoped ROMs, raw receipts, matched visits and scorer challenges](</Volumes/TAS-Mini External/Accu64Validation/runs/si-target-supply-ladder-92eba18fae57-scoped/README.md>)
 
+## SCX1 SI reply and release across reference delays
+
+#4059 `0x16` and `0x17` passed 498 visits each at realized
+phases 5 and 3 on separate NTSC Expansion Pak direct-SC64 cold
+boots. SUL1 `0x14` and `0x15` both passed all 486 holdout
+visits. Compact #4059 passed in 159.846 ms. The test keeps
+the cold neutral context and the SUL1 slot-102 write.
+
+In the forward second-cold delay-slot treatment, the no-write
+reply at +3515 closes at +5472 with the original reference
+delay and at +5568 with the shifted delay. The two visits
+share serial residue 95 relative to the DPC origin, prior
+return [13439,13440], pre-SW bracket [16903,16904], both
+target brackets [16951,16952], and cache tags. The reference
+load opens 349 and 1116 CPU clocks after the upper BANK
+stamp and takes 1968 and 2049 clocks. The +3509 no-write
+replies both close at +5472, and the +3521 no-write replies
+both close at +5568.
+
+In the reciprocal second-cold SW-before-JR treatment, the
+no-write reply at +3509 gives the same one-period separation
+at serial residue 63. The following +3515 no-write replies
+both close at +5472. That reversal leaves the exact
+read-admission transition unresolved. Across strict pairs, 7
+of 60 forward and 5 of 57 reverse no-write replies change.
+The posted replies change in 10 of 59 pairs in each order,
+with a two-period gap in one forward warm pair.
+
+At +1707 in the forward second-cold delay-slot pair, the
+posted reply moves from +5472 to +5568 and both no-write
+replies close at +3744. Separate matched visits at +1847 see
+IO_BUSY set and MI.SI clear under both reference delays. At
++1887 both see idle and asserted MI.SI. Other register cuts
+vary, including MI.SI at +1923 in that forward treatment.
+The no-write data establish that the reply can move without
+delaying a write. The independent register visits do not
+identify the hidden admission state of a particular posted
+reply. SCX1 scores the verified apertures, data, controls and
+clock bounds while allowing either whole-period response.
+
+The earlier SUL1 reciprocal pair at slot 102 matches the
+six-clock DPC phase and the reported local apertures. Its PIF
+reference ages have residues 20 and 80 modulo 96 relative to
+the per-boot DPC origins. The SCX1 paired comparison uses
+the two delay treatments within each boot and matches the
+full recorded residue against their common origin.
+
+The pinned phase-2 a790 and m786 builds pass the final scope.
+Changing only their background-origin option also moves
+matched no-write replies in both directions. The native and
+original-console packets retain their separately realized
+phases and absolute ages.
+
+[Scoped ROMs, raw receipts and scorer challenges](</Volumes/TAS-Mini External/Accu64Validation/runs/si-supply-context-25ec5a1879bb-scoped/README.md>)
+
 ## SLW1 RSP competition at a settled SI word
 
 All 3,438 new original-console visits pass across ten reciprocal
