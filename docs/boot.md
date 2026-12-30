@@ -691,6 +691,37 @@ python3 -B tools/check_boot_preclear.py --check a1.bin b1.bin b2.bin a2.bin
 [VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [Original-console qualification](qualification/boot.md#forward-prediction-across-the-loader-clear)
 
+#### Isolate the time to the wait opening
+
+Use `analyze_boot_landing_budget.py` on independent boots of the same
+loader build. It retains ordered per-code manual bit populations and
+shift totals, automatic responses, selected MODE values, and separate
+issue, return and drain cuts. The reset interval carries the paired
+Compare bounds. Transfer overlaps stay visible in the raw timestamps.
+The elapsed budget assigns each interval once, including the loader's
+USB write and waits.
+
+The comparison substitutes a separate boot's elapsed path when the
+recorded search and transfer inputs match. It also substitutes the
+measured enable-to-opening interval as a control for variation after
+calibration. The exact inputs and signed differences are reported for
+each pair. Equal manual and automatic iteration counts can still hide
+different responses and different numbers of bit shifts.
+
+For v8 and newer supported ledgers the tool also freezes the clock from
+the pre-clear groups and predicts the cached landing from the observed
+wait opening. The cached landing pair and the independent post-landing
+BANK groups are holdouts. Report the fitting anchor ordinal and its
+parity to distinguish clock agreement from BANK-polarity agreement.
+An opening supplied from the measured visit establishes the fixed tail
+of that launch. An opening estimated from a separate boot tests the
+loader schedule. V7 supplies the timing budget and late BANK data, and
+has no early BANK group to anchor that forward phase projection.
+
+```sh
+python3 -B tools/analyze_boot_landing_budget.py a1.bin a2.bin b1.bin b2.bin
+```
+
 ### Cache work during the loader PI transfers
 
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=2` and select cold NTSC #1355
