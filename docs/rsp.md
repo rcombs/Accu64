@@ -5606,6 +5606,55 @@ python3 -B tools/scope_mailbox.py select accu64.z64 srl-reverse.z64 2856 10
 python3 -B tools/check_sp_return_refresh.py mailbox.bin --check --json srl.json
 ```
 
+### SRP1 length-observation prefix cost
+
+#2856 selectors `0x11` and `0x12` reuse the SRL1 guarded CPU
+release, RSP DMA offer and fixed interrupt marker. Both visit each
+of the two sources, both BANK directions, both pad settings and
+DPC issue phases 1, 2 and 4. They traverse the 624 visits in
+opposite orders. Independent RI strobes bracket the release
+against the RI own-return cutoff. The worker leaves RI untouched
+between `CLEAR_HALT` and terminal HALT with DMA idle.
+
+Target pairs retain RD_LEN reads at slots 12 and 40. At slot 22
+the target follows zero, one or two preceding RD_LEN reads, or
+two SP_STATUS reads at the same slots. The one-read prefix uses
+slot 20. The two-read prefixes use slots 20 and 21. Each pair
+replaces just its target NOP with MFC0. Flank pairs at slots 21
+and 23 use zero or two immediately preceding RD_LEN reads. The
+no-DMA slot-22 control runs the two-read pair with the offer replaced
+by NOP. Each result stays in a distinct GPR through the interrupt
+marker and is then spilled to its own DMEM word.
+[RSP Programmer's Guide, Table 4-1](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
+The guest grades paired marker shifts in master ticks. Each Cause
+poll spans four ticks. The table gives the marker shift when the
+target is inserted, grouped by the guarded CPU issue phase.
+Prefixes without a target close in the same Cause poll as their
+NOP control.
+
+| Target treatment | Phase 1 | Phase 2 | Phase 4 |
+| --- | --- | --- | --- |
+| Isolated RD_LEN | 0 | 0 | 0 |
+| Slot 22 after one RD_LEN | 4 | 0–4 | 4 |
+| Any target after two RD_LEN reads | 8–12 | 4–8 | 8–12 |
+| Slot 22 after two SP_STATUS reads | 8–12 | 4–8 | 8–12 |
+| Slot 22 after two RD_LEN reads, no DMA | 8 | 4 | 8 |
+
+The ROM checks old and new RD_LEN at the guard slots, monotonic
+length readback, stable SP_STATUS bits, the terminal payload and
+cursors, and interrupt acknowledgment. Interior RD_LEN values and
+their causal and marker-relative intervals are retained. The DPC
+origin identifies the CPU issue residue, while overlapping RI
+release brackets can contain different opening times. The marker
+shift constrains the whole train through publication to Cause.
+[Original-console qualification](qualification/rsp-dma.md#srp1-sp-length-observation-prefix)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srp-forward.z64 2856 11
+python3 -B tools/check_sp_return_refresh.py mailbox.bin --check --json srp.json
+```
+
 ### SPS1 SP local word and BUSY clearance
 
 #2856 parameters 13 and 14 extend the SRI1 clock to SP DMA
