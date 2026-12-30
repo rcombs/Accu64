@@ -10412,6 +10412,41 @@ independent Default USB dispatch passes in 163.194 ms.
 
 [Exact ROMs, raw packets and scoped receipts](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-dirty-fetch-register-handoff-26423919c499-scoped/README.md>)
 
+## SWE1 posted-word endpoint crossing
+
+Both #4061 reciprocal orders pass 3,078 visits on independent direct
+SummerCart64 NTSC Expansion Pak boots. All three CPU/RCP residues and both
+Count halves are represented. Each signed comparison shares a feasible
+RI BANK aperture. The fixed SW and its sham reach the before-LW cut at
+the same Count for any given gap and opening. The two-MFC0 control adds
+one clock to that prefix and rotates the quiet response phase.
+
+At gap zero, PIF, VI_WIDTH, halted SP_PC and DMEM writes add 9/9/8
+CPU clocks to MI_VERSION and 6/6/4 to either DPC_CLOCK or VI_WIDTH.
+The three values repeat in the opposite Count halves. These contrasts
+first reach zero at all phases by gaps nine and six, respectively.
+The primed RDRAM write extends the occupied floor by six clocks. MI
+still has +2…+3 at gap twelve and agrees with the sham at 64. The other
+reads have reached their quiet response by gap twelve. Both mixed-store
+orders agree at every sampled gap. Their early read timing is retained
+as an independent observation. At the immediate cut, after accounting
+for the extra store slot and the new arrival phase, the mixed span adds
+18 clocks for MI and 15 for DPC_CLOCK or VI_WIDTH.
+
+The first post-aperture SI_STATUS still sees BUSY in all 642 active PIF
+visits per boot. A later independent terminal read of MI sees SI asserted
+and the ACK clears it. The same-address VI_WIDTH, DMEM and RDRAM reads
+observe the new word even at gap zero. The scope resolves the CPU-visible
+intervals, with PIF endpoint retirement later than the external read in
+these cases. It does not time internal grant or sampling edges.
+
+The ROM enforces 2,970 timing visits per boot and guards the dependent
+value even on the 108 early mixed holdouts. Offline replay with the guest
+grading code rejects a missing single-word delay in 1,060 visits and
+stale same-address data in 168. The compact #4061 SWR1 control reports
+`TIMING_MATCH` at 213.927 ms from USB command to test end.
+[Fixture and decoder](../cpu.md#posted-word-across-unrelated-endpoints)
+
 ## SDT1 single-store turnaround
 
 [#4062 selectors 0x13–0x16](../cpu.md#single-store-turnaround-to-a-cached-demand)
