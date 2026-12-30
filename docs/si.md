@@ -4435,7 +4435,25 @@ grades IO_BUSY at independent early and settled cuts and checks
 error and idle after drain. It also grades the separate MI.SI
 brackets at those endpoints, the cached SW cut, the dependent PIF
 read floor, the saved packet, and acknowledgement and restore
-guards. Interior timing and whole-period shifts remain diagnostic.
+guards.
+
+For the 5376-clock settled history, slot 114 is the late-side guard.
+Its independently substituted SW PC opens at least 173 CPU clocks
+after the scheduled epoch across the two Count halves. Slot 96 also
+grades the interior when the guarded DPC-relative phase is 0 or 3
+and the matching SW-PC cut places it at +157 or +158. The phase-5
+control has a different SW cut at slot 96. Slot 94 and other
+near-transition openings remain diagnostic.
+
+At each graded interior opening, independent loads at +1907 must
+see IO_BUSY set and MI.SI clear. The dependent posted PIF read
+issued at +1707 may close at +5568 or later, with the original upper
+bound. The recorded prior opening and return distinguish the nominal
+settled read from a one-period deferral. Both leave the timed SW and
+tap gates anchored to the original serial epoch. Each traversed
+opening is graded independently. The paired no-store read retains
+the original data and timing checks. Later reply variation and the
+order of the BUSY and IRQ edges remain diagnostic.
 [VR4300 Count, branch delay slots and uncached accesses, §§6.3.3, 3.2.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf)
 
 ```sh
