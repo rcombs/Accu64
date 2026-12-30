@@ -4980,6 +4980,43 @@ exact-main outcomes across 1,388 rows, including 256 expected skips.
 
 [RPB1 fixture and commands](../cpu.md#vi-primer-response-across-framebuffer-placements)
 
+## SSR1 posted store and SYNC across exception return
+
+[SSR1 #4064](../cpu.md#posted-store-and-sync-across-exception-return)
+passed all 2,112 visits in each of two independent NTSC Expansion Pak
+direct boots. Every reciprocal visit agreed in the first-instruction
+and post-operation Count brackets and the exact late span. The six
+guarded DPC phases and rising BANK reference covered every treatment.
+The latest closing ages were 725 and 726 Count ticks within the
+752-tick quiet guard.
+
+| Landing and cut | Adjacent SW increment by CPU bus residue | First zero increment by residue |
+| --- | --- | --- |
+| Cached, first instruction and ALU | 0 / 0 / 0 CPU clocks | 0 / 0 / 0 gap slots |
+| Cached, MI_VERSION and its use | 10 / 11 / 11 CPU clocks | 10 / 10 / 11 gap slots |
+| Halted SP IMEM, first instruction and ALU | Delay visible at first Count, 9 / 9 / 9 clocks at the exact bridge | 7 / 8 / 9 gap slots |
+| Halted SP IMEM, MI_VERSION and its use | 9 / 9 / 9 CPU clocks at the exact bridge | 7 / 8 / 9 gap slots |
+
+The cached MI read still sees pending traffic after the cached
+landing. In the SP arm the difference is already present at the
+first instruction. The MI read and its use then add 12 clocks both
+with and without the store. SYNC substitutions preserve all observed
+timing cuts for every gap in both orders. The matched JR and ERET
+timing cuts also agree. The route and Status witnesses distinguish
+their delay-slot and EXL behavior. The measurements resolve the
+CPU-visible placement of the delay. FIFO occupancy at the fence
+and the exact external write acceptance remain unresolved.
+
+The first scout showed that the direct-to-stamp runway reached the
+opening four residues later modulo six than its selector. The
+candidate compensates by two modulo six and checks the resulting
+opening with the three raw Count reads. The dense cuts around the
+release edges were qualified with that correction. The 384 compact
+visits matched their full-sweep counterparts. The scoped archive
+`sysad-sync-return-chain-d7acca7f1297-scoped` contains the ROMs,
+raw packets, component manifests from the historical #4057 evidence,
+and the reciprocal comparison.
+
 ## CRS1 clean return spacing under scanout
 
 [Default #2424](../cpu.md#clean-return-spacing-under-scanout) addresses

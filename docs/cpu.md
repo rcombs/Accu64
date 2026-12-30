@@ -6310,6 +6310,50 @@ python3 -B tools/scope_mailbox.py select accu64.z64 crs1.z64 2437 1
 python3 -B tools/check_exception_return_store.py mailbox.bin --check --json crs1.json
 ```
 
+## Posted store and SYNC across exception return
+
+**#4064 (SSR1)** uses an ordinary SYSCALL and the guarded #2437
+vector and restoration path. The warmed handler presets EPC before
+the timed window. It then issues one independent uncached SW to a
+primed RDRAM row at physical `0x1b0a00`, or executes an ALU sham at
+the same PC. The following fixed fence slot contains SYNC or NOP.
+The gap moves only the SW, with a 48-slot drained control. The same
+exception also supplies a JR comparison. The JR delay slot writes
+a witness and leaves EXL set through the observation. ERET clears
+EXL and skips that slot.
+
+The two landing images have the same instruction sequence at
+`0x801a6480` in warmed RDRAM and `0xa4001800` in halted SP IMEM.
+One Count read is their first instruction. Separate visits execute
+an independent ALU or read MI_VERSION and consume its result before
+the next Count cut. A common cached continuation takes a Count
+triplet, resolving its CPU half. The other cuts retain their
+one-clock uncertainty. The ROM validates cause, trap EPC, EXL,
+return EPC, route and delay-slot witness, cache tags, the stored word,
+both neighboring guards and the SP image. It restores the vector,
+Status, EPC, SP contents and VI state.
+
+The guarded DPC origin defines six opening phases. A fresh rising RI
+BANK bracket anchors the quiet window after VI crosses an empty
+vertical field. The post-window RI read supplies the closing BANK
+sample and orders the store before checking its backing word.
+The experiment records CPU-visible time across an ordinary,
+fixed-PC exit and an independent follower. The R4300 flush-buffer
+documentation gives the queueing rules. The timing grade uses the
+observed phase-specific behavior of the return instructions and the
+selected fence slot.
+[R4300 specification §5.7](https://ultra64.ca/files/documentation/silicon-graphics/SGI_R4300_RISC_Processor_Specification_REV2.2.pdf#page=35) ·
+[VR4300 User's Manual Table 19-2](https://hack64.net/docs/VR43XX.pdf#page=625)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ssr1.z64 4064 1
+python3 -B tools/check_sysad_sync_return.py mailbox.bin --check --json ssr1.json
+```
+
+Selector 2 reverses the full sweep. Default samples the adjacent
+and drained endpoints for both return instructions and landing paths.
+[Original-console qualification](qualification/cpu.md#ssr1-posted-store-and-sync-across-exception-return)
+
 ## Independent load trains across dirty replacements
 
 **#2461 (DLR1)** is the cold companion to the resident context-return test
