@@ -3015,3 +3015,35 @@ The scope addresses
 `863ddec83cf4b7c14a6646ca6ee19ab058666797ead7ca71b0b289918170e3b1`.
 [Fixture](../boot.md#full-bank-trains-for-the-tail-watches) ·
 [Exact cartridges, packets and fit](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-watch-bank-trains-863ddec83cf4-scoped/README.md>)
+
+## RIT1 final warm direct-read phase
+
+#4057 selectors `a8`–`ab` passed two reciprocal sets of independent
+direct-SC64 starts and physical Resets. The PIF return grid used the
+same Count epoch as the stock Watch stamps. The serial observer came
+51,581–54,405 Count after first IPL3 and completed before Count reset.
+The warm dependent-read gaps were 2,688 or 2,784 CPU clocks. The
+separate settled gaps were 2,976 or 3,072 CPU clocks.
+The unchanged selectors `94`, `4c` and `98` also passed independent
+physical Resets on the same base ROM.
+
+| Selector | Realized pre-LW handler, Count | LW stamp to next store, forward / reverse Count |
+| --- | ---: | ---: |
+| `a8` | 920 | 13,888 / 13,888 |
+| `a9` | 944 | 13,863 / 13,862 |
+| `aa` | 968 | 13,837 / 13,790 |
+
+Both base visits closed 69–70 CPU clocks after the measured warm
+return grid and gave the same interval to the next store. The two
+`aa` phases were 75–76 and 72–73 clocks. The reverse `aa` visit
+reached the LW vector 45 Count earlier than the forward visit from
+tail leave, and its interval from the LW stamp to the following
+store was 47 Count shorter. The following store leave to IPL3
+moved 9 Count in the opposite direction. The packet brackets the
+short-lived handler exit and the longer stock read/poll interval
+independently of the handoff that follows.
+
+The scope addresses
+`cfb3c0f219fbf3536c7b67897076faf9abbf7cc65d8fbbed1c0a7d19e1ff4e5d`.
+[Fixture](../boot.md#final-warm-direct-read-phase) ·
+[Exact cartridges, packets and signed intervals](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-tail-serial-grid-cfb3c0f219fb-scoped/README.md>)
