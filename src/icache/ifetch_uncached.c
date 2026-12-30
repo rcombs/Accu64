@@ -519,7 +519,8 @@ static void test(struct accu_result *result)
         smt_run(result, parameter);
         return;
     }
-    if (parameter >= SPL_FORWARD && parameter <= SPL_LAST) {
+    if ((parameter >= SPL_FORWARD && parameter <= SPL_LAST) ||
+        (parameter >= SPL_HOLD_FORWARD && parameter <= SPL_HOLD_REVERSE)) {
         spl_run(result, parameter);
         return;
     }
@@ -684,6 +685,7 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SPM_DOUBLE_FORWARD, SPM_DOUBLE_REVERSE, 1, "SPM1 two horizontal opportunities"},
     {SPP_FORWARD, SPP_LAST, 1, "SPP1 paired SP stores at a horizontal opportunity"},
     {SPL_FORWARD, SPL_LAST, 1, "SPL1 SP data reads at a horizontal opportunity"},
+    {SPL_HOLD_FORWARD, SPL_HOLD_REVERSE, 1, "SPL1 shifted horizontal opening and reciprocal order"},
     {CHR_FORWARD, CHR_LAST, 1, "CHR1 cached data read at a horizontal opportunity"},
     {SMT_FORWARD, SMT_LAST, 1, "SMT1 SP stores and reads at a horizontal opportunity"},
     {CHR_GRID_FORWARD, CHR_GRID_LAST, 1, "CHR1 independent horizontal read phases and shifted slot"},

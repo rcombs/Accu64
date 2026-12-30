@@ -5,8 +5,9 @@
 enum {
     SPL_MAGIC = 0x53504c31, /* SPL1 */
     SPL_FORWARD = 0xb2, SPL_LAST = 0xb7,
+    SPL_HOLD_FORWARD = 0x11a, SPL_HOLD_REVERSE,
     SPL_FIRST = 11, SPL_SECOND = 12,
-    SPL_FIRST_AGE = 392, SPL_AGE_STEP = 48, SPL_AGES = 52,
+    SPL_FIRST_AGE = 392, SPL_AGE_STEP = 48, SPL_AGES = 52, SPL_HOLD_AGE = 416,
     SPL_SENTINEL = 0x6211,
 };
 enum {
@@ -84,6 +85,49 @@ static void spl_verify(struct spp_row *out, struct spa_visit *r, unsigned arm)
             r->flags |= SCR_BAD_CODE;
 }
 
+static bool spl_crosses_turn(int slot)
+{
+    return slot == 0 || slot == 1 || slot == 8;
+}
+
+static bool spl_crossing_stall(int slot, unsigned loads)
+{
+    /* Express turns in RCP clocks relative to the ordinary second-slot
+       fetch. A quiet LW occupies 18 clocks. The data crossing is two
+       clocks after the shifted turn, and the next fetch uses offset one.
+       Moving only the data turn six clocks earlier models local sampling. */
+    int turn = -40;
+    if (spl_crosses_turn(slot - turn))
+        return true;
+    for (unsigned mask = SPL_FIRST_IMEM; mask <= SPL_SECOND_IMEM; mask <<= 1) {
+        const bool active = loads & mask;
+        if (active) {
+            turn += 18;
+            if (spl_crosses_turn(slot - (turn + 2)))
+                return true;
+        }
+        turn += 20;
+        if (spl_crosses_turn(slot - (turn + active)))
+            return true;
+    }
+    const int tail = slot - turn;
+    return tail >= 20 && spl_crosses_turn(tail % 20);
+}
+
+static unsigned spl_allowed_excess(const struct spa_visit *r, unsigned bias, unsigned arm)
+{
+    const int lo = r->edge[0] - 2 * (int)bias, hi = r->edge[1] - 2 * (int)bias;
+    /* Ceil on both ends keeps the boundary at the earlier RCP slot and
+       includes all later slots touched by the closed BANK enclosure. */
+    const int first = lo / 3 + (lo % 3 > 0) - 260;
+    const int last = hi / 3 + (hi % 3 > 0) - 260;
+    const unsigned loads = arm == SPL_FIRST_DMEM ? SPL_FIRST_IMEM : arm;
+    unsigned allowed = 0;
+    for (int slot = first; slot <= last; ++slot)
+        allowed |= 1u << (spl_crossing_stall(slot, loads) ? 3 : 0);
+    return allowed;
+}
+
 static void spl_grade(struct spa_visit *r, const struct spa_clock *g, const struct local_bound *edge,
                       int64_t rate, unsigned arm)
 {
@@ -95,6 +139,7 @@ static void spl_grade(struct spa_visit *r, const struct spa_clock *g, const stru
     const unsigned start = 89 + bias + r->half;
     const unsigned sham = 392 + 30 * SPA_TERMINAL_SLOT + bias;
     const int32_t cost = (int32_t)r->clocks - (int32_t)sham;
+    const int quiet = arm == SPL_NONE ? 0 : arm == SPL_BOTH_IMEM ? 54 : 27;
     /* VR4300 UM §§4.6.5 and 6.3.3. The load targets stay independent
        through the measured interval. Count halves and the unchanged
        path outside the two interior taps constrain the measured cost. */
@@ -111,7 +156,6 @@ static void spl_grade(struct spa_visit *r, const struct spa_clock *g, const stru
            The SPR2 fast independent return charge is 27 clocks.
            SPL1 quiet controls confirm this residue for both slots
            and both data banks, including the adjacent pair. */
-        const int quiet = arm == SPL_NONE ? 0 : arm == SPL_BOTH_IMEM ? 54 : 27;
         if (cost != quiet)
             r->flags |= CBI_BAD_TIMING;
         return;
@@ -123,11 +167,9 @@ static void spl_grade(struct spa_visit *r, const struct spa_clock *g, const stru
         return;
     }
     r->classification = SPA_CROSSING_CLASS;
-    if (arm == SPL_NONE) {
-        const int expected = spa_crossing_excess(r->edge[0], r->edge[1], bias);
-        if (expected >= 0 && cost != expected)
-            r->flags |= SPA_BAD_APERTURE;
-    }
+    const unsigned extra = (unsigned)(cost - quiet);
+    if (extra > 3 || !(spl_allowed_excess(r, bias, arm) & (1u << extra)))
+        r->flags |= SPA_BAD_APERTURE;
 }
 
 static void spl_capture(struct accu_result *result)
@@ -145,7 +187,7 @@ static void spl_run(struct accu_result *result, unsigned profile)
     }
     struct spl_packet *const p = &SPL_PACKET;
     accu_probe_clear_buffers(p, sizeof *p);
-    p->header = (struct spa_header){.magic = SPL_MAGIC, .version = 1, .profile = profile, .groups = 1};
+    p->header = (struct spa_header){.magic = SPL_MAGIC, .version = 2, .profile = profile, .groups = 1};
     if (!spa_prepare(result, &p->header, spl_capture))
         return;
 
@@ -155,8 +197,9 @@ static void spl_run(struct accu_result *result, unsigned profile)
         p->header.flags |= g->flags;
         return;
     }
-    const unsigned first_age = SPL_FIRST_AGE + (profile - SPL_FORWARD) / 2 * SPL_AGE_STEP;
-    const bool reverse = (profile - SPL_FORWARD) & 1;
+    const bool holdout = profile >= SPL_HOLD_FORWARD;
+    const unsigned first_age = holdout ? SPL_HOLD_AGE : SPL_FIRST_AGE + (profile - SPL_FORWARD) / 2 * SPL_AGE_STEP;
+    const bool reverse = profile & 1;
     const int64_t rate = spa_rate(g);
     struct local_bound edge = local_project(&SPL_FIT, spa_line(g, TICKS_READ(), rate));
     for (unsigned i = 0; i < SPL_ROWS; ++i) {
@@ -164,7 +207,7 @@ static void spl_run(struct accu_result *result, unsigned profile)
         const unsigned arm = order / 2 % SPL_ARMS;
         struct spa_visit *const r = &SPL_WORK;
         *r = (struct spa_visit){.slot = order / (2 * SPL_ARMS), .automatic = !(order & 1)};
-        r->phase = r->slot < SPL_AGES ? r->slot % SCR_PHASES : r->slot - SPL_AGES;
+        r->phase = r->slot < SPL_AGES ? (r->slot + holdout) % SCR_PHASES : r->slot - SPL_AGES;
         const unsigned age = r->slot < SPL_AGES ? first_age + r->slot : SPM_QUIET_AGE;
         struct spp_row *const out = &p->rows[g->visits++];
         spl_stage(arm);
