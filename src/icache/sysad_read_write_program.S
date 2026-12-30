@@ -21,6 +21,8 @@
     .globl accu_srh_store_data, accu_srh_store_base
     .globl accu_srd_image, accu_srd_end, accu_srd_demand, accu_srd_close, accu_srd_record
     .globl accu_srd_allocate, accu_srd_use
+    .globl accu_srq_image, accu_srq_end, accu_srq_demand, accu_srq_close, accu_srq_record
+    .globl accu_srq_witness_address, accu_srq_prime_address, accu_srq_return
 
     .macro srw_stamp first,second,third
     mfc0    \first,$9
@@ -32,13 +34,15 @@
     mfc0    \third,$9
     .endm
 
-    .macro srw_image image,end,store,early,late,fill=0,victim=0,base=SRW_CODE,opening=SRW_OPEN_OFF,width=0,release=0
+    .macro srw_image image,end,store,early,late,fill=0,victim=0,base=SRW_CODE,opening=SRW_OPEN_OFF,width=0,release=0,settle=0
 \image:
     lw      $a3,SRW_PHASE($a0)
     lw      $a1,SRW_SINK($a0)
     lw      $a2,SRW_FIRST($a0)
     li      $v1,SRW_PATTERN
-    .if \victim
+    .if \settle
+accu_srq_witness_address:
+    .elseif \victim
 accu_srv_witness_address:
     .elseif \fill && (\width == 0) && !\release
 accu_srf_witness_address:
@@ -183,7 +187,11 @@ accu_srf_witness_address:
     .if \victim
     /* Prime the victim's bank as well as the original two banks.
        The local-return page control substitutes the victim's own row. */
+    .if \settle
+accu_srq_prime_address:
+    .else
 accu_srv_prime_address:
+    .endif
     li      $t5,SRV_VICTIM_PEER
     lw      $t5,0($t5)
     or      $t5,$t5,$zero
@@ -239,7 +247,20 @@ accu_srv_prime_address:
 .Lopening\@:
     srw_stamp $t1,$t2,$t3
 
-    .if \release
+    .if \settle
+\store:
+    or      $t8,$zero,$zero
+    .rept SRQ_DEMAND-8
+    addiu   $t0,$t0,1
+    .endr
+\early:
+    .rept SRQ_CLOSE-SRQ_DEMAND
+    addiu   $t0,$t0,1
+    .endr
+\late:
+    srw_stamp $t4,$t5,$t6
+accu_srq_record:
+    .elseif \release
 \store:
     or      $t8,$zero,$zero
     .rept SRD_PAD-1
@@ -310,12 +331,26 @@ accu_srx_post:
     addiu   $t1,$t1,4
     bne     $t0,$t2,6b
      sw     $t3,-4($t1)
+    .if \settle
+    addiu   $t1,$a0,SRQ_TAGS
+    addiu   $t2,$t0,32*SRQ_EXTRA_TAGS
+9:  cache   0x04,0($t0)
+    addiu   $t0,$t0,32
+    nop
+    nop
+    mfc0    $t3,$28
+    addiu   $t1,$t1,4
+    bne     $t0,$t2,9b
+     sw     $t3,-4($t1)
+    .endif
     mtc0    $t6,$28
     mtc0    $t7,$29
     .if \width
     ldc1    $f0,SRX_SAVED_FPR($a0)
     .endif
-    .if \victim
+    .if \settle
+accu_srq_return:
+    .elseif \victim
 accu_srv_return:
     .endif
     jr      $ra
@@ -356,6 +391,7 @@ accu_srv_return:
     srw_image accu_srv_image,accu_srv_end,accu_srv_store,accu_srv_early,accu_srv_late,1,1,SRV_CODE,SRV_OPEN_OFF
     srw_image accu_srx_image,accu_srx_end,accu_srx_store,accu_srx_early,accu_srx_late,1,0,SRV_CODE,SRV_OPEN_OFF,1
     srw_image accu_srd_image,accu_srd_end,.Lrelease_pad,accu_srd_demand,accu_srd_close,1,0,SRW_CODE,SRW_OPEN_OFF,0,1
+    srw_image accu_srq_image,accu_srq_end,.Lsettle_pad,accu_srq_demand,accu_srq_close,1,1,SRV_CODE,SRV_OPEN_OFF,0,0,1
 accu_srd_allocate:
     sw      $v1,0($a2)
 accu_srd_use:

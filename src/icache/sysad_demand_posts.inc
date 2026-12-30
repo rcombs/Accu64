@@ -58,7 +58,8 @@ static void post_install(unsigned bytes, unsigned group, unsigned demand, unsign
     accu_install_code((void *)SRV_CODE, image, bytes);
 }
 
-static unsigned post_inspect(const struct packet *p, const struct row *r, const struct post_witness *w)
+static unsigned post_inspect(const struct packet *p, const struct row *r, const struct post_witness *w,
+                             uint32_t expected_prime)
 {
     const struct victim_witness *const v = &w->victim;
     const bool allocate = r->first == POST_LW || r->first == POST_SW;
@@ -72,7 +73,7 @@ static unsigned post_inspect(const struct packet *p, const struct row *r, const 
     const uint32_t follower = r->witness == POST_MI ? VERSION_WORD : r->witness == POST_SP ? p->sp_status :
                               r->first == POST_CUT ? MI_VERSION_ADDR : 0;
     if (r->words[0] != load || v->data.first_high != (load ? UINT32_MAX : 0) || r->words[1] != follower ||
-        r->seeds[0] != PEER_SEED || r->seeds[1] != RAM_SEED || v->prime != VICTIM_PEER_WORD ||
+        r->seeds[0] != PEER_SEED || r->seeds[1] != RAM_SEED || v->prime != expected_prime ||
         v->backing_before != SRV_MARKER || v->cached_before != (hit ? line_data[0] : victim_words[0]) ||
         w->backing != line_data[0] || w->cached != (hit || allocate ? result : 0))
         flags |= BAD_WORD;
@@ -92,30 +93,34 @@ static unsigned post_inspect(const struct packet *p, const struct row *r, const 
     return flags;
 }
 
-static void post_visit(struct packet *p, unsigned state, unsigned group, unsigned demand,
-                       unsigned follower, unsigned phase)
+static void post_capture(struct packet *p, struct row *r, struct post_witness *w, uint32_t expected_prime)
 {
     volatile uint32_t *const dmem = word(DMEM) - 2;
     volatile uint32_t *const line = word(SRF_LINE | 0x20000000u);
     for (unsigned i = 0; i < 6; ++i)
         dmem[i] = initial_word(i);
 
-    const unsigned index = p->count++;
-    struct row *const r = &p->post_rows[index];
-    struct post_witness *const w = &p->post[index];
-    *r = (struct row){.sink = state, .gap = group >= 4, .first = demand, .write = post_counts[group],
-                      .witness = follower, .phase = phase};
-    victim_run(p, r, &w->victim, POST_DMEM, state == HIT || demand >= POST_LW);
+    victim_run(p, r, &w->victim, POST_DMEM, r->sink == HIT || r->first >= POST_LW);
     w->backing = LIVE.post_backing;
     w->cached = LIVE.post_cached;
     for (unsigned i = 0; i < 6; ++i) {
         w->dmem[i] = dmem[i];
         w->demand[i] = (line - 1)[i];
     }
-    if (demand == POST_SW)
+    if (r->first == POST_SW)
         line[0] = line_data[0];
-    r->flags = post_inspect(p, r, w);
+    r->flags = post_inspect(p, r, w, expected_prime);
     p->flags |= r->flags;
+}
+
+static void post_visit(struct packet *p, unsigned state, unsigned group, unsigned demand,
+                       unsigned follower, unsigned phase)
+{
+    const unsigned index = p->count++;
+    struct row *const r = &p->post_rows[index];
+    *r = (struct row){.sink = state, .gap = group >= 4, .first = demand, .write = post_counts[group],
+                      .witness = follower, .phase = phase};
+    post_capture(p, r, &p->post[index], VICTIM_PEER_WORD);
 }
 
 static void post_sweep(struct packet *p, unsigned bytes)

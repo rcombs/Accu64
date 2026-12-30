@@ -62,4 +62,9 @@
 #define SRD_LATER       4
 #define SRD_DRAIN       (SRD_LATER + 2)
 
+#define SRQ_DEMAND      (SRW_STORE_SLOT + 24)
+#define SRQ_CLOSE       (SRQ_DEMAND + 4 + SRW_QUIET_GAP)
+#define SRQ_EXTRA_TAGS  ((SRQ_CLOSE + 14) / 8 - SRW_TAG_LINES)
+#define SRQ_TAGS        176
+
 #endif
