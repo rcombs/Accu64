@@ -32,37 +32,56 @@ PRECISE_SHARED_ORIGIN = Struct(">21I")
 PRECISE_TRIALS = ((8, 0), (8, 1), (8, 2), (8, 3), (10, 0), (10, 1))
 PRECISE_ARMS = ("marker", "dry", "len-16", "len-20", "len-22", "len-23", "len-24", "len-25", "len-28", "busy-24")
 PRECISE_SLOTS = (None, None, 16, 20, 22, 23, 24, 25, 28, 24)
+FIXED_TRIALS = ((5, 0), (8, 0), (11, 0), (10, 1))
+FIXED_ARMS = (("marker", 0, None), ("dry", 1, None), ("len-12", 9, 12), ("len-22", 12, 22),
+              ("len-23", 10, 23), ("len-24", 4, 24), ("len-25", 11, 25), ("len-32", 5, 32))
+FIXED_COMPACT_TRIALS = (FIXED_TRIALS[0], FIXED_TRIALS[1], FIXED_TRIALS[3])
+FIXED_COMPACT_ARMS = tuple(tuple(FIXED_ARMS[i] for i in indices)
+                           for indices in ((0, 1, 2, 4, 7), (0, 1, 2, 5, 6), (0, 1, 2, 3, 5)))
 PHASES = 6
 
 
-def precise_clocks(row, proof):
+def precise_clocks(row, proof, coarse=False):
     origin, phase, bank_check, op0, op1, cl1, cl2, tr0, tr1, end, *cause = proof
     release, close = row["release"]
     bank_hi = row["pre"][-1][1]
     bank_half = count_delta(bank_check, bank_hi) - 3
     half = count_delta(op1, op0) - 1
     close_half = count_delta(cl1, close) - 1
-    train_half = count_delta(tr1, tr0) - 1
+    if coarse:
+        irq = row["irq_from_release"]
+        irq_open, irq_close = irq or (0, 0)
+        train_half = count_delta(tr0, (release + irq_close) & 0xffffffff) - 2
+    else:
+        train_half = count_delta(tr1, tr0) - 1
     actual = (2 * (((release - origin) & 0xffffffff) % 3) + half + 1) % PHASES
     advance = 2 * (count_delta(release, row["gate"]) - 2) + half - bank_half
     positive = [i for i, value in enumerate(cause) if value & 0x400]
     first = positive[0] if positive else None
+    marker_valid = (irq is not None and irq_close - irq_open == 5 and irq_close % 4 == 1
+                    if coarse else count_delta(end, tr0) == 14 and first is not None and first > 0
+                    and positive == list(range(first, len(cause))))
     valid = (all(h in (0, 1) for h in (bank_half, half, close_half, train_half))
              and count_delta(release, op0) == 4 and count_delta(cl2, close) == 3
              and 2 * count_delta(close, release) + close_half - half > 0
-             and actual == phase and 0 <= advance < PHASES and count_delta(end, tr0) == 14
-             and first is not None and first > 0 and positive == list(range(first, len(cause))))
+             and actual == phase and 0 <= advance < PHASES and marker_valid)
     lo, hi = row["edge_from_release"]
     issue = 2 * (half + 1)
     result = dict(origin=origin, phase=phase, actual_phase=actual, bank_half=bank_half, release_half=half,
                   close_half=close_half, advance_cpu=advance, bank_check=bank_check,
+                  release_from_bank_read_cpu=2 * count_delta(release, bank_hi) + half + 1 - bank_half,
                   release_stamps=(op0, op1, release, close, cl1, cl2),
                   train=(tr0, tr1, end), cause_samples=cause, precise_valid=valid,
                   exact_release_from_edge_qcount=[issue - 4 * hi, issue - 4 * lo])
     if valid:
-        mark = 2 * (count_delta(tr0, release) * 2 + train_half + 4 + 2 * first)
-        result["marker_from_issue_qcount"] = [mark - issue - 4, mark - issue]
-        marker_from_edge = [mark - 4 - 4 * hi, mark - 4 * lo]
+        if coarse:
+            mark = 4 * irq_close + 2 * train_half - 2
+            width = 16
+        else:
+            mark = 2 * (count_delta(tr0, release) * 2 + train_half + 4 + 2 * first)
+            width = 4
+        result["marker_from_issue_qcount"] = [mark - issue - width, mark - issue]
+        marker_from_edge = [mark - width - 4 * hi, mark - 4 * lo]
         result["offer_from_edge_qcount"] = [t + 3 * (row["pad"] - MARKER_SLOT - 1) for t in marker_from_edge]
         if "slot" in row:
             result["probe_from_edge_qcount"] = [t + 3 * (row["pad"] + row["slot"] - MARKER_SLOT)
@@ -81,20 +100,33 @@ def decode(raw):
     (magic, version, profile, count, expected, stride, errors, period, source, destination,
      dram_pc, offer_pc, sample_pc, end_pc, code, release_pc, initial_ri, final_ri,
      *video) = HEADER.unpack_from(raw)
-    precise = magic == b"SOP2"
-    shared_origin = precise and version == 2
+    fixed = (magic, version) == (b"SOP1", 4)
+    fixed_compact = fixed and profile in (0, 28)
+    fixed_trials = FIXED_COMPACT_TRIALS if fixed_compact else FIXED_TRIALS
+    precise = magic == b"SOP2" or fixed
+    shared_origin = fixed or (magic, version) == (b"SOP2", 2)
     names = PRECISE_ARMS if precise else ARMS
     slots = PRECISE_SLOTS if precise else SLOTS
-    if shared_origin:
+    if shared_origin and not fixed:
         names += ("len-12",)
         slots += (12,)
     clock = PRECISE_SHARED_ORIGIN if shared_origin else PRECISE_CLOCK
     footer_size = IDLE.size * (2 if shared_origin else 1)
-    arms = len(names) if profile else 7
-    pads = FULL_PADS if profile else COMPACT_PADS
-    groups = len(PRECISE_TRIALS) * PHASES if precise else len(RELEASES) * len(pads)
-    if ((magic, version) not in ((b"SOP2", 1), (b"SOP2", 2), (b"SOP1", 3))
-            or profile not in ((3, 4) if precise else (0, 1, 2)) or count > expected
+    if fixed:
+        profiles = (0, 26, 27, 28)
+        arms = len(FIXED_COMPACT_ARMS[0] if fixed_compact else FIXED_ARMS)
+        groups = len(fixed_trials) * PHASES * (1 if fixed_compact else 2)
+    elif precise:
+        profiles = (3, 4)
+        arms = len(names)
+        groups = len(PRECISE_TRIALS) * PHASES
+    else:
+        profiles = (0, 1, 2)
+        arms = len(names) if profile else 7
+        pads = FULL_PADS if profile else COMPACT_PADS
+        groups = len(RELEASES) * len(pads)
+    if ((magic, version) not in ((b"SOP2", 1), (b"SOP2", 2), (b"SOP1", 3), (b"SOP1", 4))
+            or profile not in profiles or count > expected
             or stride != ROW.size + EXTRA.size + (clock.size if precise else 0)
             or expected != groups * 2 * arms
             or len(raw) != HEADER.size + count * stride + footer_size
@@ -109,16 +141,23 @@ def decode(raw):
         start = HEADER.size + i * stride
         words = ROW.unpack_from(raw, start)
         pad, slot = EXTRA.unpack_from(raw, start + ROW.size)
-        cell = expected - 1 - i if profile in (2, 4) else i
+        cell = expected - 1 - i if profile in (2, 4, 27, 28) else i
         group, arm = cell // (2 * arms), cell // 2 % arms
-        offset, expected_pad = PRECISE_TRIALS[group // PHASES] if precise else (
-            RELEASES[group // len(pads)], pads[group % len(pads)])
+        if fixed:
+            trial = group // PHASES % len(fixed_trials)
+            plan = FIXED_COMPACT_ARMS[trial] if fixed_compact else FIXED_ARMS
+            name, arm_id, expected_slot = plan[arm]
+            offset, expected_pad = fixed_trials[trial]
+        else:
+            name, arm_id, expected_slot = names[arm], arm, slots[arm]
+            offset, expected_pad = PRECISE_TRIALS[group // PHASES] if precise else (
+                RELEASES[group // len(pads)], pads[group % len(pads)])
         bank = (cell ^ group ^ arm) & 1
-        if (*words[:3], pad) != (arm, bank, offset, expected_pad):
+        if (*words[:3], pad) != (arm_id, bank, offset, expected_pad):
             raise ValueError(f"unexpected visit order at row {i}")
-        if slots[arm] != (slot if arm >= 2 else None) and not words[5]:
+        if expected_slot != (slot if arm >= 2 else None) and not words[5]:
             raise ValueError(f"unexpected probe slot at row {i}")
-        row = decode_visit(words, names[arm])
+        row = decode_visit(words, name)
         lo, hi = row["edge_from_release"]
         release_lo, release_hi = row["release"]
         row.update(index=i, pad=pad, release_from_edge=[-hi, count_delta(release_hi, release_lo) - lo],
@@ -139,10 +178,14 @@ def decode(raw):
             proof = clock.unpack_from(raw, start + ROW.size + EXTRA.size)
             if shared_origin:
                 proof = (origin, *proof)
-            row.update(precise_clocks(row, proof))
+            coarse = fixed and group < len(fixed_trials) * PHASES
+            row.update(precise_clocks(row, proof, coarse=coarse))
             row["precise_valid"] &= proof[1] == group % PHASES
+            if fixed:
+                row["observer"] = "coarse" if coarse else "dense"
         rows.append(row)
-    return dict(mailbox=mailbox, precise=precise, version=version, profile=profile, count=count, expected=expected,
+    return dict(mailbox=mailbox, precise=precise, fixed=fixed, version=version, profile=profile,
+                count=count, expected=expected,
                 errors=errors, period=period,
                 source=source, code=code, release_pc=release_pc, dram_pc=dram_pc, offer_pc=offer_pc,
                 initial_ri=initial_ri, final_ri=final_ri, vi_before=video[:14], vi_after=video[14:],
@@ -231,7 +274,8 @@ def matched_probes(packet):
 
 def summarize(packet):
     if packet["precise"]:
-        print(f"SOP2 /{packet['profile']} {packet['count']}/{packet['expected']} visits, guest mask {packet['errors']:#x}")
+        name = "SOP1" if packet["fixed"] else "SOP2"
+        print(f"{name} /{packet['profile']} {packet['count']}/{packet['expected']} visits, guest mask {packet['errors']:#x}")
         groups = defaultdict(set)
         for r in packet["rows"]:
             if "slot" in r:

@@ -103,6 +103,7 @@ sbe_rsp_wait_end:
     .globl sbe_cpu, sbe_cpu_end, sbe_release_pc
     .globl sbe_cause_setup, sbe_cause_open, sbe_cause_branch, sbe_grid_runway_end, sbe_grid_positive
     .globl sbp_warm_end, sbp_launch, sbp_release_word, sbp_tail, sbp_terminal, sbe_edge_found
+    .globl sop_fixed_release, sop_fixed_quiet
 sbe_cpu:
     /* a0 capture, a1 target offset, a2 new BANK bit, a3 installed image. */
     addiu   $sp,$sp,-80
@@ -166,6 +167,7 @@ sbp_release_word:
     bltz    $t0,.Lrelease_poll
      nop
 .Lrelease_stamp:
+sop_fixed_release:
     mfc0    $t4,$9
 sbe_release_pc:
     sw      $t8,16($t7)
@@ -193,6 +195,7 @@ sbe_cause_branch:
     b       .Lterminal
      move   $t1,$zero
 .Lquiet:
+sop_fixed_quiet:
     mfc0    $t0,$9
     subu    $t0,$t0,$t6
     bltz    $t0,.Lquiet
@@ -429,7 +432,7 @@ sbp_condition_record:
 sbp_cpu_end:
 
     .globl sop_exact_reference,sop_exact_launch,sop_exact_store,sop_exact_end
-    .globl sop_exact_observer,smp_prepare,smp_observe,smp_end
+    .globl sop_exact_observer,smp_prepare,smp_observe,smp_end,sop_exact_route
     .globl smi_prepare,smi_address,smi_end,smp_address,smp_load
 sop_exact_reference:
     /* The taken edge branch reaches its target five clocks after the
@@ -509,9 +512,12 @@ sop_exact_launch:
     nop
     nop
     mfc0    $a1,$9
-    .rept 4
+    .rept 2
     nop
     .endr
+sop_exact_route:
+    nop
+    nop
     mfc0    $t4,$9
 sop_exact_store:
     sw      $t8,16($t7)
@@ -658,4 +664,43 @@ smi_address:
     move    $t9,$s6
     .balign 32
 smi_end:
+
+    .globl sop_fixed_coarse,sop_fixed_dense,sop_fixed_positive,sop_fixed_end,sop_fixed_count
+    /* The phase gate branches back to SOP1's unchanged Count/SW/SYNC/Count.
+       The detour after it takes the same 3/3 closing proof as SOP2. The
+       coarse arm returns to the original four-Count Cause grid. */
+sop_fixed_coarse:
+    mfc0    $a2,$9
+    nop
+    nop
+    mfc0    $a3,$9
+    b       swb_align_cause
+     addiu  $t6,$t5,SBE_QUIET_TAIL
+
+sop_fixed_dense:
+    mfc0    $a2,$9
+    nop
+    nop
+    mfc0    $a3,$9
+    b       sop_exact_observer
+     nop
+
+sop_fixed_positive:
+    /* The patched branch's delay slot samples Count five CPU clocks
+       after the positive iteration's closing Count. No memory access
+       or extra instruction enters the original polling loop. */
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$t6
+    bltz    $t0,1b
+     nop
+    sw      $a0,SOP_OPEN_FIRST($s0)
+    sw      $a1,SOP_OPEN_SECOND($s0)
+    sw      $a2,SOP_CLOSE_SECOND($s0)
+    sw      $a3,SOP_CLOSE_THIRD($s0)
+    b       .Lterminal
+     sw     $v1,SOP_CAUSE_FIRST($s0)
+    .balign 32
+sop_fixed_end:
+sop_fixed_count:
+    mfc0    $v1,$9
     .set pop

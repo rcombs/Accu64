@@ -8,18 +8,17 @@ enum {
     SRI_FORWARD = 11, SRI_REVERSE, SPS_FORWARD, SPS_REVERSE, SRL_FORWARD, SRL_REVERSE,
     SRP_FORWARD, SRP_REVERSE,
 };
+enum { SOP_FIXED_FORWARD = 0x1a, SOP_FIXED_REVERSE, SOP_COMPACT_REVERSE };
 static void sri_scope(struct accu_result *, unsigned);
 enum {
     SOP_MARKER, SOP_DRY, SOP_LEN_8, SOP_LEN_20, SOP_LEN_24, SOP_LEN_32,
     SOP_LEN_16, SOP_BUSY_24, SOP_DATA_24, SOP_ARMS,
 };
 static const int16_t sop_releases[] = {8, 10, 12};
-static const uint8_t sop_compact_pads[] = {0, 6, 12, SOP_MAX_PAD};
 static const uint8_t sop_slots[SOP_ARMS] = {
     [SOP_LEN_8] = 8, [SOP_LEN_16] = 16, [SOP_LEN_20] = 20,
     [SOP_LEN_24] = 24, [SOP_LEN_32] = 32, [SOP_BUSY_24] = 24, [SOP_DATA_24] = 24,
 };
-enum { SOP_COMPACT = SOP_BUSY_24 };
 
 struct sop_row {
     struct sbe_row tap;
@@ -56,7 +55,8 @@ static bool sop_patch(struct sop_row *row)
        release-relative slot is constant in dry and active visits. */
     imem[slots + SOP_MARKER_SLOT - row->pad] = *sbe_rsp_marker;
     if (arm >= SOP_LEN_8) {
-        row->slot = sop_slots[arm];
+        if (!row->slot)
+            row->slot = sop_slots[arm];
         imem[slots + row->slot] = swr_read(sop_kind(arm), 15);
     }
     /* The PC is twelve bits (RSP Programmer's Guide Table 4-7).
@@ -68,27 +68,12 @@ static bool sop_patch(struct sop_row *row)
     return *pc == entry;
 }
 
-static unsigned sop_observe(struct sop_row *row, const struct sbe_packet *packet, uint32_t idle_mi)
+static unsigned sop_grade_row(struct sbe_row *tap, const struct sbe_packet *packet, uint32_t idle_mi)
 {
-    if (!prepare(ADDRESS_LENGTH))
-        return BAD_SETUP;
-
-    struct sbe_row *const tap = &row->tap;
-    if (!sop_patch(row))
-        return BAD_SETUP;
-    volatile struct sbe_trace *const work = UncachedAddr(WORK);
-    *work = (struct sbe_trace){0};
-    /* Same copied and warmed CPU release and Cause loop as SWR1. All
-       setup and the SP primer complete before the BANK reference. */
-    ((sbe_run *)CODE)(work, tap->offset, tap->bank * BANK, CODE);
-    tap->trace = *work;
     unsigned errors = terminal_common(tap, packet->end_pc, SOURCE, tap->arm == SOP_DRY, true) |
                       launch_checks(tap, packet->initial_ri);
     if (tap->raw != (idle_mi | SWR_MI_SP) || tap->acked != idle_mi)
         errors |= SWR_BAD_MI;
-    if ((tap->trace.irq.hi - tap->trace.release.lo) % 4 != 1)
-        errors |= SWB_BAD_CAUSE_PHASE;
-
     if (tap->arm < SOP_LEN_8)
         return errors | (tap->sample == RESPONSE_SHAM_VALUE ? 0 : BAD_SHAM);
     switch (sop_kind(tap->arm)) {
@@ -99,6 +84,21 @@ static unsigned sop_observe(struct sop_row *row, const struct sbe_packet *packet
     default:
         return errors | (tap->sample == 0 || tap->sample == 0xff8 ? 0 : BAD_SAMPLE_LEN);
     }
+}
+
+static unsigned sop_observe(struct sop_row *row, const struct sbe_packet *packet, uint32_t idle_mi)
+{
+    if (!prepare(ADDRESS_LENGTH) || !sop_patch(row))
+        return BAD_SETUP;
+    struct sbe_row *const tap = &row->tap;
+    volatile struct sbe_trace *const work = UncachedAddr(WORK);
+    *work = (struct sbe_trace){0};
+    /* Same copied and warmed CPU release and Cause loop as SWR1. All
+       setup and the SP primer complete before the BANK reference. */
+    ((sbe_run *)CODE)(work, tap->offset, tap->bank * BANK, CODE);
+    tap->trace = *work;
+    const unsigned errors = sop_grade_row(tap, packet, idle_mi);
+    return errors | ((tap->trace.irq.hi - tap->trace.release.lo) % 4 == 1 ? 0 : SWB_BAD_CAUSE_PHASE);
 }
 
 static unsigned sop_order(unsigned expected, unsigned profile, unsigned cell)
@@ -184,11 +184,16 @@ static void sop_score_cuts(struct sbe_packet *packet, struct sop_row *rows)
 }
 
 #include "sp_word_offer_precise.inc"
+#include "sp_word_offer_fixed.inc"
 #include "sp_release_marker_phase.inc"
 
 static void sp_word_offer_phase(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
+    if (!profile || (profile >= SOP_FIXED_FORWARD && profile <= SOP_COMPACT_REVERSE)) {
+        sop_fixed(result, profile);
+        return;
+    }
     if (profile >= SMI_FIRST && profile <= SMI_LAST) {
         smp_scope(result, profile);
         return;
@@ -216,8 +221,8 @@ static void sp_word_offer_phase(struct accu_result *result)
     volatile const uint32_t *const ri = (void *)0xa4700010u;
     *mask = 0x5556;
 
-    const unsigned arms = profile ? SOP_ARMS : SOP_COMPACT;
-    const unsigned pads = profile ? SOP_MAX_PAD + 1 : ARRAY_COUNT(sop_compact_pads);
+    const unsigned arms = SOP_ARMS;
+    const unsigned pads = SOP_MAX_PAD + 1;
     const unsigned expected = 2 * arms * pads * ARRAY_COUNT(sop_releases);
     struct sbe_packet *const packet = &PACKET;
     struct sop_row *const rows = (void *)packet->rows;
@@ -269,7 +274,7 @@ static void sp_word_offer_phase(struct accu_result *result)
         const unsigned arm = cell / 2 % arms;
         const unsigned pad = group % pads;
         struct sop_row *const row = &rows[packet->count++];
-        row->pad = profile ? pad : sop_compact_pads[pad];
+        row->pad = pad;
         row->tap.offset = sop_releases[group / pads];
         row->tap.bank = (cell ^ group ^ arm) & 1;
         row->tap.arm = arm;
@@ -301,6 +306,8 @@ finished:
 static const struct accu_parameter_range sop_ranges[] = {
     {1, SRL_REVERSE, 1, "SP offer phase"},
     {SRP_FORWARD, SRP_REVERSE, 1, "SP length observation prefix"},
+    {SOP_FIXED_FORWARD, SOP_FIXED_REVERSE, 1, "SOP1 fixed-PC six-phase length cuts"},
+    {SOP_COMPACT_REVERSE, SOP_COMPACT_REVERSE, 1, "SOP1 Default cells in reverse order"},
     {SMI_FIRST, SMI_LAST, 1, "Exact phase"},
 };
 static const struct accu_parameters sop_parameters = {.ranges = sop_ranges, .range_count = ARRAY_COUNT(sop_ranges)};
