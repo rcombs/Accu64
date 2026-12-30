@@ -5045,3 +5045,64 @@ and the console overlap. The two disabled forward controls fail the
 existing interior timing grade with their functional guards intact.
 [Fixture](../si.md#direct-word-admission-and-reciprocal-recovery) ·
 [Exact ROMs, raw packets, and signed comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-write-admission-edge-587654f12374-scoped/README.md>)
+
+## SCT1 cached PIF saved-word turn
+
+#4065 selectors `0x04` and `0x08` each passed 840 visits on independent
+direct-SC64 NTSC boots. Each boot matched all 420 pairs by actual serial
+opening. Each also matched 419 by actual CPU/RCP phase within the pair.
+The exceptional cells remain in the raw packet and are excluded from
+the phase-matched contrasts below. Both boots retained the saved first
+PIF word `fe000000`, unchanged command bytes, fresh SI IRQ for each
+post and restored SI ownership. The first stamp after SW or NOP was
+one CPU clock after the slot on every visit.
+
+| LW spacing (Count) | SW minus sham, forward (CPU clocks) | SW minus sham, reciprocal (CPU clocks) |
+| ---: | ---: | ---: |
+| 64 | +3,168…+3,456 | +3,072…+3,360 |
+| 1,248 | +768…+1,056 | +864…+960 |
+| 1,416 | +384…+672 | +384…+672 |
+| 1,632 | 0…+288 | 0…+288 |
+| 1,728 | 0…+96 | −96…+96 |
+| 4,096 | −96…+96 | −96…+96 |
+
+The +1,440 Count cut also holds the CPU/RCP phase fixed across the
+step within each boot. Moving the store opening by six CPU clocks
+changes the LW opening residue from 7 to 13. The sham interval changes
+from 2,009 to 2,003 clocks and the posted interval changes from 2,489
+to 2,579 on both boots. The signed delay changes from +480 to +576
+with the same zero return residue.
+
+At +1,248 Count, three nearby store phases open the LW at serial
+residues 13, 18 and 23. On both qualified boots, the sham LW-to-use
+intervals are 2,003, 1,998 and 1,993 CPU clocks. The posted intervals
+are 2,867, 2,958 and 2,857. The signed delay goes from 864 to 960 and
+back to 864, with an unchanged return residue. This is a step in the
+absolute return slot with no SP execution, DMA, or new PIF command.
+The pilot tapes show that a matched opening does not uniquely
+determine which background eligibility path the PIF follows. At some
+cuts the extra period originates in the sham. At +1,368 Count, for
+example, moving from store phase 2 to 6 changes the sham interval by
++92 clocks and the posted interval by −4 clocks on both qualified boots.
+
+Ares a747 and Mupen m747 pass both final images. At a +64 Count
+opening they show +3,072…+3,456 clocks across both orders and retain
+the zero return residue at all cuts. On the CPU/RCP-matched reverse
+ares packet, +1,248 phase 11 gives +864 versus +960 on the console.
+Native comparisons with different realized CPU/RCP phases are retained
+as serial-phase comparisons. Neither native pair reproduces the
+qualified console's +1,248 phase 11 step. Ares reproduces the
++1,440 Count step in both orders, including the matching reverse RCP
+phase. Mupen measures +480 at both openings at its own fixed RCP phase.
+The grade uses the physical
+early-delay distinction and the serial lattice. The exact eligible background word and the
+corresponding IPL Reset state remain unresolved.
+
+The 48-visit Default case passed every phase and restoration check.
+Its cold scoped packet records 43.283 ms inside the test and the
+unselected-ROM USB preflight passed in 82.252 ms from RUN to TEST END,
+including dispatch and cleanup. The unchanged SNW1 /15c holdout
+passed all 896 visits on the same candidate.
+
+[Fixture](../si.md#cached-read-after-an-unchanged-pif-data-word-post) ·
+[ROMs, packets, native pins and paired observations](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-first-store-grid-271b5a21eb5a-scoped/README.md>)
