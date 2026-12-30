@@ -39,7 +39,8 @@ Exploratory measurements may remain observations where the evidence cannot
 yet support a repeatable verdict. Score the checks that are already qualified
 in the same workload or in a compact companion case.
 Use the [timing precision standard](#set-the-timing-contract) when designing
-the fixture and explaining its results.
+the fixture and explaining its results. Before submission,
+[challenge the scorer](#challenge-the-scorer) for each advertised effect.
 
 Apply the same qualification standard to every scored case, including cases
 selected outside Default. Default eligibility governs when a case runs
@@ -84,6 +85,47 @@ Use an independent result or an arithmetic-free body to measure observation
 overhead, vary the number of intervening slots, and drain the final result.
 Report the measured issue-to-use interval and identify any latency component
 that the available dependency or timer cannot resolve.
+
+### Challenge the scorer
+
+For each new or changed hardware check, answer these questions in the
+scoped qualification record. Cover the compact Default and expanded paths
+separately wherever their sampling or grading differs. A single sentence
+can cover a simple exact check.
+
+1. **What could a plausible implementation get wrong and still pass?**
+   Before the first run, name a counterexample for each claimed effect.
+   Consider a missing stall, instantaneous completion, constant latency,
+   a shifted phase, a lost whole period or two errors that cancel by the
+   final sample. Use a known emulator discrepancy when available.
+2. **Does the ROM reject it for the right reason?** Check a passing hardware
+   input and a failing counterpart. Use an existing same-ROM emulator result
+   or replay the ROM's grading logic offline with a changed copy of the
+   captured inputs. Keep independent phase witnesses and controls intact.
+   Change dependent taps and totals consistently. Identify the rejecting
+   visit and check that its failure reaches the final result row. A broken
+   guard, malformed packet or host-only mismatch cannot establish this.
+3. **How much of the effect is enforced?** Give the denominator for the
+   relevant visits. Separate exact results, bounded results, ambiguous
+   cases admitting multiple explanations, and unscored observations.
+   State how many visits actually exclude the counterexample. For example,
+   a check allowing either zero or three extra clocks at every crossing
+   would accept a machine that never stalls. Counts describe coverage only.
+4. **What limits the remaining checks?** Derive the legal outcomes for
+   each visit from the witnesses and precision available to the ROM.
+   Score exact subsets and reject impossible outcomes even in ambiguous
+   cases. If the wrong behavior still passes, try a tighter reference or
+   move a tap into an unambiguous interval. Record what you tried and the
+   remaining uncertainty. Limit the claim to what the verdict enforces
+   and keep unresolved distinctions observational.
+
+For example, [SMT1](qualification/memory-map.md#closed-slot-score-and-shifted-lw-pair)
+substituted quiet timing and the corresponding interior tap at the scorer
+input. Of 576 visits, exactly the 31 crossings that required a three-clock
+stall failed the aperture check.
+
+Summarize the counterexample, rejecting check, coverage and limits in the
+submission notes and link the evidence. Reuse scoped captures where possible.
 
 ### Default suite eligibility
 
