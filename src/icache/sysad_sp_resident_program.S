@@ -13,6 +13,10 @@
     .globl sps_prepare, sps_serial_reference
     .globl sps_probe_image, sps_probe_enter, sps_probe_patch, sps_probe_jump
     .globl sps_delay_loop, sps_issue_cut, sps_phase_offset, sps_serial_offset
+    .globl sps_route_prefix, sps_route_jump, sps_route_cut, sps_route_return
+    .globl sps_route_target_load, sps_route_prefix_load
+    .globl sps_probe_target_slot, sps_probe_observer_slot, sps_gate_prefix_slot
+    .globl sps_after_reference, sps_route_wait
 
     .macro count_three first,middle,last,gap=2
     mfc0   \first,$9
@@ -87,6 +91,7 @@ sps_phase_offset:
     ori    $t3,$zero,6
     divu   $zero,$t2,$t3
     mfhi   $t2
+sps_after_reference:
     addu   $a3,$t2,$t1
 .Lbank:
     sru_refresh_poll
@@ -141,6 +146,7 @@ sps_serial_offset:
     srl    $v0,$t4,1
     addu   $v0,$v0,$k0
     bal    .Lalign_serial
+sps_gate_prefix_slot:
      nop
 .Lopen:
     count_three $t0,$t1,$t2,4
@@ -263,6 +269,20 @@ sps_delay_loop:
      nop
 sps_issue_cut:
     mfc0   $v0,$9
+sps_route_prefix:
+    jr     $k0
+     nop
+sps_route_jump:
+    jr     $k1
+     sw    $a2,0($a1)
+sps_route_cut:
+    mfc0   $v0,$9
+    jr     $ra
+     ori   $t5,$zero,SPS_MARK
+sps_route_target_load:
+    lw     $k1,SPS_ROUTE_TARGET($s0)
+sps_route_prefix_load:
+    lw     $k0,SPS_ROUTE_PREFIX($s0)
 
     .balign 32
 sps_probe_image:
@@ -275,8 +295,10 @@ sps_probe_image:
     bne    $t0,$t1,1b
      nop
     li     $a0,SPS_PROBE_CODE
+sps_probe_observer_slot:
     addiu  $a0,$a0,sps_probe_enter-sps_probe_image
     lw     $t0,SPS_PROBE_RESUME($s0)
+sps_probe_target_slot:
     lw     $t2,SPS_PROBE_DELAY($s0)
     lw     $t3,SPS_PROBE_STAMP+8($s0)
     sync
@@ -320,5 +342,18 @@ sps_probe_enter:
     move   $t2,$a3
     jr     $a0
      move  $t5,$zero
+sps_route_return:
+    jr     $ra
+     ori   $t5,$zero,SPS_MARK
+sps_route_wait:
+    /* Set a minimum separation from the previous PIF read before
+       choosing a fresh BANK edge. Keep the exact serial phase gate. */
+1:  mfc0   $t0,$9
+    subu   $t0,$t0,$k0
+    sltiu  $t0,$t0,SPS_ROUTE_QUIET
+    bnez   $t0,1b
+     nop
+    j      SPS_RUNNER+.Lbank-sps_runner+4
+     lui   $t9,0xa470
     .org sps_probe_image+SPS_PROBE_BYTES
     .set pop

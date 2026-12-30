@@ -36,6 +36,11 @@
 #define SPS_PROBE_STAMP  132
 #define SPS_PROBE_CODE   0x801a6800
 #define SPS_PROBE_BYTES  0x200
+#define SPS_ROUTE_TARGET 144
+#define SPS_ROUTE_PREFIX 148
+#define SPS_ROUTE_BRANCH 0x20
+#define SPS_ROUTE_BODY   0x40
+#define SPS_ROUTE_QUIET  2048
 #define SPS_MARK         0x6f13
 
 #endif

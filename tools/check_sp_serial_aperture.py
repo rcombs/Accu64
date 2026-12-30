@@ -22,7 +22,10 @@ PERIOD = 96
 TIMING_MATCH = 8
 MASK = 0xffffffff
 REPLY, STATUS, INTERRUPT, READ_CUT, OFFER, TRANSLATED_REPLY, TRANSLATED_CUT = range(7)
+BRANCH, DELAY, TARGET, ROUTED_REPLY = range(7, 11)
 KINDS = ("reply", "SI_STATUS", "MI.SI", "read cut", "SW PC cut", "shifted reply", "shifted SW PC cut")
+AFTER_KINDS = (*KINDS, "branch PC cut", "SW PC cut", "target PC cut", "routed reply")
+ROUTES = ("cached/cached", "cached/IMEM", "IMEM/cached", "IMEM/IMEM", "IMEM/short IMEM", "IMEM prelude/cached", "IMEM SW then branch/cached", "IMEM SW then branch/IMEM")
 PLACES = ("cached", "imem")
 
 
@@ -43,7 +46,9 @@ def decode(data):
     header = HEADER.unpack_from(data)
     magic, version, profile, expected, count, flags, stride, origin = header[:8]
     appendix = HEADER.size + count * ROW.size
-    if (magic != 0x53505331 or version != 5 or profile not in (8, 9) or stride != ROW.size
+    after = version == 6
+    profiles, kinds = ((10, 11, 12, 13, 14, 15), AFTER_KINDS) if after else ((8, 9), KINDS)
+    if (magic != 0x53505331 or version not in (5, 6) or profile not in profiles or stride != ROW.size
             or not 0 <= count <= expected or len(data) != appendix + PROBE.size * count
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4066, profile, 0)):
         raise ValueError("invalid SPS1 aperture header")
@@ -51,23 +56,25 @@ def decode(data):
     for row, probe in zip(ROW.iter_unpack(data[HEADER.size:appendix]),
                           PROBE.iter_unpack(data[appendix:]), strict=True):
         place, store, slot, reads, gap, phase, error, kind = row[:8]
-        if place >= len(PLACES) or phase >= 6 or slot >= PERIOD or kind >= len(KINDS) or store > 1:
+        if place >= len(PLACES) or phase >= 6 or slot >= PERIOD or kind >= len(kinds) or store > 1 or (after and gap >= len(ROUTES)):
             raise ValueError(f"invalid SPS1 aperture visit {len(rows)}")
         bank, opening, closing = row[8:12], row[12:15], row[15:18]
         reference, followup = row[27:30], row[30:33]
         delay, *tap = probe
         valid = row[23] and not error
-        duration = open_clock = close_clock = offer = tap_issue = None
+        duration = open_clock = close_clock = offer = tap_issue = cut = None
         if valid:
             duration = span(opening, closing, start=2)
             open_clock = span(reference, opening, start=0) + 2 * ((opening[2] - opening[0]) & MASK)
             close_clock = open_clock + duration
             if kind in (OFFER, TRANSLATED_CUT):
                 offer = open_clock + 2 * ((row[19] - opening[2]) & MASK) - half(opening)
-            if kind in (STATUS, INTERRUPT):
+            if kind in (BRANCH, DELAY, TARGET):
+                cut = open_clock + 2 * ((row[19] - opening[2]) & MASK) - half(opening)
+            if kind in (STATUS, INTERRUPT, ROUTED_REPLY):
                 tap_issue = open_clock + span(opening, tap, start=2) + 7
         rows.append(dict(place=PLACES[place], store=store, window=slot, reads=reads, gap=gap, phase=phase,
-                         flags=error, kind=KINDS[kind], done=row[23], bank=bank, opening=opening, closing=closing,
+                         flags=error, kind=kinds[kind], done=row[23], bank=bank, opening=opening, closing=closing,
                          reference=reference, followup=followup, duration=duration, open_clock=open_clock,
                          actual_phase=(2 * (((opening[2] - origin) & MASK) % 3) + half(opening)) % 6 if valid else None,
                          close_clock=close_clock, open_slot=open_clock % PERIOD if valid else None,
@@ -76,6 +83,11 @@ def decode(data):
                          delay=delay, tap=tap, tap_issue=tap_issue, value=row[19], settled=row[24:27],
                          si=row[33], primed=row[18], marker=row[21], tags=row[22], follow_phase=span(
                              reference, followup) % PERIOD if valid else None))
+        if after:
+            rows[-1].update(route=ROUTES[gap], cut_bracket=None, cut_phase=None)
+            if cut is not None:
+                rows[-1]["cut_bracket"] = (cut, cut + 1)
+                rows[-1]["cut_phase"] = tuple((phase + stamp - open_clock) % 6 for stamp in (cut, cut + 1))
     return dict(mailbox=mailbox, profile=profile, expected=expected, count=count, flags=flags, origin=origin,
                 body=header[9:12], pif=header[19:], rows=rows)
 
@@ -91,9 +103,9 @@ def require_pass(report):
 
 
 def reciprocal(forward, reverse):
-    if (forward["profile"], reverse["profile"]) != (8, 9) or forward["pif"] != reverse["pif"]:
+    if (forward["profile"], reverse["profile"]) not in ((8, 9), (10, 11), (12, 13), (14, 15)) or forward["pif"] != reverse["pif"]:
         raise ValueError("expected reciprocal SPS1 aperture scopes with the same PIF seed")
-    keys = ("window", "kind", "place", "gap", "store", "phase")
+    keys = ("window", "kind", "place", "gap", "store", "phase", "delay")
     witnesses = ("done", "primed", "marker", "tags", "settled", "si")
     for a, b in zip(forward["rows"], reversed(reverse["rows"]), strict=True):
         if any(a[key] != b[key] for key in (*keys, *witnesses)):
@@ -105,6 +117,11 @@ def summarize(report):
           f'guest {report["mailbox"]["result"] if report["mailbox"] else "raw only"}')
     for k, count in sorted(Counter((r["kind"], r["flags"]) for r in report["rows"]).items()):
         print(*k, count)
+    if report["profile"] >= 10:
+        for key, count in sorted(Counter(
+                (r["route"], r["kind"], r["delay"], r["store"]) for r in report["rows"]).items()):
+            print(*key, count)
+        return
     for place in PLACES:
         print(place)
         for window in sorted({r["window"] for r in report["rows"]}):

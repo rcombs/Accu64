@@ -48,10 +48,8 @@ static unsigned aperture_rows(void)
     return count;
 }
 
-static void install_aperture(unsigned slot, bool tap)
+static void patch_serial_launch(uint32_t *image, unsigned slot)
 {
-    uint32_t image[(SPS_BODY_OFFSET + SPS_BODY_BYTES) / 4];
-    memcpy(image, sps_runner, sizeof image);
     uint32_t *const phase = image + (sps_phase_offset - sps_runner);
     uint32_t *const serial = image + (sps_serial_offset - sps_runner);
     /* The extra multiple of six keeps the numerator positive for the
@@ -61,6 +59,13 @@ static void install_aperture(unsigned slot, bool tap)
     *phase = (*phase & 0xffff0000u) | (180 - slot);
     const unsigned runway = slot < SPS_SERIAL_SLOT ? 2 * SPS_SERIAL_CYCLE : SPS_SERIAL_CYCLE;
     *serial = (*serial & 0xffff0000u) | (runway + slot - 8);
+}
+
+static void install_aperture(unsigned slot, bool tap)
+{
+    uint32_t image[(SPS_BODY_OFFSET + SPS_BODY_BYTES) / 4];
+    memcpy(image, sps_runner, sizeof image);
+    patch_serial_launch(image, slot);
     if (tap)
         memcpy(image + (sps_prepare - sps_runner), sps_probe_patch, sizeof sps_probe_patch);
     accu_install_code((void *)SPS_RUNNER, image, sizeof image);
@@ -121,20 +126,25 @@ static int offer_clock(const struct row *r)
     return r->place == IMEM ? imem[r->phase % 3] : 3 + translated(r->mode);
 }
 
-static int aperture_reply_clock(const struct row *r, int floor)
+static int serial_reference_correction(const struct row *r, int floor, bool allow_within_rcp_cycle)
 {
-    const int close = serial_close(r);
-    if (r->slot == SPS_SERIAL_SLOT && !translated(r->mode))
-        return close;
-
     /* In the shifted sweep the earlier reference can return one RCP
        cycle later relative to the serial wire. Both the main reply and
        independent readback then move together in the recorded epoch.
        Allow a correction only when both resolve the same displacement. */
-    const int offset = (close - floor + SPS_SERIAL_CYCLE) % SPS_SERIAL_CYCLE;
-    if ((offset == 3 || offset == SPS_SERIAL_CYCLE - 3) && serial_follow(r) == (unsigned)offset)
-        return close - (offset == 3 ? 3 : -3);
-    return close;
+    const int offset = (serial_close(r) - floor + SPS_SERIAL_CYCLE) % SPS_SERIAL_CYCLE;
+    const int shift = offset <= SPS_SERIAL_CYCLE / 2 ? offset : offset - SPS_SERIAL_CYCLE;
+    const int magnitude = shift < 0 ? -shift : shift;
+    if (magnitude <= 3 && (magnitude == 3 || allow_within_rcp_cycle) &&
+        serial_follow(r) == (unsigned)offset)
+        return shift;
+    return 0;
+}
+
+static int aperture_reply_clock(const struct row *r, int floor)
+{
+    const bool anchor = r->slot == SPS_SERIAL_SLOT && !translated(r->mode);
+    return serial_close(r) - (anchor ? 0 : serial_reference_correction(r, floor, false));
 }
 
 static void grade_aperture(struct accu_result *result, struct packet *p)
