@@ -6014,8 +6014,8 @@ leave the first internal IMEM response and register writeback
 clocks unresolved.
 
 Default and selector `0` run the 162-visit dependency matrix and
-the 78-visit response-shift matrix below. Selector `1` reverses
-both with the same exact grades. Use
+the response-shift and store-distance controls below. Selector `1`
+reverses the combined visit order with the same exact grades. Use
 `tools/check_sp_target_dependency.py --check` with the mailbox.
 [VR4300 Count, §6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164) ·
 [Console qualification](qualification/cpu.md#std1-sp-target-dependency-and-entry-phase).
@@ -6055,6 +6055,42 @@ This checks XOR directly, alongside the existing OR and ADDIU
 visitors. Select `2` or `3` for the 78-visit STS1 matrix alone
 and use `tools/check_sp_target_shift.py --check` to decode it.
 [Console qualification](qualification/cpu.md#sts1-posted-store-sp-response-shift)
+
+#### Separate operand release from enclosing span
+
+#4069 selectors `4/5` rotate the store through all six positions in
+the same cached prefix. The JR, its Count-reading delay slot, and the
+first instruction in the SP target stay fixed. A NOP prefix controls
+both the independent and immediate-OR targets at each of the six
+phases. Both the code and the guarded store destination can use
+either halted SP bank. The store destination is at offset `0x400`,
+and the instruction target starts at offset `0x800`. The fixture
+checks the posted word, adjacent guards, target text and restoration.
+
+The ROM checks the normalized first copy, both late words, the third
+target Count and the enclosing CPU clocks as one phase-matched tuple.
+At DMEM store distance four, phases 0 and 1 gain one Count in the
+immediate copy at the same enclosed span. The other half of the Count
+period exposes the residual in the late words at phases 3 and 4.
+Distance five retains the effect at phases 1 and 4. At distance six
+the DMEM store gives the NOP tuple in all six phases.
+
+The IMEM destination extends the observed response in both execution
+banks. Selectors `6/7` extend the fixed prefix to twelve instructions
+while holding the JR and target addresses fixed. Distance six is the
+overlap control. The launcher warms both prefix lines before the BANK
+guard and adds six Count ticks to normalize the twelve-slot opening.
+The IMEM store changes some tuples through distance nine. All six phases
+match the NOP tuple at distances ten through twelve. These comparisons
+place the sampled response and operand changes before the corresponding
+recorded stamps. The internal arbiter state remains unresolved.
+
+Default adds 84 visits to the original tuple checks. It covers DMEM
+distances four through six, the IMEM distance-one control, and an IMEM
+distance-nine/ten contrast with a twelve-slot NOP prefix. The same
+phase and BANK guards apply to each Default visit.
+[VR4300 write buffer and Count](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[Console qualification](qualification/cpu.md#sts1-operand-release-distance)
 
 ### Posted words before a demand I-cache refill
 
