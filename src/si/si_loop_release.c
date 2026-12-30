@@ -108,6 +108,61 @@ static void cleanup(void)
     }
 }
 
+static bool slr_prepare(struct accu_result *result, uint32_t *origin, uint32_t *starting_status,
+                        uint32_t saved[WORDS], unsigned bytes)
+{
+    owner = (struct slr_owner){0};
+    const unsigned caller_bytes = 4 * (slr_caller_end - slr_caller);
+    if (bytes > sizeof owner.imem || caller_bytes > SLR_CACHED - SLR_CALLER ||
+        !accu_guard_rcp_origin(origin) || accu_refresh_devices_busy()) {
+        accu_exact(result, BAD_SETUP, 0);
+        return false;
+    }
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    *starting_status = *si_status;
+    if ((*starting_status & (DMA_BUSY | IO_BUSY | SI_IRQ)) || (*mi & MI_SI)) {
+        accu_skip(result, 1);
+        return false;
+    }
+    owner.mask = *mi_mask;
+    owner.dram = *si_dram;
+    for (unsigned i = 0; i < WORDS; ++i)
+        saved[i] = pif[i];
+    if (saved[WORDS - 1] & 0xffu) {
+        accu_skip(result, 0x200u | (saved[WORDS - 1] & 0xffu));
+        return false;
+    }
+    if (!accu_probe_claim_sp_video(result))
+        return false;
+    owner.sp_video = true;
+    owner.owned = true;
+    owner.old = saved[1];
+    volatile const uint32_t *const imem = (void *)SLR_IMEM;
+    for (unsigned i = 0; i < bytes / 4; ++i)
+        owner.imem[i] = imem[i];
+    accu_on_cleanup(cleanup);
+    *mi_mask = 4;
+    __asm__ volatile("sync" ::: "memory");
+    if (!accu_probe_quiet_ntsc_video()) {
+        accu_exact(result, BAD_SETUP, 0);
+        return false;
+    }
+    accu_install_code((void *)SLR_CALLER, slr_caller, caller_bytes);
+    return true;
+}
+
+static unsigned slr_restore(const uint32_t saved[WORDS], unsigned bytes)
+{
+    cleanup();
+    bool restored = !owner.owned && !((*mi_mask ^ owner.mask) & MI_SI);
+    volatile const uint32_t *const imem = (void *)SLR_IMEM;
+    for (unsigned i = 0; i < bytes / 4; ++i)
+        restored &= owner.imem[i] == imem[i];
+    for (unsigned i = 0; i < WORDS; ++i)
+        restored &= pif[i] == saved[i];
+    return restored ? 0 : BAD_RESTORE;
+}
+
 static unsigned offset(const uint32_t *pc)
 {
     return 4 * (pc - slr_worker);
@@ -258,6 +313,7 @@ static void grade(struct accu_result *result, struct slr_packet *p)
 }
 
 #include "si_direct_write_pair.inc"
+#include "si_poll_phase.inc"
 
 static void si_loop_release(struct accu_result *result)
 {
@@ -270,46 +326,19 @@ static void si_loop_release(struct accu_result *result)
         direct_write_pair(result, argument);
         return;
     }
+    if (argument >= SLP_FORWARD && argument <= SLP_RECENT_REVERSE) {
+        slp_sweep(result, argument);
+        return;
+    }
     struct slr_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
     *p = (struct slr_packet){.magic = SLR_MAGIC, .version = 2, .parameter = argument};
-    owner = (struct slr_owner){0};
     const unsigned bytes = offset(slr_worker_end);
-    const unsigned caller_bytes = 4 * (slr_caller_end - slr_caller);
-    if (p->parameter > 1 || bytes > 0x400 || caller_bytes > SLR_CACHED - SLR_CALLER ||
-        !accu_guard_rcp_origin(&p->origin) || accu_refresh_devices_busy()) {
+    if (p->parameter > 1) {
         accu_exact(result, BAD_SETUP, 0);
         return;
     }
-    C0_WRITE_STATUS(C0_STATUS() & ~1u);
-    p->starting_status = *si_status;
-    if ((p->starting_status & (DMA_BUSY | IO_BUSY | SI_IRQ)) || (*mi & MI_SI)) {
-        accu_skip(result, 1);
+    if (!slr_prepare(result, &p->origin, &p->starting_status, p->saved, bytes))
         return;
-    }
-    owner.mask = *mi_mask;
-    owner.dram = *si_dram;
-    for (unsigned i = 0; i < WORDS; ++i)
-        p->saved[i] = pif[i];
-    if (p->saved[WORDS - 1] & 0xffu) {
-        accu_skip(result, 0x200u | (p->saved[WORDS - 1] & 0xffu));
-        return;
-    }
-    if (!accu_probe_claim_sp_video(result))
-        return;
-    owner.sp_video = true;
-    owner.owned = true;
-    owner.old = p->saved[1];
-    volatile const uint32_t *const imem = (void *)SLR_IMEM;
-    for (unsigned i = 0; i < bytes / 4; ++i)
-        owner.imem[i] = imem[i];
-    accu_on_cleanup(cleanup);
-    *mi_mask = 4;
-    __asm__ volatile("sync" ::: "memory");
-    if (!accu_probe_quiet_ntsc_video()) {
-        accu_exact(result, BAD_SETUP, 0);
-        return;
-    }
-    accu_install_code((void *)SLR_CALLER, slr_caller, caller_bytes);
     p->tag = p->saved[1] ^ SI_POSTED_TAG;
     p->offer_pc = offset(slr_store);
     p->poll_pc = offset(slr_poll);
@@ -328,15 +357,7 @@ static void si_loop_release(struct accu_result *result)
         if (r->failed & (BAD_SETUP | BAD_RESTORE))
             break;
     }
-    cleanup();
-    if (owner.owned || ((*mi_mask ^ owner.mask) & MI_SI))
-        p->flags |= BAD_RESTORE;
-    for (unsigned i = 0; i < bytes / 4; ++i)
-        if (owner.imem[i] != imem[i])
-            p->flags |= BAD_RESTORE;
-    for (unsigned i = 0; i < WORDS; ++i)
-        if (pif[i] != p->saved[i])
-            p->flags |= BAD_RESTORE;
+    p->flags |= slr_restore(p->saved, bytes);
     p->elapsed = TICKS_READ() - start;
     accu_exact(result, p->flags, 0);
     if (!p->flags) {
@@ -351,6 +372,10 @@ static const struct accu_parameter_range ranges[] = {
     {0, 1, 1, "Loop release and reply, forward and reciprocal"},
     {2, 3, 1, "Two direct words, forward and reciprocal with one CPU clock stagger"},
     {DWP_EDGE_FIRST, DWP_EDGE_LAST, 1, "Direct-word admission sweep, order crossed with CPU clock stagger"},
+    {SLP_FORWARD, SLP_REVERSE, 1, "Absolute IMEM SI poll count across one serial period"},
+    {SLP_TAP_FORWARD, SLP_TAP_REVERSE, 1, "Independent IMEM SI_STATUS and MI.SI release cuts"},
+    {SLP_CACHED_FORWARD, SLP_CACHED_REVERSE, 1, "Cached SW with the same IMEM SI poll and reply"},
+    {SLP_RECENT_FORWARD, SLP_RECENT_REVERSE, 1, "IMEM SI release with a recent reference read"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof ranges[0]};
 const struct accu_test_meta accu_meta_4059 = {.parameters = &parameters};

@@ -163,4 +163,68 @@ slr_move:
 slr_zero:
     move    $t1,$zero
 
+    .balign 32
+    .globl slp_worker, slp_worker_end, slp_store, slp_poll, slp_mask
+    .globl slp_branch, slp_reply, slp_read, slp_cut
+    .globl slp_skip, slp_copy_open, slp_status, slp_mi
+    .globl slp_cached, slp_cached_store, slp_cached_end
+slp_worker:
+    mfc0    $t0,$9
+slp_store:
+    sw      $a2,4($a1)
+    move    $t1,$zero
+    move    $t2,$zero
+slp_poll:
+    lw      $t1,0($s7)
+slp_mask:
+    andi    $t2,$t1,2
+slp_branch:
+    bnez    $t2,slp_poll
+     /* Count each issue without a fifth opcode. Signed overflow
+        returns a bounded fault through the guarded test runner. */
+     addi   $t8,$t8,1
+    mfc0    $t4,$9
+    move    $t3,$t0
+    jr      $a3
+     nop
+    .rept SLR_RUNWAY
+    nop
+    .endr
+slp_reply:
+    mfc0    $t5,$9
+slp_read:
+    lw      $v0,4($a1)
+    or      $v0,$v0,$zero
+    mfc0    $t6,$9
+    jr      $ra
+     nop
+    .balign 32
+slp_worker_end:
+
+slp_cut:
+    mfc0    $v0,$9
+slp_skip:
+    jr      $a3
+     nop
+slp_copy_open:
+    move    $t3,$t0
+slp_status:
+    lw      $v0,0($s7)
+slp_mi:
+    /* The PIF base is fixed, so the independent MI tap uses a
+       preloaded address in k1 instead of adding a timed MMIO setup. */
+    lw      $v0,0($k1)
+
+    .balign 32
+slp_cached:
+    /* The cached offer leaves through the same two IMEM instructions
+       as the IMEM offer. Both then use the same poll and reply PCs.
+       VR4300 UM §§3.2.3 and 12.5.4. */
+    li      $t2,SLR_IMEM+8
+    mfc0    $t0,$9
+    jr      $t2
+slp_cached_store:
+     sw     $a2,4($a1)
+slp_cached_end:
+
     .set pop
