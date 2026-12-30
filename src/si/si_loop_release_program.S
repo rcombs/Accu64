@@ -1,4 +1,5 @@
 #include "si_loop_release_layout.h"
+#include "si_word_edges_layout.h"
 #include "si_serial_phase.inc"
 #include "rdram/sru_refresh_poll.inc"
 
@@ -27,7 +28,9 @@ slr_caller:
      nop
     lw      $t0,SLR_WORKER($a0)
     li      $t1,SLR_CACHED
+    .globl slr_cached_size
     bne     $t0,$t1,.Lsettle
+slr_cached_size:
      addiu  $t1,$t0,slr_worker_end-slr_worker
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -226,5 +229,87 @@ slp_cached:
 slp_cached_store:
      sw     $a2,4($a1)
 slp_cached_end:
+
+    .balign 32
+    .globl swe_worker, swe_end, swe_store, swe_observe, swe_read
+    .globl swe_status, swe_mi, swe_sham, swe_cut
+swe_worker:
+    b       .Lswe_prior
+     nop
+    /* Preserve the cached SLP2 SW PC and its IMEM target at +8. */
+.Lswe_offer:
+    mfc0    $t0,$9
+    jr      $t2
+swe_store:
+     sw     $a2,4($a1)
+
+.Lswe_prior:
+    move    $t8,$ra
+    mfc0    $t3,$9
+    lw      $t9,8($a1)
+    or      $t9,$t9,$zero
+    mfc0    $t4,$9
+    li      $t2,SLR_IMEM+8
+    subu    $v1,$s4,$s3
+    addiu   $v1,$v1,-1
+    addu    $v1,$v1,$a3
+    srl     $v0,$v1,1
+    addu    $v0,$v0,$s3
+    li      $a3,SLR_CACHED
+    addiu   $a3,$a3,swe_observe-swe_worker
+    bal     .Lswe_gate
+     andi   $v1,$v1,1
+    b       .Lswe_offer
+     nop
+
+swe_observe:
+    /* The two IMEM instructions after SW redirect here without any
+       SI or MI access. Both gates are based on the original serial
+       reference, regardless of when the movable prior read returned.
+       VR4300 User's Manual §§6.3.3 and 12.5.4. */
+    move    $t2,$t0
+    subu    $v1,$s4,$s3
+    addiu   $v1,$v1,-1
+    addu    $v1,$v1,$k1
+    srl     $v0,$v1,1
+    addu    $v0,$v0,$s3
+    lui     $k1,0xa430
+    bal     .Lswe_gate
+     andi   $v1,$v1,1
+    si_count_taps $t5,$v1,$k0
+swe_read:
+    lw      $v0,4($a1)
+    or      $v0,$v0,$zero
+    si_count_taps $t6,$a1,$a3
+    /* This is the first data-memory traffic since the anchor LW. */
+    sw      $t9,SWE_PRIOR_VALUE($a0)
+    sw      $a2,SWE_STORE_CUT($a0)
+    sw      $v1,SWE_OPEN_MIDDLE($a0)
+    sw      $k0,SWE_OPEN_LAST($a0)
+    sw      $a1,SWE_CLOSE_MIDDLE($a0)
+    sw      $a3,SWE_CLOSE_LAST($a0)
+    move    $t0,$t2
+    b       .Lswe_return
+     move   $t1,$zero
+.Lswe_gate:
+    si_gate_count .Lswe_late
+.Lswe_late:
+    ori     $t1,$zero,1
+    sw      $t1,SWE_LATE($a0)
+.Lswe_return:
+    move    $ra,$t8
+    li      $t8,SLR_ITER_BASE
+    jr      $ra
+     nop
+    .balign 32
+swe_end:
+swe_status:
+    lw      $v0,0($s7)
+swe_mi:
+    lw      $v0,8($k1)
+swe_sham:
+    move    $v0,$zero
+swe_cut:
+    mfc0    $a2,$9
 
     .set pop

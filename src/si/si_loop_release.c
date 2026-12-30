@@ -314,6 +314,7 @@ static void grade(struct accu_result *result, struct slr_packet *p)
 
 #include "si_direct_write_pair.inc"
 #include "si_poll_phase.inc"
+#include "si_word_edges.inc"
 
 static void si_loop_release(struct accu_result *result)
 {
@@ -328,6 +329,10 @@ static void si_loop_release(struct accu_result *result)
     }
     if (argument >= SLP_FORWARD && argument <= SLP_RECENT_REVERSE) {
         slp_sweep(result, argument);
+        return;
+    }
+    if (argument == SWE_FORWARD || argument == SWE_REVERSE) {
+        swe_sweep(result, argument);
         return;
     }
     struct slr_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
@@ -376,6 +381,7 @@ static const struct accu_parameter_range ranges[] = {
     {SLP_TAP_FORWARD, SLP_TAP_REVERSE, 1, "Independent IMEM SI_STATUS and MI.SI release cuts"},
     {SLP_CACHED_FORWARD, SLP_CACHED_REVERSE, 1, "Cached SW with the same IMEM SI poll and reply"},
     {SLP_RECENT_FORWARD, SLP_RECENT_REVERSE, 1, "IMEM SI release with a recent reference read"},
+    {SWE_FORWARD, SWE_REVERSE, 1, "Independent cached-word SI release, IRQ and read recovery"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof ranges[0]};
 const struct accu_test_meta accu_meta_4059 = {.parameters = &parameters};
