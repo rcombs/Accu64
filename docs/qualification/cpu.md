@@ -10412,3 +10412,53 @@ The scoped archive on TAS-Mini is `sp-pif-serial-write-aperture-0ddd9f8f3f43-sco
 It retains the exact request, both scopes, the original missed
 gates and reference-shift captures, ROMs, host checks and native
 regrade.
+
+## SPS1 instruction supply across a neutral PIF write
+
+[SPS1 selectors 0x0a–0x0f](../cpu.md#instruction-supply-across-the-pif-write)
+passed reciprocal cold scopes on the original NTSC Expansion Pak
+console. Each IMEM or cached delay-slot order covered 2,016
+visits. Each SW-first order covered 1,440. The measured opening
+uses the guarded DPC origin and the preceding dependent PIF
+read, with separate RI BANK and Count brackets. Default and
+both parent aperture selectors passed their targeted runs.
+
+The IMEM delay-slot SW-PC cut moves from 61, 60, 62 CPU clocks
+with a cached destination to 119, 118, 120 with an IMEM
+destination. With the write before the branch, both routes
+measure the same 89, 88, 90 CPU clocks at the SW PC. The
+following IMEM branch cut in that SW-first case adds four
+clocks after a real store for either destination. The first
+target cut adds three clocks with the IMEM destination and
+zero clocks with the cached destination.
+
+The matched SW-first routes have the same 5,483- and
+5,579-clock early reply plateaus. The sampled step falls
+between projected offer clocks 153 and 156 in both orders.
+The independent
+register taps and the untapped data reply use the same
+cached gate in each route. The earlier 58-clock change in
+the delay-slot experiment changes the SW's phase relative
+to the serial slot. The SW-first control leaves the measured
+reply step in place despite the IMEM target delay.
+
+The preceding serial-reference age is at least 2,048 Count
+ticks before the fresh BANK poll. The earliest measured
+opening was 4,301 CPU clocks after that read, and the latest
+closing BANK age was 2,979 Count ticks against the 3,456-tick
+limit. Before this guard, three
+valid visits gave IO_BUSY at the +2,112-clock tap. Their
+opening was only 384, 420 or 576 clocks after the reference.
+The matched repaired visits preserve the same serial slots
+and tap times and report completion. The ROM keeps the
+absolute reply floors and projects reference displacements
+of at most three clocks only when the direct and independent
+follow-up reply agree.
+
+The sealed native regrade of the earlier `0x08/0x09` programs
+reproduced the matching offer cuts and early IMEM replies.
+The scoped archive on TAS-Mini is
+`sp-pif-after-offer-a2538b6e02aa-scoped`. It retains both
+instruction-supply implementations, the original-console
+packets and tested ROMs, the archived native evidence and
+the host checks.
