@@ -3597,6 +3597,39 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sml-forward.z64 1457 120
 
 [Original-console qualification](qualification/memory-map.md#sml1-sustained-sp-instruction-and-data-trains)
 
+#### First-store rotation and branch seam
+
+SML1 selectors `124/125` move the entire SW/SW/LW/LW group zero,
+one or two ordinary instructions later in each original 16-instruction
+trip. Selectors `126/127` apply the same rotations to the spaced group.
+The branch, delay instruction, target and data addresses are fixed in
+each loop. A 30-CPU-clock ordinary instruction moves the candidate
+first-store opening by 20 RCP slots. Each pair traverses the same
+coordinates in reciprocal order.
+
+Selectors `128/129` unroll the original spacing. In the straight image
+each branch executes as an ordinary ALU, followed by the original
+delay-slot ALU. The matched image substitutes a taken branch that
+targets the next sequential PC after the third trip's delay slot. The
+instruction PCs, stores, loads and return stay fixed between these two
+images. Selectors `12a/12b` target the first group's incoming aperture
+and the transition from the final trip to the return.
+
+Each active visit requires one rising BANK opportunity before the
+closing Count triplet. The guarded DPC reference identifies the opening
+phase, and four BANK markers on either side independently enclose the
+edge. The ROM checks the code, data guards, load results, trip counter,
+tag and device restoration. Quiet visits at all six phases must have
+their exact four-trip duration. Each active visit must have either
+that geometry's quiet cost or three additional CPU clocks. The version
+4 packet retains both Count taps, the BANK brackets and conditional
+cost bitset, with a four-byte layout record for each visit after the
+rows. The finer per-slot interpretation uses the independent clock fit.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sml-rotation.z64 1457 124
+```
+
 #### Single store and load at short separation
 
 SMT1 version 3 keeps the halted IMEM image at `0xa4001800` and the
