@@ -4427,6 +4427,25 @@ The addressed request SHA-256 is
 The exact ROMs, raw packets and per-visit grades are under
 `Accu64Validation/runs/sp-pause-edge-grade-scoped/`.
 
+### SPA1 phase-selectable launch at H_SYNC 2047
+
+A direct-cold `0x7c` compatibility capture completed the 3,093
+waveform. At H_SYNC 2,047, its first paused visit stopped in
+launch planning before the first counted instruction. The raw
+local witness replay shows that the nominal age of 420 CPU clocks
+offers only phases 1, 3 and 5 throughout the forecast. The
+adjacent age of 421 offers the requested phase 0. The ROM tries
+that adjacent age after the exact-age search fails, then grades
+the measured phase and edge with the existing aperture rule.
+
+The repaired forward and reverse scopes each pass both 72-visit
+waveforms on the original console. A diagnostic ROM deliberately
+selected the adjacent age for the originally blocked paused visit.
+That visit reported phase 0, an edge bracket of 839–840 half CPU
+clocks, and the exact 1,235-clock crossing. The failing packet,
+compiled planning replay, diagnostic ROM and repaired scopes
+are included in the [SLP1 qualification archive](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-horizontal-sustained-slip-d3108a0db2a9-qualified/README.md>).
+
 ## SPM1 short SP store across a paused horizontal edge
 
 Eight independent direct cold #1457 boots at H_SYNC 2047 passed all
@@ -5253,6 +5272,71 @@ the ROM, and the repeats take 2.31–2.81 seconds. The selectors are
 on demand. The existing #1457 parameter-zero control remains UIF1.
 
 [Scoped ROM, captures, affine fits and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-short-store-cluster-c39bef15-scoped/README.md>)
+
+## SLP1 alternating SP trips and horizontal carry
+
+[#1457 SLP1 selectors `0x142`–`0x147`](../memory-map.md#alternating-sp-trips-across-horizontal-opportunities)
+use a synthetic VR4300 program in stopped SP IMEM and guarded DMEM
+operands. Each waveform passed both traversals of the sustained
+matrix. It includes 1, 2, 4, 16, 64 and 256 observed horizontal
+crossings in the fetch-only and both mixed arms. The shift from
+H_SYNC 3,093 to 3,101 changes the relative phase at the second
+crossing. Each measured trip sequence is fixed at launch.
+
+The six original-console scopes passed all 708 visits. The short
+reciprocal runs each cover 194 visits and take 1.335–1.341 seconds
+inside the guest. The four 80-visit sustained runs take
+0.809–0.946 seconds. The ROM grades 155 exact durations. The
+scorer replay rejects 155 extra-stall substitutions, 23 omitted
+stalls and both reset-per-edge substitutions at the shifted
+cadence. The 553 other timing visits retain observations.
+
+At 3,101, forward visit 79 of `0x146` and reverse visit 0
+of `0x147` each require two three-clock delays. The visits
+cover both guard-relative BANK parities. The original
+console reports 8,950 CPU clocks for each. The model that
+resets phase at the next edge predicts 8,947. Substituting
+the coherent 8,947-clock closing triplet makes both
+ROM result rows fail their exact 8,950-clock grade.
+
+The recorded stock-waveform scout resolves the converse
+transition. It observes an opening bracket of 1,466–1,468
+half CPU clocks for its first edge and 13,383–13,385 for its
+second. That visit measures 8,947 CPU clocks. Resetting the displacement
+predicts 8,950. With the
+carried timing, the second opportunity lies clear of the stall
+aperture. The final stock captures retain their own intervals
+and avoid grading competing durations.
+
+At H_SYNC 3,101, the earlier local brackets often spanned the
+exposure boundary. Moving the four enabled witnesses later
+refines the independent edge brackets. At the targeted
+opening phase 4, both final qualifying two-edge visits put the
+first edge at 1,442–1,445 half CPU clocks. The resulting two
+positive increments follow from the measured clock and the
+SPA1 fetch exposure windows.
+
+The short scope during calibration records overlapping BANK brackets at
+the following long trip's pre-load cut, where both mixed arms
+place the prefix timestamp at 751–752 CPU clocks. In two
+overlapping post-consumer visits before the store, the independent
+arm's prefix timestamp is 837–838 clocks and the dependent arm's is
+843–844. Neighboring brackets also admit an earlier displacement.
+The ROM retains those mixed apertures without forcing an
+instruction-by-instruction attribution. The short register-only
+controls retain a three-clock increment in both the enabled and
+bounded refresh-paused visits.
+
+Both pinned ares and Mupen64Plus builds pass the short and
+two sustained forward profiles of the final ROM. The mixed
+sustained timings vary in regions with multiple admissible event
+trajectories. In the shifted 256-edge fetch-only holdout,
+hardware measures 96–120 extra CPU clocks and the pinned
+engines measure 9–21. Their matched first-edge brackets
+overlap and their last-edge brackets are disjoint. The 384-master-tick emulator difference in the
+earlier 1,007-interval boot observer remains unattributed.
+
+[Exact ROM, console and native receipts, and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-horizontal-sustained-slip-d3108a0db2a9-qualified/README.md>)
 
 ## RBS1 BANK visibility, halted IMEM fetch and PI publication
 
