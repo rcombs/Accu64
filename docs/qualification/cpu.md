@@ -10040,6 +10040,39 @@ XOR, dropped-store and third-stamp counterexamples.
 
 [ROMs, phase sweeps, native receipts and scorer challenges](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-target-response-shift-a8a11addb744-scoped/README.md>)
 
+### STS1 operand release distance
+
+The original console passed both 312-visit six-slot matrices, both
+180-visit release matrices, both 324-visit combined matrices and both
+78-visit original STS1 scopes. The #4068 holdout reproduced all 144
+archived phase-matched tuples. The unselected ROM ran compact #4069
+in 93.926 ms. The guarded DPC Count origin and the opening triplet
+identify all six launch phases. The BANK brackets overlap at each
+compensated phase, including between the six- and twelve-slot
+prefixes at the 36 matched distance-six and NOP visits in each order.
+
+At DMEM store distance four, phases 0 and 1 keep their independent
+span and increase the immediate copy from 16 to 17 Count. Phases 3
+and 4 show the residual in the late words. At distance five the
+corresponding pair is phases 1 and 4. Distance six gives the NOP tuple
+in both execution banks. The distance-one IMEM store gives more delay
+to both code banks. The normalized IMEM tuples still differ from NOP
+at distance nine and agree at every tested phase from ten through twelve.
+
+Replaying the guest scorer rejects a NOP operand at 16 of 36 equal-span
+DMEM visits in the six-slot matrix and six of 16 in Default. Swapping
+DMEM and IMEM store timing rejects 288/288 compared six-slot visits,
+80/168 release visits and 24/24 Default visits. An IMEM release by
+six slots rejects 40/84 release visits and 6/24 Default visits. At
+IMEM distance nine, phase 1, both retained emulators report a copy of
+16 Count instead of the original console's 17 with the same span,
+late and third stamps. Both fail the guest forwarding check there
+and pass the distance-ten counterpart. The guest grades each qualified
+tuple exactly. The common BANK age is bounded and the absolute epoch
+and internal arbiter interpretation remain observational.
+
+[Exact ROMs, raw captures, and final-verdict replays](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-operand-release-distance-5cfe6413a235-scoped/README.md>)
+
 ## SRW1 phase-matched CPU read-to-store handback
 
 [#4062 SRW1](../cpu.md#cpu-read-to-store-handback) passed all 1,800
