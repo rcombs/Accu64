@@ -2450,6 +2450,62 @@ python3 -B tools/scope_mailbox.py select accu64.z64 srw-posts.z64 4062 f
 python3 -B tools/check_sysad_demand_posts.py --check --json posts.json mailbox.bin
 ```
 
+#### Single-store turnaround to a cached demand
+
+#4062 SDT1 places one uncached SW or its ALU sham before a fixed
+slot at `0x801a63c0`. Selectors `0x13` and `0x14` use halted DMEM.
+Selectors `0x15` and `0x16` use a primed RDRAM row in a different
+bank from the cached demand. Each pair reverses the complete visit
+order. The gap grid covers 0–16, 20 and 48 CPU clocks. Moving the
+store within the warm ALU pad keeps the demand PC and nominal
+opening-to-demand span fixed.
+
+Independent Count cuts measure issue, recovery without a follower,
+and a later MI_VERSION read. The recovery arm ends after the use
+of an ALU, MI_VERSION, SP_STATUS, or clean cached LW result. The
+allocating SW uses the same recovery slots. The later arm adds
+two ALUs, then reads and consumes MI_VERSION. Together the guarded
+DPC origin and rising BANK bracket provide six measured opening
+phases. The issue cut supplies the phase for the isolated sham
+comparison. The recovery cut supplies the phase for the later
+read comparison.
+
+At gap zero the post-only cut still takes 80 CPU clocks. The
+reindexed recovery excess depends on the demand and sink as shown
+below. The first-zero triplets use the opening phase relative to
+the nominal post position. Each triplet repeats in the second
+Count half, and the immediately preceding clock still has a delay.
+
+| Earlier SW | Demand | Gap-zero excess | First zero, in CPU clocks |
+| --- | --- | ---: | --- |
+| DMEM | MI_VERSION | 9 / 9 / 8 | 8 / 9 / 8 |
+| DMEM | SP_STATUS, cached LW, allocating SW | 6 / 6 / 4 | 5 / 6 / 5 |
+| Open-row RDRAM | MI_VERSION | 15 / 15 / 14 | 14 / 15 / 14 |
+| Open-row RDRAM | SP_STATUS, cached LW, allocating SW | 12 / 12 / 10 | 11 / 12 / 11 |
+
+Cached LW recovers exactly 12 CPU clocks after SP_STATUS at every
+matched cut. Allocating SW adds three more clocks. Subtracting those
+isolated costs gives the same release curves for all three arms.
+Changing the earlier post from DMEM to open-row RDRAM shifts both
+release families by six clocks. The ALU recovery has zero excess,
+so its later MI_VERSION read can still see the older store. After
+an external demand recovers, the later read follows its isolated
+timing at the new phase.
+
+The ROM checks absolute spans and matched contrasts together with
+the cached-line tags, distinct bank primers, posted data and both
+sets of guards. The fixed audit reads the cached and uncached aliases
+before retiring the allocating-store line. The equal SP_STATUS and
+miss curves establish a shared CPU-visible release boundary. Separate
+command admission and transfer schedules can still fit those spans.
+[R4300 specification §5.7](https://ultra64.ca/files/documentation/silicon-graphics/SGI_R4300_RISC_Processor_Specification_REV2.2.pdf#page=35) ·
+[Original-console qualification](qualification/cpu.md#sdt1-single-store-turnaround)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sdt1.z64 4062 13
+python3 -B tools/check_sysad_demand_release.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin --json sdt1.json
+```
+
 #### Local register return after implicit writeback
 
 Selectors `RUN 4062 0000000d` and `RUN 4062 0000000e` run the clean and dirty
