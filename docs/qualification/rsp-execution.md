@@ -2202,6 +2202,49 @@ every verdict of the qualified parent. The final ROM comparison
 verified equal loaded segments, overlays and fixed PI payload
 placement apart from the displayed revision.
 
+## SVW1 posted stores and SP semaphore visibility
+
+Both [#1516 reciprocal scopes](../rsp.md#svw1-posted-stores-and-sp-semaphore-visibility)
+pass 1,216 visits on independent original NTSC SummerCart64 direct boots.
+Each boot records 608 two-reader visits, with exactly one zero return
+in each. The preserved RVP1 release store and Count stamps at
+`0x801a8150` use the observed empty-window VI transition and two
+release sleds. The launch brackets span 1–2 Count. The sampler
+keeps the CPU semaphore read at `0x801a863c` and the first RSP
+observation slot at IMEM `0x838`.
+
+| CPU offers | CPU adjacent-opening to return, clocks | First CPU win, semaphore-first, RSP delay slots | First new marker, semaphore-first, RSP delay slots |
+| --- | --- | --- | --- |
+| None | 35–36 | 89 / 90 | Always old |
+| One | 40–41 | 93 / 93 | 90 / 90 |
+| Two | 50–51 | 99 / 100 | 96 / 97 |
+| Four adjacent | 69–70 | 112 / 112 | 109 / 109 |
+| Four spaced | 35–36 | 89 / 90 | 65 / 65 |
+
+The pairs are kept by programmed release sled. There are 11
+posted-store visits with CPU win and the old marker across the
+two boots, all with the marker LW first. A pre-semaphore marker
+LW advances the CPU-win cut by two slots versus a semaphore-only
+replay at the same slot for one, two and four adjacent stores.
+The two-post marker-first row at delay 97 on the second sled
+returns old on one boot and new on the other, with a CPU win
+and overlapping launch brackets on both. Semaphore-first
+CPU-win cuts all see the new marker for posted stores. These
+observations bound endpoint visibility and leave CPU issue and
+peripheral admission unresolved.
+
+SEM1, RVP1, the original SWP1 scope and the SWR1 compact
+Default dispatch pass their existing checks. Current pinned
+ares a734 and Mupen m735 each pass all SEM1 and SVW1
+functional checks. Against the 1,216 forward console cells
+they differ on 12 and 112 winner classifications and on 138
+and 274 marker states, respectively. The older a649 and m648
+SWP1 timing mismatches reproduce from their archived packets.
+
+The addressed request SHA-256 is
+`a370bafe36a777b73dbd76cfd0e3606b2d027a08662953a2764b322f5177d1ee`.
+[Exact ROMs, raw packets and endpoint comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-sp-read-visibility-window-a370bafe36a7-scoped/README.md>)
+
 ## SYE1 SP yield across ERET and Status unmask
 
 [SYE1](../rsp.md#sp-yield-across-cpu-exception-return) passes
