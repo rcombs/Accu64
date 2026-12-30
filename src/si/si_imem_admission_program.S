@@ -6,7 +6,7 @@
     .set noat
     .section .rodata.accu64.after_scopes.final.480.si_imem_admission,"a",@progbits
     .balign 32
-    .macro ifa_run image,end
+    .macro ifa_run image,end,matched=0
     .balign 32
     .globl \image,\end
 
@@ -132,8 +132,23 @@
     lw      $t2,IFH_SUFFIXES($a0)
     addiu   $t2,$t2,1
     sw      $t2,IFH_SUFFIXES($a0)
+    .if \matched
+    bnez    $k0,.Lbank_ready\@
+     lw     $t0,IFH_EDGE_RI($a0)
+    /* The final serial word can fall just after the preceding
+       guard's BANK transition. Reuse the directly bracketed edge
+       only while a fresh RI read confirms its polarity and age. */
+    bne     $t0,$fp,.Lno_bank\@
+     lw     $t0,IFH_EDGE_HI($a0)
+    subu    $t0,$s3,$t0
+    sltiu   $t0,$t0,IFA_BANK_DEADLINE
+    beqz    $t0,.Lno_bank\@
+     nop
+.Lbank_ready\@:
+    .else
     beqz    $k0,.Lno_bank\@
      nop
+    .endif
     lw      $t0,IFH_FIXED_AGE($a0)
     beqz    $t0,.Lhave_age_mode\@
      sltiu  $t2,$s6,IFA_TARGET_LIMIT
@@ -176,6 +191,15 @@
     lw      $t2,IFH_LATE($a0)
     addiu   $t2,$t2,916
     subu    $a1,$t2,$t0
+    .if \matched
+    /* Fix the opening half before selecting the arm. The cached
+       launch later trades 87 dispatch clocks for guard-relative age. */
+    addu    $t2,$a1,$t1
+    andi    $t2,$t2,1
+    lw      $t3,IFM_HALF($a0)
+    bne     $t2,$t3,.Lreference_bad\@
+     nop
+    .endif
     b       .Lproject_age\@
      nop
 .Lfixed_age\@:
@@ -262,6 +286,9 @@
     /* This is the idle part of the cached guard cadence. End the
        poll well before the earliest next eligible PIF offer. */
     lw      $t0,IFH_SPARSE($a0)
+    .if \matched
+    and     $t0,$t0,$s6
+    .endif
     bnez    $t0,.Llimit\@
      nop
     move    $t1,$s2
@@ -273,7 +300,13 @@
     and     $t7,$t7,$t8
     bnez    $t7,2f
      subu   $t7,$t3,$s3
+    .if \matched
+    /* Leave over 160 CPU clocks before the earliest measured cached
+       offer cutoff. This poll ends before the next PIF load issues. */
+    sltiu   $t7,$t7,416
+    .else
     sltiu   $t7,$t7,IFH_POLL_AGE
+    .endif
     bnez    $t7,1b
      move   $t1,$t0
     b       .Llimit\@
@@ -291,6 +324,21 @@
      addiu  $s6,$s6,-1
 
 .Lfound\@:
+    .if \matched
+    bnez    $k0,1f
+     nop
+    lw      $t7,IFH_EDGE_LO($a0)
+    lw      $t9,IFH_EDGE_HI($a0)
+    lui     $t2,DLH_RI_BANK>>16
+    xor     $t8,$fp,$t2
+1:
+    lw      $t0,IFA_WORKER($a0)
+    li      $t2,IFA_CACHED
+    bne     $t0,$t2,2f
+     nop
+    addiu   $a1,$a1,87
+2:
+    .endif
     sw      $a1,IFH_AGE($a0)
     sw      $v1,IFH_POSITION($a0)
     sw      $s6,DLH_STEPS($a0)
@@ -347,6 +395,9 @@
 .Lfirst_return\@:
     sw      $t2,IFA_ENTRY($a0)
     sw      $t3,IFA_USE($a0)
+    .if \matched
+    sw      $t1,IFM_DEPENDENT($a0)
+    .endif
     addiu   $a2,$a0,DLH_VISITS
     b       .Lsave_sample\@
      nop
@@ -434,6 +485,26 @@
     .endm
 
     ifa_run ifh_image,ifh_image_end
+    ifa_run ifm_image,ifm_image_end,1
+
+    /* Keep the PFR1 entry, offer, dependent copy and return at their
+       original PCs. Stamp the JR delay slot so it stays in the same
+       fetch block after the dependent copy. */
+    .globl ifm_workers
+    .balign 32
+ifm_workers:
+    .irp real,0,1
+    mfc0    $t2,$9
+    .if \real
+    lw      $v0,0($s1)
+    .else
+    or      $v0,$a2,$zero
+    .endif
+    or      $t3,$v0,$zero
+    jr      $ra
+     mfc0   $t1,$9
+    .balign 32
+    .endr
 
     .globl ifa_dispatch
     .balign 32

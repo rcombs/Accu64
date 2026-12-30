@@ -15,11 +15,11 @@ META = Struct(">20I")
 LIVE = Struct(">188I")
 TIMING = Struct(">7I")
 STRIDES = {version: META.size + LIVE.size + (TIMING.size if version >= 2 else 0)
-           for version in range(1, 14)}
+           for version in range(1, 15)}
 HORIZONTAL_HEADER = Struct(">4I2i6I")
 HORIZONTAL_MARKER = Struct(">9I")
 HORIZONTAL_LAYOUT = {3: (16, 20), 4: (12, 40), 8: (12, 40), 9: (16, 40),
-                     11: (12, 40), 12: (16, 40), 13: (16, 40)}
+                     11: (12, 40), 12: (16, 40), 13: (16, 40), 14: (33, 0)}
 LONG_HEADER = Struct(">6I")
 LONG_MARKS = 48
 QUIET_HEADER = Struct(">4I2i")
@@ -64,13 +64,16 @@ def decode(raw):
     magic, version, profile, stride, count, flags, elapsed, htotal = HEADER.unpack_from(raw)
     start = HEADER.size + 128 + WITNESS.size
     horizontal = version in HORIZONTAL_LAYOUT
+    matched = version == 14
     quiet = version in (5, 6, 7, 10)
     searches = version >= 7
     attempt = ATTEMPT if version >= 10 else ATTEMPT_SCOUT
     search_bytes = 4 + ATTEMPTS * attempt.size
     quiet_header = QUIET_SCOUT_HEADER if version == 5 else QUIET_HEADER
     cut_rows, markers = HORIZONTAL_LAYOUT.get(version, (0, 0))
-    cut_bytes = HORIZONTAL_HEADER.size + markers * HORIZONTAL_MARKER.size + (WITNESS.size if version >= 4 else 0)
+    cut_bytes = QUIET_HEADER.size if matched else HORIZONTAL_HEADER.size + markers * HORIZONTAL_MARKER.size
+    if version >= 4:
+        cut_bytes += WITNESS.size
     stored_rows = cut_rows if horizontal else QUIET_ROWS if quiet else count
     expected_size = start + stored_rows * stride
     if horizontal:
@@ -81,8 +84,12 @@ def decode(raw):
     if searches:
         expected_size += stored_rows * search_bytes
     long_start = expected_size
-    long_bytes = LONG_HEADER.size + LONG_MARKS * HORIZONTAL_MARKER.size
-    if version == 13:
+    long_marks = 72 if matched else LONG_MARKS
+    long_bytes = LONG_HEADER.size + long_marks * HORIZONTAL_MARKER.size
+    if matched:
+        expected_size += stored_rows * long_bytes
+        profiles = (0x1E0, 0x1E4)
+    elif version == 13:
         expected_size += stored_rows * long_bytes
         profiles = (0x1C0, 0x1C4)
     else:
@@ -98,7 +105,7 @@ def decode(raw):
         offset = start + i * stride
         arm, position, age, error, failure, phase, *bus = META.unpack_from(raw, offset)
         payload, steps, history, ri, paused, pause, resume, origin, *words = LIVE.unpack_from(raw, offset + META.size)
-        bank_lo, bank_old, bank_next, bank_hi, bank_new, store_close, tag_before, tag_after, entry, use, pc, _ = words[168:]
+        bank_lo, bank_old, bank_next, bank_hi, bank_new, store_close, tag_before, tag_after, entry, use, pc, dependent = words[168:]
         guards = [dict(close=words[4 * j:4 * j + 3], data=words[4 * j + 3])
                   for j in ((steps + k + 1) % 32 for k in range(32))]
         reference = guards[-1]["close"]
@@ -125,10 +132,24 @@ def decode(raw):
                          expected_close_clocks=expected,
                          worker_entry_count_from_open=(entry - samples[0]["open"][0]) % MODULO,
                          guards=guards, samples=samples))
+        if matched:
+            cell = stored_rows - 1 - i if profile == 0x1E4 else i
+            rows[-1].update(treatment=cell // 3, dependent=dependent,
+                            dependent_count_from_open=(dependent - samples[0]["open"][0]) % MODULO)
     if horizontal:
         offset = start + cut_rows * stride
         for i, row in enumerate(rows):
             location = offset + i * cut_bytes
+            if matched:
+                lo, hi, ri, grade, goal_lo, goal_hi = QUIET_HEADER.unpack_from(raw, location)
+                store_lo, confirmed, store_hi, _, _ = row["bank"]
+                row["horizontal"] = dict(pre_bank=(lo, hi, ri), target=(goal_lo, goal_hi),
+                                         coarse_target=bool(grade & 1), quiet_first_scored=bool(grade & 2),
+                                         guard_serial_delay_cpu=None if grade & 4 else grade >> 8,
+                                         reused_store_bracket=(not row["error"] and (store_lo, store_hi) == (lo, hi)
+                                                               and signed(confirmed - hi) > 0),
+                                         witness=WITNESS.unpack_from(raw, location + QUIET_HEADER.size))
+                continue
             lo, hi, ri, late, goal_lo, goal_hi, begin, marked, *anchor = HORIZONTAL_HEADER.unpack_from(raw, location)
             if marked > markers:
                 raise ValueError("Invalid horizontal marker count")
@@ -165,13 +186,14 @@ def decode(raw):
                         raise ValueError("Invalid acquisition rejection reason")
                     record.update(last_rejection=REJECTIONS[reason], rejected_guard=stamp if reason else None)
                 row["acquisition"].append(record)
-    if version == 13:
+    if version in (13, 14):
         for i, row in enumerate(rows):
             location = long_start + i * long_bytes
             begin, marked, *anchor = LONG_HEADER.unpack_from(raw, location)
-            if marked > LONG_MARKS:
+            if marked > long_marks:
                 raise ValueError("Invalid long BANK marker count")
             row["horizontal"]["long"] = dict(begin=begin, anchor=anchor,
+                group_offsets=(0, 31, 1024) if matched else (0, 1024),
                 markers=[HORIZONTAL_MARKER.unpack_from(raw, location + LONG_HEADER.size + j * HORIZONTAL_MARKER.size)
                          for j in range(marked)])
     outcome = "failed" if flags & ~INCOMPLETE else "incomplete" if flags else "complete"

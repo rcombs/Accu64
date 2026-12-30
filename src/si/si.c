@@ -1994,6 +1994,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {PFR_FORWARD, PFR_REVERSE, 4, "Settled PIF reads"},
     {SRT_FORWARD, PUI_REVERSE, 4, "SI serial"},
     {PXV_FORWARD, PXV_REVERSE, 4, "PIF first variable interrupt offer"},
+    {IFM_FORWARD, IFM_REVERSE, 4, "PIF matched IMEM turn"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2581,7 +2582,8 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
         return;
     }
     if ((profile >= IFA_FORWARD && profile <= IFE_REVERSE) ||
-        profile == IFL_ACTIVE_FORWARD || profile == IFL_ACTIVE_REVERSE) {
+        profile == IFL_ACTIVE_FORWARD || profile == IFL_ACTIVE_REVERSE ||
+        profile == IFM_FORWARD || profile == IFM_REVERSE) {
         si_imem_admission(result, profile);
         return;
     }
