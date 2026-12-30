@@ -136,9 +136,14 @@ def main():
     run.add_argument("--port", required=True)
     run.add_argument("--timeout", type=int, default=120)
     for command in (prepare, run):
-        command.add_argument("--continuous", action="store_true", help="select the continuous Count #1355/0x31 scope")
+        profiles = command.add_mutually_exclusive_group()
+        profiles.add_argument("--continuous", action="store_true", help="select the continuous Count #1355/0x31 scope")
+        profiles.add_argument("--handoff", choices=("forward", "reverse"), help="select the BFH1 copy replay order")
     args = parser.parse_args()
-    args.selection = CONTINUOUS_SCOPE if args.continuous else SCOPE
+    if args.handoff:
+        args.selection = (1355, {"forward": 0x4d, "reverse": 0x4e}[args.handoff])
+    else:
+        args.selection = CONTINUOUS_SCOPE if args.continuous else SCOPE
     try:
         template = args.template.read_bytes()
         if args.command == "prepare":

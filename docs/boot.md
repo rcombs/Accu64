@@ -962,6 +962,11 @@ boots with forward/reverse replay order crossed. Replay timing, inferred
 slots, and phase variation are observational. The guest verdict checks
 the copy, chronology, quiet devices and timer effects.
 
+Use `tools/capture_boot_pi_header_slope.py` with `--handoff forward` or
+`--handoff reverse` for the header arms and `--continuous` for the `31`
+controls. The capture helper verifies the delivered cartridge against
+the requested header, reference body and scope selector.
+
 ~~~sh
 python3 -B tools/check_boot_first_handoff.py \
     base-forward/mailbox.bin lat-reverse/mailbox.bin \
