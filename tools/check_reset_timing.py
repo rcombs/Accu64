@@ -30,6 +30,12 @@ CADENCE = Struct(">70I")
 TAIL_GRID_SETTLED = Struct(">29I")
 TAIL_GRID_EPOCH = Struct(">5I")
 TAIL_GRID_CASES = {0xA8: 896, 0xA9: 920, 0xAA: 944, 0xAB: None}
+STORE_GRID_DWELLS = {0xAF + i: 324 + 6 * i for i in range(8)}
+STORE_GRID_STATUS = {0xB7: 0, 0xB8: 342, 0xB9: 366}
+STORE_GRID_NO_EARLY = 0xBA
+STORE_GRID_EARLY_LW = 0xa40015c8
+STORE_GRID_SW = 0xa40015d0
+STORE_GRID_FIRST_STATUS = (0x0480001a, 0xa40015dc)
 CADENCE_DWELLS = {0x98: 0, 0x99: 0, 0x9A: 360, 0x9B: 408}
 LONG_CADENCE = Struct(">49I")
 LONG_CASES = (0x9C, 0x9D)
@@ -140,7 +146,8 @@ def decode(raw):
     reply_relay = reply_case is not None and reply_case[1] == 4
     phase_case = phase_setting(profile)
     pair_case = PAIR_CASES.get(profile)
-    tail_grid = profile in TAIL_GRID_CASES
+    tail_grid = (profile in TAIL_GRID_CASES or profile in STORE_GRID_DWELLS
+                 or profile in STORE_GRID_STATUS or profile == STORE_GRID_NO_EARLY)
     entry_case = profile in ENTRY_CASES
     cadence_case = profile in CADENCE_DWELLS
     long_case = profile in LONG_CASES
@@ -489,14 +496,28 @@ def decode_pair(raw, setting, first_ipl3, failed):
     return pair
 
 
+def tail_grid_plan(profile):
+    """Expected EPCs and selected handler deadlines for this warm visitor."""
+    if profile == 0xAB:
+        return [(REPLY_TAIL[1], 0), (RELOCATION[1], 0)], RELOCATION[0]
+    plan = [(REPLY_TAIL[1], 0)]
+    if profile != STORE_GRID_NO_EARLY:
+        plan.append((STORE_GRID_EARLY_LW, 0))
+    store = STORE_GRID_DWELLS.get(profile, STORE_GRID_STATUS.get(profile, 0))
+    plan.append((STORE_GRID_SW, store))
+    if profile in STORE_GRID_STATUS:
+        return [*plan, (STORE_GRID_FIRST_STATUS[1], 0)], STORE_GRID_FIRST_STATUS[0]
+    return [*plan, (REPLY_READ[1], TAIL_GRID_CASES.get(profile, 896)),
+            (REPLY_NEXT_WRITE[1], 0)], REPLY_NEXT_WRITE[0]
+
+
 def decode_tail_grid(raw, profile, first, failed):
-    deadline = TAIL_GRID_CASES[profile]
+    plan, final = tail_grid_plan(profile)
     *records, hits, initial, exit_ops = PHASE.unpack_from(raw, PACKET.size)
     epoch_offset = PACKET.size + PHASE.size
     epoch = dict(zip(("entry", "cause", "epc", "status", "leave"), TAIL_GRID_EPOCH.unpack_from(raw, epoch_offset)))
-    count = 2 if deadline is None else 5
     stages = [dict(zip(("entry", "cause", "epc", "status", "leave"), records[i:i+5]))
-              for i in range(0, 5 * count, 5)]
+              for i in range(0, 5 * len(plan), 5)]
     def train(offset):
         start, *words = TAIL_GRID_SETTLED.unpack_from(raw, offset)
         closes = [words[i:i+3] for i in range(0, 24, 3)]
@@ -512,7 +533,9 @@ def decode_tail_grid(raw, profile, first, failed):
     warm_offset = epoch_offset + TAIL_GRID_EPOCH.size
     warm = train(warm_offset)
     settled = train(warm_offset + TAIL_GRID_SETTLED.size)
-    grid = dict(deadline=deadline, hits=hits, initial_watchlo=initial, instructions_before_eret=exit_ops,
+    dwell = dict(plan)
+    grid = dict(deadline=dwell.get(REPLY_READ[1]), store_deadline=dwell.get(STORE_GRID_SW),
+                hits=hits, initial_watchlo=initial, final_watchlo=final, instructions_before_eret=exit_ops,
                 stages=stages, epoch=epoch, warm=warm, settled=settled)
     if not failed:
         residue = warm["close_grid_cpu_mod96"]
@@ -520,14 +543,16 @@ def decode_tail_grid(raw, profile, first, failed):
         first_close_unwrapped = warm["start"] + elapsed(first_close, warm["start"])
         for hit, nxt in zip(stages, [*stages[1:], {"entry": first}]):
             hit["body_count"] = elapsed(hit["leave"], hit["entry"])
+            hit["entry_to_next_count"] = elapsed(nxt["entry"], hit["entry"])
             hit["leave_to_next_count"] = elapsed(nxt["entry"], hit["leave"])
             hit["leave_count_residue_mod48"] = hit["leave"] % 48
             # The next natural access cannot take its precise Watch until
             # the fixed store/SYNC/ERET exit tail finishes.
             hit["eret_after_leave_bounds_count"] = [2, hit["leave_to_next_count"]]
             if residue is not None:
-                lower = 2 * (first_close_unwrapped - elapsed(first_close, hit["leave"]))
-                hit["leave_vs_warm_close_cpu_mod96"] = [(lower + half - residue) % 96 for half in (0, 1)]
+                for edge in ("entry", "leave"):
+                    lower = 2 * (first_close_unwrapped - elapsed(first_close, hit[edge]))
+                    hit[f"{edge}_vs_warm_close_cpu_mod96"] = [(lower + half - residue) % 96 for half in (0, 1)]
     return grid
 
 
@@ -905,14 +930,12 @@ def check_pair(packet):
 
 def check_tail_grid(packet):
     grid = packet["tail_grid"]
-    deadline = grid["deadline"]
-    expected, final_watchlo = [REPLY_TAIL[1], RELOCATION[1]], RELOCATION[0]
-    if deadline is not None:
-        expected = [REPLY_TAIL[1], 0xa40015c8, 0xa40015d0, REPLY_READ[1], REPLY_NEXT_WRITE[1]]
-        final_watchlo = REPLY_NEXT_WRITE[0]
+    plan, final_watchlo = tail_grid_plan(packet["profile"])
+    expected = [epc for epc, _ in plan]
     check_phase_hits(packet, grid, expected, final_watchlo)
-    if deadline is not None and grid["stages"][3]["body_count"] < deadline:
-        raise ValueError("RIT1 final PIF read deadline failed")
+    for hit, (_, deadline) in zip(grid["stages"], plan):
+        if hit["body_count"] < deadline:
+            raise ValueError("RIT1 warm serial grid handler deadline failed")
     epoch, warm = grid["epoch"], grid["warm"]
     first = packet["ipl3"]["first"]
     before = packet["ipl3"]["before_count_reset"]

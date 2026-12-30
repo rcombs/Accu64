@@ -1932,7 +1932,7 @@ ID | Test | Run | Registration
 4054 | pi.runtime-word-slopes (CPU clocks) | [`pi_word_slopes`](../src/icache/ifetch_pi_word_slopes.inc#L218) | [`ifetch_pi_word_slopes.inc`](../src/icache/ifetch_pi_word_slopes.inc#L281)
 4055 | pi.odd-latency-sp-return (CPU clocks) | [`sor_test`](../src/icache/ifetch_sp_odd_return.inc#L192) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L721)
 4056 | cpu.sp-store-count-publication (CPU clocks) | [`scp_test`](../src/icache/ifetch_sp_count_publication.inc#L204) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L723)
-4057 | cpu.physical-reset-witness | [`reset_timing`](../src/boot/reset_timing.c#L1586) | [`reset_timing.c`](../src/boot/reset_timing.c#L1696)
+4057 | cpu.physical-reset-witness | [`reset_timing`](../src/boot/reset_timing.c#L1625) | [`reset_timing.c`](../src/boot/reset_timing.c#L1738)
 4058 | cpu.imem-watch-return-brackets (Count) | [`ipl_watch_return`](../src/boot/ipl_watch_return.c#L313) | [`ipl_watch_return.c`](../src/boot/ipl_watch_return.c#L410)
 4059 | si.direct-word-loop-release (Count) | [`si_loop_release`](../src/si/si_loop_release.c#L262) | [`si_loop_release.c`](../src/si/si_loop_release.c#L361)
 4061 | cpu.store-width-to-read (CPU clocks) | [`sysad_width_read`](../src/icache/sysad_width_read.c#L421) | [`sysad_width_read.c`](../src/icache/sysad_width_read.c#L502)
