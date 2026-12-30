@@ -1609,7 +1609,7 @@ ID | Test | Run | Registration
 2443 | rdp.dirty-pair-raster-service | [`pair_fixture`](../src/rdp/rdp_crossed_pressure.c#L765) → [`run_fixture`](../src/rdp/rdp_crossed_pressure.c#L682) | [`rdp_crossed_pressure.c`](../src/rdp/rdp_crossed_pressure.c#L779)
 2444 | cpu.resident-lw-register-jump (CPU clocks) | [`resident_lw_jump`](../src/memory/resident_lw_jump.c#L157) | [`resident_lw_jump.c`](../src/memory/resident_lw_jump.c#L204)
 2445 | cpu.interleaved-pointer-dirty-walk (CPU clocks) | [`interleaved_dirty_walk`](../src/dcache/interleaved_dirty_walk.inc#L371) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L485)
-2446 | cpu.first-dirty-pair-history (CPU clocks) | [`first_dirty_pair_history`](../src/dcache/first_dirty_pair_history.inc#L228) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L487)
+2446 | cpu.first-dirty-pair-history (CPU clocks) | [`first_dirty_pair_history`](../src/dcache/first_dirty_pair_history.inc#L341) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L487)
 2447 | cpu.dirty-walk-recurrence (CPU clocks) | [`dirty_walk_recurrence`](../src/dcache/dirty_walk_recurrence.inc#L156) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L489)
 2448 | cpu.dcache-dense-word-origin (Count) | [`dwo_test`](../src/dcache/dcache_dense_word_origin.inc#L179) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L29)
 2449 | cpu.dirty-walk-line-crossing (CPU clocks) | [`dirty_walk_line`](../src/dcache/dirty_walk_line.inc#L377) | [`cross_dirty_store.c`](../src/dcache/cross_dirty_store.c#L491)

@@ -7457,15 +7457,24 @@ in opposite orders. Default runs the compact phase-zero cohort.
 **#2446 FDH1** keeps IPD1's resident walkers, three spill NOPs and
 zero extra slots before SW A. The measured SW A and LW B stay at
 `0x801a667c` and `0x801a6690`. Separate visits close after SW A,
-after LW B, after one complete iteration, or after two. The ROM
-captures both Count halves in reciprocal order with a resident control
-for each dirty visit. Prepared and final tags, backing before explicit
-writeback, and settled line and spill contents guard the comparison.
+after LW B, after one complete iteration, or after two. Prepared and
+final tags, backing before explicit writeback, and settled line and
+spill contents guard the comparison.
 
 Before preparing the pair, the installed worker writes back and
 invalidates both cache indices and reads the two uncached lines in
 order. Each measured edge falls inside the active line range. The
 empty-window control uses the same range of line numbers.
+
+The opening Count triplet labels all six CPU residues relative to
+the guarded DPC origin. A separate triplet records the phase before
+preparing A and B. The reciprocal traversal shifts that incoming
+phase by one clock in Default and by five clocks in the expanded
+scopes at each matched launch phase. A rising BANK
+bracket after the timed body and cache witnesses gives a separate
+refresh reference. The ROM requires intersecting line-relative
+opening and BANK apertures for every resident/dirty pair and for
+the original one-versus-two-iteration comparison.
 
 The last deliberate uncached read uses one of five addresses with the
 same instruction and source word. The original primer is physical
@@ -7478,18 +7487,28 @@ The packet records the actual VI half-lines, RI endpoints, and Count
 stamps for preparing A/B, the primer LW, and the timed body. The page
 assignments describe addresses and leave the device mapping open.
 
-The ROM grades resident spans, the dirty-minus-resident cost for one
-iteration, and the extra first-iteration cost with the original
-primer. The decoder reports signed cut and recurring-cost differences
-with their common beam-relative opening, when available. The
+Default runs all four cuts for the original primer and the
+one-iteration cut for the A-same-page, B-other-page and B-same-page
+primers. Selector `1` runs all four cuts for these primers. Selector
+`2` runs all four cuts for the other preparation and vertical
+controls. Every cohort uses reciprocal orders and matched resident
+and dirty visits.
+
+The ROM grades resident spans, the phase-specific dirty-minus-resident
+cost for one iteration, and the extra first-iteration cost with the
+original primer. The original, A-same-page and B-other-page primers
+take 90, 90 and 91 extra clocks in the three RCP-relative classes,
+for both Count halves. The B-same-page control takes 82, 83 and 83.
+The decoder reports the SW, LW and iteration contrasts and their
+common beam-relative openings. The
 VR4300's cache-port interlocks and dirty-victim buffering account for
 why access completion and backing visibility have separate witnesses.
 [VR4300 User's Manual §§4.6.5–7 and 4.9](https://hack64.net/docs/VR43XX.pdf#page=106) ·
 [Data-cache line replacement §11.3.2](https://hack64.net/docs/VR43XX.pdf#page=280)
 
 ```sh
-# RUN 2446 and RAW 2446 use the same packet.
 python3 -B tools/scope_mailbox.py select accu64.z64 fdh1.z64 2446
+python3 -B tools/scope_mailbox.py select accu64.z64 fdh1-full.z64 2446 1
 python3 -B tools/check_first_dirty_pair_history.py --check --rows mailbox.bin
 ```
 
