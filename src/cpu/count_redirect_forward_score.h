@@ -109,12 +109,11 @@ static bool code_tag(uint32_t tag, uint32_t address)
     return (tag & 0x0fffffc0) == (((address & 0x1ffff000) >> 4) | 0x80u);
 }
 
-static unsigned crf_score_visit(struct crf_row *r, uint32_t origin)
+static unsigned crf_check_aperture(struct crf_row *r, uint32_t origin, unsigned gate_phase)
 {
     const struct crf_live *s = &r->timed;
     const uint32_t opening = s->count[2];
     const uint32_t half = s->count[1] - s->count[0] - 1;
-    const uint32_t duration = s->count[3] - opening;
     const uint32_t age = opening - s->edge_hi;
     unsigned failures = 0;
     if (!s->done || !s->edge_valid || s->edge_hi - s->edge_lo >= 64 ||
@@ -122,13 +121,22 @@ static unsigned crf_score_visit(struct crf_row *r, uint32_t origin)
         !(r->ri_before & 0x20000) || (r->ri_after & 0x30000) != 0x30000 ||
         ((r->ri_before ^ r->ri_after) & ~0x10000u))
         failures |= CRF_BAD_SETUP;
-    if (half > 1 || (2 * ((opening - origin) % 3) + half) % 6 != r->phase ||
+    if (half > 1 || (2 * ((opening - origin) % 3) + half) % 6 != gate_phase ||
         !accu_count_phase_cycles(s->count, &r->cycles))
         failures |= CRF_BAD_OPEN;
     if (!code_tag(s->pre_tag[0], CRF_TARGET) || !code_tag(s->post_tag[0], CRF_TARGET) ||
         !code_tag(s->pre_tag[1], (r->target == CRF_COLD_NEXT ? CRF_ALIAS : CRF_TARGET) + 32) ||
         !code_tag(s->post_tag[1], CRF_TARGET + 32))
         failures |= CRF_BAD_TAG;
+    return failures;
+}
+
+static unsigned crf_score_visit(struct crf_row *r, uint32_t origin)
+{
+    const struct crf_live *s = &r->timed;
+    const uint32_t opening = s->count[2];
+    const uint32_t duration = s->count[3] - opening;
+    unsigned failures = crf_check_aperture(r, origin, r->phase);
     if (duration > 350 || s->slot != s->late || s->late - opening > duration ||
         s->target - opening > duration ||
         (r->consumer == CRF_COPY_NOW ? s->first - opening > duration : s->first != CRF_SENTINEL) ||

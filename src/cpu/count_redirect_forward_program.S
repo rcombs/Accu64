@@ -1,5 +1,6 @@
 #include "count_redirect_forward_layout.h"
 #include "count_phase_gate.inc"
+#include "sp_target_dependency_layout.h"
 #include "rdram/sru_refresh_poll.inc"
 
     .set push
@@ -136,4 +137,11 @@ crf_first_copy:
     or      $t4,$t3,$zero
 crf_gap_copy:
     or      $t8,$t3,$zero
+    .globl std_swap_copy, std_add_copy, std_overwrite
+std_swap_copy:
+    or      $t4,$zero,$t3
+std_add_copy:
+    addiu   $t4,$t3,0
+std_overwrite:
+    addiu   $t3,$zero,STD_OVERWRITE_WORD
     .set pop
