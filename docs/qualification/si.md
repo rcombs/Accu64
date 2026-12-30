@@ -5152,3 +5152,48 @@ separately from its later SI timing.
 
 [Fixture and selectors](../si.md#absolute-poll-count-across-the-serial-period) ·
 [Exact request, ROMs, raw packets and native comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/si-poll-release-absolute-phase-00bc6bd5159b-scoped/README.md>)
+
+## SWE1 independent SI word release and read recovery
+
+#4059 selectors `0x10` and `0x11` passed all 624 visits per
+order on independent NTSC Expansion Pak direct-SC64 cold boots.
+The existing cached SLP2 selector `0xc` passed its 384 visits
+on the same base ROM. Each full SWE1 scope took about 0.710
+seconds inside the guest. The scopes use the saved neutral cold
+PIF context and run on demand.
+
+The preceding dependent word-2 read, guarded DPC Count origin
+and fresh RI BANK bracket identify each visit. The table uses
+CPU clocks after the scheduled +16,800-clock reference marker.
+At the settled higher opening, the SW-PC cut is at projected
+serial phase 61–62 in forward order and 62–63 in reverse.
+
+| Observation in the settled higher opening | Forward SC64 | Reverse SC64 | Phase-matched ares |
+| --- | --- | --- | --- |
+| Raw SI_STATUS at +1,907 | `0xbb3` | `0xbb3` | `0x1000` |
+| Raw MI at +1,907 | 0 | 0 | 2 |
+| Last busy → first idle issue | +1,949 → +1,951 | +1,949 → +1,951 | idle at +1,907 |
+| Last MI.SI clear → first asserted issue | +1,955 → +1,967 | +1,955 → +1,967 | asserted at +1,907 |
+| PIF dependent close at the +1,707 offer | +5,568 | +5,568 | +5,568 |
+| Posted-minus-sham PIF close at the +3,497 offer | +96 | +96 | 0 |
+| Posted-minus-sham PIF close at the +4,307 offer | 0 | 0 | 0 |
+
+The status load issued at +1,951 returns at +1,976. The MI load
+issued at +1,967 returns at +1,980. Their read apertures overlap.
+These are CPU observation boundaries. The lower-to-higher settled
+SW translation adds one 96-clock period to the early PIF close
+on both boots with the same read offer. Moving the preceding
+read later adds multiple periods in several histories, with a
+separate change at the register observations. The newest history
+retains busy or clear-MI samples as late as +2,367 and the settled
+guards pass at +2,607. The intermediate transition in that history
+remains bounded by those observations. The phase-matched ares
+sample shares the early PIF close while exposing both completed
+register values early. One common uniform displacement cannot
+account for the three observations. Mupen has a distinct 29-Count
+early SW-PC cut and fails the isolated status and IRQ guards.
+
+The addressed request SHA-256 is
+`11ed47308529ef1ca4bce07b5024b53efc8a9ddb9ad79856ea8e6c45baf344bf`.
+[Fixture](../si.md#independent-si-word-release-irq-and-read-recovery) ·
+[ROMs, packets, signed comparisons and native pins](</Volumes/TAS-Mini External/Accu64Validation/runs/si-word-admission-versus-completion-11ed47308529-scoped/README.md>)
