@@ -71,6 +71,13 @@ struct origin_trial {
 _Static_assert(sizeof(struct sample) == 84 && offsetof(struct sample, open) == OPEN_LO &&
                offsetof(struct sample, remaining) == RETURN_COUNTER &&
                offsetof(struct sample, phase_count) == PHASE_COUNT, "assembly record layout");
+_Static_assert(offsetof(struct sample, deadline) == CROSS_DEADLINE &&
+               BAD_EDGE == CROSS_BAD_EDGE && BAD_REFRESH == CROSS_BAD_REFRESH &&
+               offsetof(struct crossing, before) == CROSS_RI_BEFORE &&
+               offsetof(struct crossing, during) == CROSS_RI_DURING &&
+               offsetof(struct crossing, after) == CROSS_RI_AFTER &&
+               offsetof(struct crossing, pause) == CROSS_PAUSE &&
+               offsetof(struct crossing, resume) == CROSS_RESUME, "crossing record layout");
 enum {
     VERTICAL_MAGIC = 0x55494632, VERTICAL_EDGES = 8, VERTICAL_STEPS = 9,
     VERTICAL_LINE_MIN = 2978, VERTICAL_LINE_MAX = 2979,
@@ -128,6 +135,7 @@ _Static_assert(sizeof report.publication <= sizeof report.rows, "UCP1 fits UIF1 
 _Static_assert(offsetof(struct ifetch_uncached_report, vertical) == 184, "UIF2 header layout");
 
 extern void measure_fetch(uint32_t *, uint32_t, struct sample *);
+extern unsigned measure_fetch_cross(uint32_t *, unsigned, struct crossing *, volatile uint32_t *);
 extern const uint32_t fetch_tight[], fetch_tight_end[], fetch_untaken[], fetch_untaken_end[];
 extern const uint32_t fetch_count[], fetch_count_end[], fetch_cross[], fetch_cross_end[];
 
@@ -156,9 +164,13 @@ static void wait_for(uint32_t ticks)
 
 static void restore_refresh(void)
 {
-    if (armed_refresh) {
-        *ri = armed_refresh;
-        fence();
+    const uint32_t saved = armed_refresh;
+    if (saved) {
+        const uint32_t current = *ri;
+        if ((saved ^ current) & ~RI_BANK) {
+            *ri = (saved & ~RI_BANK) | (current & RI_BANK);
+            fence();
+        }
         armed_refresh = 0;
     }
 }
@@ -361,37 +373,18 @@ static unsigned crossing_sample(struct crossing *r, unsigned line, unsigned age,
 {
     uint32_t *const entry = install(CROSS);
     struct sample *const s = &r->sample;
-    unsigned failed = prepare_sample(s, line, age);
-    if (failed)
-        return failed;
-    r->before = *ri;
-    if (!(r->before & RI_ENABLE))
-        return BAD_REFRESH;
-
-    if (pause)
-        armed_refresh = r->before;
-    r->pause = TICKS_READ();
-    if (pause) {
-        *ri = r->before & ~RI_ENABLE;
-        fence();
-    }
-    wait_for(TICKS_FROM_US(2));
-    r->during = *ri;
-
-    const bool gate = !!(r->during & RI_ENABLE) == !pause;
-    if (gate)
-        measure_fetch(entry, s->deadline, s);
-    restore_refresh();
-    r->resume = TICKS_READ();
-    r->after = *ri;
+    s->h_start = vi[9];
+    s->v_start = vi[10];
+    const unsigned failed = measure_fetch_cross(entry, line << 16 | age, r, pause ? &armed_refresh : NULL);
     if (pause) {
         wait_for(TICKS_FROM_MS(45));
         ++report.recovery;
     }
-
-    if (!gate || !(r->after & RI_ENABLE) || r->resume - r->pause >= PAUSE_MAX)
+    if (failed)
+        return failed;
+    if (!(r->after & RI_ENABLE) || r->resume - r->pause >= PAUSE_MAX)
         return BAD_REFRESH;
-    if (!valid(s, line, CROSS, late))
+    if (!valid(s, line, CROSS, late) || s->open.lo - s->deadline >= 256)
         return BAD_SAMPLE;
     if (!code_intact(CROSS))
         return BAD_CODE;
