@@ -5181,3 +5181,45 @@ UIF1 also pass on the relocated-selector ROM.
 
 [Exact ROMs, per-visit conditional sets, and raw packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-mixed-train-closure-26df05a0f282-scoped/README.md>) ·
 [Timing pilot](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-mixed-train-closure-f621e831ac46-scoped/README.md>)
+
+### SML1 first-store rotations and the branch seam
+
+All 1,036 visits pass on eight independent direct-console boots,
+including 180 exact quiet controls. The active visits record 151
+three-clock stalls.
+
+The original-placement ten-trip loop at phase 5 adds three CPU clocks
+at each of two independently resolved positions around the third
+backedge. Forward selector `124`, visit 11, puts the edge in slot 367.
+Reverse selector `125`, visit 108, puts it in slot 0. Both measure
+6,006 CPU clocks. Moving the group leaves a stall near the original
+seam and produces further stalls at the moved first-store openings
+near slots 19–20 and 39–40. The same translated openings can stall
+on the first trip, before any loop branch. The fixed seam can stall
+in the straight unrolled image, and the late control sees the
+three-clock increment as the last trip enters the return.
+
+The ordinary SMT1 sweep includes the instructions preceding the first
+SW. At phase 4, the forward read-only and reverse mixed visits each
+resolve slot −1. The read-only visit adds zero and the mixed visit adds
+three clocks. At phase 5, the read-only and mixed arms both add three
+at slot 0. The ALU-only arm also adds three there in the exact forward
+visit. At phase 2, the mixed arm adds three at exact slot +14 in both
+orders, where the read-only arm adds zero in an overlapping bracket.
+The older SMT1 grade reports aperture faults on the diagnostic ROM
+because its normal start age omits these early positions.
+
+Transferring these short-run windows into the SML1 mixed model admits
+all 288 active visits in the unchanged hardware pilot and relocated
+parent, as well as all 288 active visits in the sealed native ares
+and Mupen64Plus captures. The isolated-window model excluded 62
+hardware visits and 34 emulator visits.
+The regrade adds candidate slots −1, 0 and +14 around the first SW
+and includes the first entry and the terminal shoulder. A preceding
+three-clock cost changes later slot positions. The solver retains
+one compatible clock throughout each candidate trajectory.
+Long intervals often still admit multiple durations, so these are
+host model observations. The ROM checks each rotation visit against
+its own edge count and conditional timing set.
+
+[Scoped receipts, exact ROMs, and original and native regrades](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-loop-first-store-rotation-7084f84d3c71-scoped/README.md>)
