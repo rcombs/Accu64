@@ -4253,6 +4253,49 @@ python3 -B tools/check_si_loop_release.py mailbox.bin --table --check
 
 [Console qualification](qualification/si.md#si-four-instruction-loop-release-and-direct-word-recovery)
 
+#### Absolute poll count across the serial period
+
+#4059 selectors `8` and `9` sweep 96 programmed CPU-clock openings in
+reciprocal order. The dependent data-word read and rising RI BANK
+bracket establish a post-boot epoch. A cached Count gate waits for the
+selected age, with either Count half, then dispatches to fixed halted
+IMEM. The SW and period use their measured clocks from that epoch.
+The dispatch groups nearby programmed ages into the same observed
+IMEM openings. Each group has an independent Count replacement at the
+SW PC, a no-store visit, one visit that stops after the first status,
+and one visit that counts until IO_BUSY clears.
+
+Two register-only instructions follow the SW. The polling branch
+increments a bounded count in its delay slot. The last status value
+and Count are available directly. A taken penultimate branch proves
+that the preceding read saw IO_BUSY. The calibrated 141-clock loop
+spacing projects its return marker. The dependent reply supplies a
+separate serial-slot observation. The ROM requires a common observed
+opening and grades the loop extension from its no-store control.
+
+Selectors `0xa` and `0xb` run independent SI_STATUS, MI.SI and Count
+replacement visits through a register-only IMEM delay. Each visit makes
+one observation at the fixed tap PC. The replacement bounds the issue
+of that load, and the dependent Count close includes its return.
+Selectors `0xc` and `0xd` issue the PIF SW from a cached branch delay
+slot before entering the same IMEM spacers, polling body and reply. Use
+overlapping SW-PC observations when comparing its results with the
+ordinary IMEM store. Selectors `0xe` and `0xf` move the offer nearer the
+preceding read with the original IMEM path.
+
+Use cold selection with the neutral saved PIF packet and the clean SI
+state used by the parent fixture. The period and independent tap
+matrices are on demand. The command word, ACK, error, saved data and
+SI_DRAM_ADDR guards apply to every scope. The CPU samples bracket
+observable progress. They leave internal serial acceptance and exact
+status latch time unresolved.
+[VR4300 Count, uncached accesses and jump/branch instructions, §§6.3.3, 12.5.4 and 3.2.3](https://hack64.net/docs/VR43XX.pdf)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 poll-phase.z64 4059 8
+python3 -B tools/check_si_poll_phase.py mailbox.bin --check --compare
+```
+
 ### Direct PIF word write pairs after visible idle
 
 On-demand #4059 selectors `2` and `3` use two ordinary data words at
