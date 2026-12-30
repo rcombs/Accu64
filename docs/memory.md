@@ -929,6 +929,38 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvr-launch.z64 2680 26
 python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin --json
 ```
 
+#### DPC status reply across SP DMA
+
+#2680 selectors `0x28` and `0x29` use the launch-only worker at
+`0x801a6380`. The independent taps read idle DPC_STATUS, VI_WIDTH
+and SP_DRAM_ADDR. Each has a Count-only issue control at the same
+PC. Reciprocally ordered treatments are NOP, a same-value
+SP_DRAM_ADDR store, and SP_RD_LEN launches of 128 and 256 bytes
+from physical `0x201000` into DMEM `0xe00`. The source primer,
+guarded DPC origin, all six issue phases and fresh rising RI BANK
+aperture are shared. No DPC command or counter reset occurs in the
+sweep. The guest checks that DPC_STATUS retains its idle word and
+scores return clocks separately from register data.
+
+In the sampled cuts DPC_STATUS stayed at `0x00000080`, and all
+three registers had identical phase-matched response clocks. At
+gap 1 the address-only store adds 6 / 4 / 6 CPU clocks over NOP
+and both DMA lengths add three more. With 256 bytes, the second
+parcel adds 0 / 3 / 0 clocks over the address-only store at gap
+22, where the independent cursor read reaches +256 bytes on
+phases 1 and 4. Starting at gap 23 the second parcel is visible
+on all phases. The 256-byte return excess at gaps 26–32 equals
+the first parcel's excess at gaps 8–14. At those later cuts the
+128-byte arm remains on the idle curve.
+
+The common profile describes when the CPU gets its reply. A
+stable idle word leaves the DPC's internal sample time unresolved.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvr-reply.z64 2680 28
+python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin --json
+```
+
 ## Hit Writeback D before a cold jump
 
 **#2533 HWJ1** uses the [PDF1 trampoline workspace](cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
