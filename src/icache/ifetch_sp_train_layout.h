@@ -11,5 +11,9 @@
 #define SML_DEST 0xa4001400
 #define SML_POISON1 0x6211
 #define SML_POISON2 0x6212
+#define SCL_STORE 1
+#define SCL_SUM 10
+#define SCL_BANK_CODE (SCR_RUNNER + SCR_ABSOLUTE_BYTES)
+#define SCL_BANK_BYTES 0x100
 
 #endif

@@ -218,20 +218,56 @@ static bool sml_predict(struct sml_row *row, const struct local_bound *bounds, u
     return false;
 }
 
-static bool sml_clock(struct sml_row *row, bool spaced, bool predict)
+struct sml_fit {
+    struct local_bound bounds[2 * SML_MARKERS + 3];
+    struct ros_rates rates;
+    uint32_t base;
+    unsigned used;
+};
+
+static bool sml_before_clock(const struct sml_row *row, struct sml_fit *fit,
+                             uint32_t *prior, unsigned *rank)
+{
+    fit->base = *prior = row->before[0].pre[0].lo;
+    *rank = 0;
+    fit->used = 0;
+    fit->bounds[fit->used++] = sml_bank_bound(fit->base, row->before[0].pre[0].hi, fit->base, 0);
+    for (unsigned i = 0; i < SML_MARKERS; ++i)
+        if (!sml_marker_bound(&fit->bounds[fit->used++], &row->before[i], fit->base, prior, rank))
+            return false;
+    const struct dsr_clock_read last = row->before[SML_MARKERS - 1].post[RCS_POST_COUNT - 1];
+    fit->bounds[fit->used++] = sml_bank_bound(last.lo, last.hi, fit->base, *rank);
+    return true;
+}
+
+static bool sml_fit_rates(struct sml_fit *fit)
+{
+    const struct local_bound *const bounds = fit->bounds;
+    struct ros_rates rates = {0};
+    for (unsigned i = 0; i < fit->used; ++i)
+        for (unsigned j = 0; j < fit->used; ++j)
+            if (bounds[i].lo != INT32_MIN && bounds[j].hi != INT32_MAX &&
+                !ros_limit(&rates, bounds[i].lo, bounds[i].line, bounds[j].hi, bounds[j].line, false))
+                return false;
+    fit->rates = rates;
+    return rates.low.denominator && rates.high.denominator;
+}
+
+static bool sml_fit_clock(struct sml_row *row, struct sml_fit *fit, unsigned guard_lead)
 {
     const struct scr_sample *const s = &row->run.s;
-    struct local_bound bounds[2 * SML_MARKERS + 3];
-    const uint32_t base = row->before[0].pre[0].lo;
-    uint32_t prior = base;
-    unsigned rank = 0, used = 0;
-    bounds[used++] = sml_bank_bound(base, row->before[0].pre[0].hi, base, rank);
-    for (unsigned i = 0; i < SML_MARKERS; ++i)
-        if (!sml_marker_bound(&bounds[used++], &row->before[i], base, &prior, &rank))
-            return false;
+    struct local_bound *const bounds = fit->bounds;
+    uint32_t prior;
+    unsigned rank;
+    if (!sml_before_clock(row, fit, &prior, &rank))
+        return false;
+    const uint32_t base = fit->base;
+    /* In completed visits the launch bracket supersedes the before-only
+       anchor. Keep the legacy clock constraints for existing selectors. */
+    unsigned used = fit->used - 1;
     if (!local_label(s->edge[1], &prior, &rank, SML_LINE))
         return false;
-    row->rank = rank;
+    row->rank = rank + guard_lead;
     bounds[used++] = sml_bank_bound(s->edge[0], s->edge[1], base, rank);
     for (unsigned i = 0; i < SML_MARKERS; ++i)
         if (!sml_marker_bound(&bounds[used++], &row->after[i], base, &prior, &rank))
@@ -240,28 +276,29 @@ static bool sml_clock(struct sml_row *row, bool spaced, bool predict)
     const struct dsr_clock_read last = row->after[SML_MARKERS - 1].post[RCS_POST_COUNT - 1];
     bounds[used++] = sml_bank_bound(last.lo, last.hi, base, rank);
 
-    struct ros_rates rates = {0};
-    for (unsigned i = 0; i < used; ++i)
-        for (unsigned j = 0; j < used; ++j)
-            if (bounds[i].lo != INT32_MIN && bounds[j].hi != INT32_MAX &&
-                !ros_limit(&rates, bounds[i].lo, bounds[i].line, bounds[j].hi, bounds[j].line, false))
-                return false;
-    if (!rates.low.denominator || !rates.high.denominator)
+    fit->used = used;
+    if (!sml_fit_rates(fit))
         return false;
-    const struct local_bound edge = sml_project(bounds, used, &rates, row->rank + 1);
+    const struct local_bound edge = sml_project(bounds, used, &fit->rates, row->rank + 1);
     const int32_t relative = 4 * (int32_t)(base + edge.line * SML_LINE - s->open[2]) -
                              2 * (int32_t)(s->open[1] - s->open[0] - 1);
     row->next_edge[0] = edge.lo + relative;
     row->next_edge[1] = edge.hi + relative;
-    row->period_lo = 4 * SML_LINE + local_delta(rates.low, 1, false);
-    row->period_hi = 4 * SML_LINE + local_delta(rates.high, 1, true);
+    row->period_lo = 4 * SML_LINE + local_delta(fit->rates.low, 1, false);
+    row->period_hi = 4 * SML_LINE + local_delta(fit->rates.high, 1, true);
     return edge.lo <= edge.hi && row->period_lo > 0 && row->next_edge[0] > 0 &&
-           row->next_edge[1] < row->period_hi && (!predict || sml_predict(row, bounds, used, &rates, base, spaced));
+           row->next_edge[1] < row->period_hi;
 }
 
-static void sml_execute(struct sml_packet *p, struct sml_row *row, const uint32_t *code, unsigned words)
+static bool sml_clock(struct sml_row *row, bool spaced, bool predict)
 {
-    struct scs_row *const r = &row->run;
+    struct sml_fit fit;
+    return sml_fit_clock(row, &fit, 0) &&
+           (!predict || sml_predict(row, fit.bounds, fit.used, &fit.rates, fit.base, spaced));
+}
+
+static void sml_stage_visit(const uint32_t *code, unsigned words)
+{
     volatile uint32_t *const imem = (void *)SCR_IMEM;
     for (unsigned i = 0; i < words; ++i)
         imem[i] = code[i];
@@ -269,6 +306,13 @@ static void sml_execute(struct sml_packet *p, struct sml_row *row, const uint32_
         ((volatile uint32_t *)(SML_DEST - 4))[i] = scs_word(i);
         ((volatile uint32_t *)(SML_SOURCE - 4))[i] = scs_word(4 + i);
     }
+    __asm__ volatile("sync" ::: "memory");
+}
+
+static bool sml_launch_visit(struct sml_packet *p, struct sml_row *row, const uint32_t *code, unsigned words)
+{
+    struct scs_row *const r = &row->run;
+    sml_stage_visit(code, words);
     /* Convert the physical target age into the common caller's dwell.
        The packet reports the independently fitted age of every launch. */
     const unsigned dwell = row->age - 58;
@@ -276,21 +320,27 @@ static void sml_execute(struct sml_packet *p, struct sml_row *row, const uint32_
     __asm__ volatile("sync" ::: "memory");
     if (!sml_mark(row->before, p, r->phase)) {
         r->flags = LOCAL_BAD_MARKER;
-        return;
+        return false;
     }
     SCR_LIVE.sample = (struct scr_sample){.seed = r->count};
     r->sp[0] = *cbi_sp_status;
     r->pi[0] = *PI_STATUS;
     if (!cbi_halted(r->sp[0]) || r->pi[0] & 15 || accu_refresh_devices_busy()) {
         r->flags = SCR_BAD_SETUP;
-        return;
+        return false;
     }
     scs_launch(r->pc, p->origin, r->phase);
     if (!scs_collect_timing(r, p->origin, dwell))
-        return;
+        return false;
     if (!sml_mark(row->after, p, r->phase + 3))
         r->flags |= LOCAL_BAD_MARKER;
-    sml_verify(row, code, words);
+    return true;
+}
+
+static void sml_execute(struct sml_packet *p, struct sml_row *row, const uint32_t *code, unsigned words)
+{
+    if (sml_launch_visit(p, row, code, words))
+        sml_verify(row, code, words);
 }
 
 static void sml_measure(struct sml_packet *p, struct sml_row *row)
@@ -346,20 +396,22 @@ static void sml_capture(struct accu_result *result)
 }
 
 #include "ifetch_sp_train_rotation.inc"
+#include "ifetch_sp_cluster.inc"
 
 static void sml_run(struct accu_result *result, unsigned profile)
 {
     struct sml_packet *const p = &SML_PACKET;
     accu_probe_clear_buffers(p, sizeof *p);
-    const bool rotation = profile >= SML_ROT_FORWARD;
-    p->header = (struct spa_header){.magic = 0x534d4c31, .version = rotation ? 4 : 3,
+    const bool cluster = profile >= SCL_SHORT_FORWARD;
+    const bool rotation = profile >= SML_ROT_FORWARD && !cluster;
+    p->header = (struct spa_header){.magic = 0x534d4c31, .version = cluster ? 5 : rotation ? 4 : 3,
                                    .profile = profile, .elapsed = TICKS_READ()};
-    p->expected = rotation ? sml_rot_schedule(NULL, profile) : SML_ROWS;
+    p->expected = cluster ? scl_expected(profile) : rotation ? sml_rot_schedule(NULL, profile) : SML_ROWS;
     p->stride = sizeof p->rows[0];
     spa_snapshot(&p->header, 0);
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
-    accu_after_cleanup(rotation ? sml_rot_capture : sml_capture);
+    accu_after_cleanup(cluster ? scl_capture : rotation ? sml_rot_capture : sml_capture);
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (!accu_probe_quiet_ntsc_video() || accu_refresh_devices_busy() ||
         !local_prepare_clock(REFRESH_NTSC_TOTAL, &p->ri, &p->origin)) {
@@ -377,6 +429,10 @@ static void sml_run(struct accu_result *result, unsigned profile)
     }
     refresh_write(SCR_PRIME | 0x20000000u, SCR_PRIME_WORD);
     accu_install_code((void *)(SCR_RUNNER + 4 * (scr_ledger_capture - scr_runner)), sac_taps, 8);
+    if (cluster) {
+        scl_run(p);
+        return;
+    }
     if (rotation) {
         sml_rot_run(p);
         return;

@@ -500,7 +500,8 @@ static void test(struct accu_result *result)
         rbs_run(result, parameter);
         return;
     }
-    if (parameter >= SML_FORWARD && parameter <= SML_ROT_ENDS_REVERSE) {
+    if ((parameter >= SML_FORWARD && parameter <= SML_ROT_ENDS_REVERSE) ||
+        (parameter >= SCL_SHORT_FORWARD && parameter <= SCL_LAST)) {
         sml_run(result, parameter);
         return;
     }
@@ -713,6 +714,8 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SML_ROT_ENDS_FORWARD, SML_ROT_ENDS_REVERSE, 1, "SML1 entry and exit opportunities"},
     {SIP_IMEM_FORWARD, SIP_PAUSE_DMEM_REVERSE, 1, "SIP1 SP instruction and data memory turnaround"},
     {RBS_FORWARD, RBS_REVERSE, 1, "RBS1 PI publication, horizontal SP fetch and BANK visibility"},
+    {SCL_SHORT_FORWARD, SCL_SHORT_LAST, 1, "SML1 short single SW/LW clusters"},
+    {SCL_LONG_FORWARD, SCL_LAST, 1, "SML1 repeating SW/LW clusters"},
 };
 
 static const struct accu_parameters parameters_1457 = {
