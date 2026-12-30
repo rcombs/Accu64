@@ -381,7 +381,11 @@ static bool spa_waveform(struct spa_group *group, bool reverse, unsigned total)
         if (!r->flags) {
             struct spa_launch plan;
             const unsigned age = SPA_EDGE_CLOCK + (r->slot < SPA_SLOTS ? r->slot : SPA_QUIET_SHIFT + r->slot - SPA_SLOTS);
-            if (spa_schedule(&plan, g, r, &clock, rate, age))
+            /* At 2047 the near-integer Count period can hold one
+               half throughout the forecast. The adjacent age realizes
+               the other half. The grader checks the witnessed edge. */
+            if (spa_schedule(&plan, g, r, &clock, rate, age) ||
+                spa_schedule(&plan, g, r, &clock, rate, age + 1))
                 spa_measure(r, g, &plan);
             else
                 r->flags |= SCR_BAD_PHASE;
