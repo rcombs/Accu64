@@ -10120,6 +10120,42 @@ three clocks longer on m688. The scoped archive
 request, ROMs, console and emulator packets, and the by-coordinate
 comparison.
 
+## SRW1 dirty-demand follower release
+
+[SRW1 selectors 0x17–0x1a](../cpu.md#dirty-demand-follower-release)
+grade the zero-post dirty-victim crossover on NTSC Expansion Pak
+hardware. All four independent SummerCart64 direct boots passed
+1,248 visits and 384 phase-matched follower contrasts each. Every
+reciprocal span and functional witness agreed within its row preparation.
+The latest closing age was 717 Count ticks for the sibling row and
+714 for the victim row, inside the 752-tick quiet limit.
+
+The table gives the first gap with zero reindexed residual and the
+first gap with a later absolute follower completion. Each triple is
+ordered by opening phase 0–2 and repeats at phases 3–5. A single
+service-clock difference can yield zero residual while the absolute
+completion is still on the plateau.
+
+| Primed row | Follower | Demand | First zero residual | First later completion |
+| --- | --- | --- | --- | --- |
+| Sibling | MI_VERSION | LW | 26, 27, 26 | 28, 28, 28 |
+| Sibling | MI_VERSION | SW | 23, 24, 23 | 25, 25, 25 |
+| Sibling | SP_STATUS | LW | 23, 24, 23 | 25, 25, 25 |
+| Sibling | SP_STATUS | SW | 20, 21, 20 | 22, 22, 22 |
+| Victim | MI_VERSION | LW | 19, 19, 19 | 20, 21, 20 |
+| Victim | MI_VERSION | SW | 16, 16, 16 | 17, 18, 17 |
+| Victim | SP_STATUS | LW | 16, 16, 16 | 17, 18, 17 |
+| Victim | SP_STATUS | SW | 13, 13, 13 | 14, 15, 14 |
+
+The sibling-row gap-zero cells reproduce the original `0x0f` zero-post
+timings and witnesses. The archived native regrade reproduced the
+original discrepancies at the same first-only controls. Both emulators
+returned dirty SW to MI two clocks early and to SP one clock early at
+phases 1 and 4. Ares returned clean LW one or two clocks late at both
+ports. The scoped archive
+`sysad-dirty-demand-release-4436139e3a71-scoped` retains the exact request,
+ROMs, raw packets, native regrade and compact Default holdouts.
+
 ## SDT1 single-store turnaround
 
 [#4062 selectors 0x13–0x16](../cpu.md#single-store-turnaround-to-a-cached-demand)
