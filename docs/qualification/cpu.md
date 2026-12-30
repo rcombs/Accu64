@@ -1931,6 +1931,37 @@ mailboxes for a717 and m717 reproduces all 108 triplets per tap
 per order, with no timing overrides.
 [Scoped ROMs, signed triplets and archive regrade](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-launch-width-c260920e8ff1-scoped/README.md>)
 
+## DVR1 partial-packet local-memory release
+
+Both [#2680 local-release width selectors](../memory.md#sp-local-release-by-descriptor-length)
+passed 2,016 visits and bracketed all 72 edges per order on
+independent NTSC SummerCart64 direct boots. The worker keeps the
+guarded DPC Count origin, warmed `0x801a6380` load and rising RI
+BANK aperture. Each length and cut has an independent same-gap
+NOP and Count-only issue witness. The compact row retains the
+existing phase-1 DVR1 scope.
+
+At 120 bytes, BUSY clears at gaps 44 / 43 / 44 CPU clocks and
+the separate DMEM and IMEM cuts first return at dry speed at
+45 / 45 / 46. The 128-byte arm has the same local-memory clocks
+and BUSY clears at 45 / 45 / 46. At eight bytes both edges are
+24 / 24 / 25. At 136 bytes they move to 53 / 52 / 53. Each
+triple repeats in the second Count half. The gap-one address-only
+store adds 6 / 4 / 6 clocks for all three taps, while the local
+DMA-minus-store increment is +19 to +20 clocks for eight bytes,
++40 to +41 for 120 or 128, and +48 for 136.
+
+The initial scored ROM inherited the +576 Count register cutoff.
+It rejected the 136-byte final-DMEM gap-one visit at +577 Count
+in both orders. The 84-clock response and payload match the
+broad scout. The local fixture uses a +768 Count cutoff within
+the quiet BANK interval. The #2680/0c, /0d and /2a holdouts and
+normal #2680 dispatch pass their established checks.
+
+The addressed request SHA-256 is
+`2b633d818068e1aadaf75d83b72d29d4401b8cf1603d1ef38ff46c279ae732df`.
+[Scoped ROMs, release brackets and guard disposition](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-local-release-width-2b633d818068-scoped/README.md>)
+
 ## HWP1 prior-page writeback and ordered read
 
 The #2508 parameter 2 matrix holds the final dirty writeback and
