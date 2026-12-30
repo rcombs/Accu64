@@ -1905,6 +1905,32 @@ The addressed request SHA-256 is
 `e6b449ff5d31dda1b8308c7cd954ddb5ef301d1f0166a082bf25cbf8c56c6bee`.
 [Scoped ROMs, captures and joint phase contrasts](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-launch-reply-e6b449ff5d31-scoped/README.md>)
 
+## DVR1 SP DMA launch across descriptor lengths
+
+The [#2680 length scopes](../memory.md#sp-dma-launch-across-descriptor-lengths)
+passed 1,188 visits and 528 signed triplets per order on direct
+NTSC Expansion Pak cold boots. The guarded DPC Count origin,
+fresh rising RI BANK brackets and Count-only issue replays match
+across all four lengths. The warmed instruction audit passed, and
+the ROM graded exact absolute spans, observed values, and the full
+payload and terminal state separately.
+
+The 8-, 120-, 128-, and 136-byte transfers reproduce the same
+VI_WIDTH timing at every sampled gap and phase. At gaps 1, 6 and
+8, a descriptor launch adds three CPU clocks over the address
+store. At gap 13 the extra clocks are 2 / 0 / 1 in phase order,
+and by gap 14 all phases are at the address-store value.
+MI_VERSION has zero excess over that store at every cut. Both
+cursors advance by the exact requested length, and RD_LEN settles
+at `0xff8` with SP halted and idle.
+
+The 26/27 launch and 08 publication holdouts match their archived
+spans. The guarded phase-1 compact 05 capture and normal #2680
+dispatch pass. An offline regrade of the exact /26 and /27
+mailboxes for a717 and m717 reproduces all 108 triplets per tap
+per order, with no timing overrides.
+[Scoped ROMs, signed triplets and archive regrade](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-launch-width-c260920e8ff1-scoped/README.md>)
+
 ## HWP1 prior-page writeback and ordered read
 
 The #2508 parameter 2 matrix holds the final dirty writeback and
