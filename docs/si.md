@@ -1685,6 +1685,46 @@ python3 -B tools/check_si_pif_admission.py mailbox.bin --check
 
 [Console qualification](qualification/si.md#pif-read-to-write-terminal-crossover)
 
+#### First variable PIF interrupt offer
+
+NTSC #559 selectors `0x1d8` and `0x1dc` run PXV1 with opposite
+starting orders. Each cold scope covers both traversals, both store
+widths, and the terminal histories at positions 76 and 75. It uses
+the warmed PXS1 worker, the same quiet direct SW and WR64B packets,
+and the same BANK guard for the upload. The packet control byte is
+zero. The dependent guard LW and its Count triplet establish the
+serial phase. Both terminal status brackets and the 17 dependent
+recovery closes are retained with the measured offer and guard.
+
+Position 79 starts the header and is the first blocked byte. The
+existing PXS1 cuts from guard 76 at k=2 and k=3 reach eligible
+position 78 and blocked position 79. PXV1 targets positions 158,
+159 and 160, or header offsets 79, 80 and 81. These are k=82, 83
+and 84 from guard 76. Using guard 75 adds one word to k and
+preserves the targeted position.
+
+| k from guard 76 | Direct / WR64B offer age, Count | Store excess, words | First LW excess, words |
+| --- | --- | --- | --- |
+| 82 | 4392 / 4344 | 0 | 0 or 1 |
+| 83 | 4440 / 4392 | 0 or 1 | 0 |
+| 84 | 4488 / 4440 | 0 | 0 |
+
+The 34-word direct and 64-word WR64B occupancies advance background
+execution by one admitted word. Each immediate dependent read takes
+30 words of service, with additional time for the next eligible
+background word. The guest tests the BUSY and MI.SI brackets and
+every cumulative close against the same continuation. The variable
+words later in the first block contribute possible paths to the
+recovery verdict. Any complete admissible path passes.
+[VR4300 User’s Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pxv1.z64 559 1d8
+python3 -B tools/check_si_pif_admission.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/si.md#pxv1-first-variable-pif-interrupt-offer)
+
 ### Direct PIF store after a completed upload
 
 On NTSC, #559 parameters `0x44` and `0x48` start the upload-to-store
