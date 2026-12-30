@@ -7,6 +7,7 @@ enum { DVR_REGISTER_FORWARD = 0x20, DVR_REGISTER_REVERSE = 0x21 };
 enum { DVR_CONT_FORWARD = 0x22, DVR_CONT_REVERSE = 0x23, DVR_THIRD_FORWARD = 0x24, DVR_THIRD_REVERSE = 0x25 };
 enum { DVR_LAUNCH_FORWARD = 0x26, DVR_LAUNCH_REVERSE = 0x27 };
 enum { DVR_REPLY_FORWARD = 0x28, DVR_REPLY_REVERSE = 0x29 };
+enum { DVR_WIDTH_FORWARD = 0x2a, DVR_WIDTH_REVERSE = 0x2b };
 static void dvr_run(struct accu_result *result, unsigned profile);
 static void dvr_publication_run(struct accu_result *result, unsigned profile);
 static bool dvr_default(struct accu_result *result);
@@ -331,7 +332,7 @@ static void mwb_run(struct accu_result *result)
     }
     if (profile == DVR_PUBLICATION_FORWARD || profile == DVR_PUBLICATION_REVERSE ||
         profile == DVR_RELEASE_FORWARD || profile == DVR_RELEASE_REVERSE ||
-        (profile >= DVR_REGISTER_FORWARD && profile <= DVR_REPLY_REVERSE)) {
+        (profile >= DVR_REGISTER_FORWARD && profile <= DVR_WIDTH_REVERSE)) {
         dvr_publication_run(result, profile);
         return;
     }
@@ -411,6 +412,7 @@ static const struct accu_parameter_range mwb_ranges[] = {
     {DVR_THIRD_FORWARD, DVR_THIRD_REVERSE, 1, "Third SP DMA parcel and register returns"},
     {DVR_LAUNCH_FORWARD, DVR_LAUNCH_REVERSE, 1, "SP posted store and DMA launch"},
     {DVR_REPLY_FORWARD, DVR_REPLY_REVERSE, 1, "DPC and VI replies across SP DMA"},
+    {DVR_WIDTH_FORWARD, DVR_WIDTH_REVERSE, 1, "SP DMA launch by descriptor length"},
 };
 static const struct accu_parameters mwb_parameters = {
     .ranges = mwb_ranges, .range_count = sizeof mwb_ranges / sizeof *mwb_ranges,

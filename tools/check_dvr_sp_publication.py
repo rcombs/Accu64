@@ -28,6 +28,7 @@ SECOND_PAGES = (*range(21, 33), 160)
 THIRD_GAPS = (1, *range(21, 34), *range(46, 76), 160)
 LAUNCH_GAPS = (*range(1, 18), 160)
 REPLY_GAPS = (1, 6, *range(8, 16), *range(22, 33), 160)
+WIDTH_GAPS = (1, 6, *range(8, 16), 160)
 SHAPES = ("dry-128", "dry-256", "dma-128", "dma-256", "other-page-128", "split-256", "next-page-256", "dma-384")
 TAPS = ("dram", "mem", "busy", "rd-len", "first", "last", "issue-cut")
 ALL_TAPS = (*TAPS, "status", "imem", "vi-width", "mi-version", "dpc-status")
@@ -38,6 +39,7 @@ LAUNCH_TAPS = (0, 9, 10, 6)
 REPLY_TAPS = (0, 9, 11, 6)
 LAUNCH_ARMS = ("nop", "write-addr", "dma-128")
 REPLY_ARMS = (*LAUNCH_ARMS, "dma-256")
+WIDTH_ARMS = (*LAUNCH_ARMS, "dma-8", "dma-120", "dma-136")
 FIELDS = """shape gap phase tap flags edge_lo edge_hi ri gate0 gate1 gate2 offer0 offer1
             close0 close1 close2 value prime issue read_clocks before_len end_status end_dram
             end_mem end_len end_ri drain_lo drain_hi""".split()
@@ -68,12 +70,18 @@ def grid(version, profile=0):
         return (LAUNCH_GAPS,) * len(LAUNCH_ARMS), LAUNCH_TAPS
     if version == 11:
         return (REPLY_GAPS,) * len(REPLY_ARMS), REPLY_TAPS
+    if version == 12:
+        return (WIDTH_GAPS,) * len(WIDTH_ARMS), LAUNCH_TAPS[1:]
     if version == 7:
         return (REGISTER_GAPS, (), REGISTER_GAPS, REGISTER_GAPS, (),
                 REGISTER_PAGE_GAPS, REGISTER_PAGE_GAPS), REGISTER_TAPS
     if version == 6:
         return RELEASE_GAPS, RELEASE_TAPS
     return (DRY, DRY, GAPS, LONG_GAPS if version == 5 else GAPS, OTHER), tuple(range(len(TAPS)))
+
+
+def shape_names(version):
+    return {10: LAUNCH_ARMS, 11: REPLY_ARMS, 12: WIDTH_ARMS}.get(version, SHAPES)
 
 
 def decode(data):
@@ -86,7 +94,7 @@ def decode(data):
     (magic, version, stride, profile, count, expected, flags, ticks, origin, pc, source, local,
      other_source, gate_pc, max_bytes, _) = h[:16]
     profiles = {4: (8, 9), 5: (8, 9), 6: (12, 13), 7: (0x20, 0x21), 8: (0x22, 0x23, 0x24, 0x25),
-                10: (0x26, 0x27), 11: (0x28, 0x29)}
+                10: (0x26, 0x27), 11: (0x28, 0x29), 12: (0x2a, 0x2b)}
     size = 384 if profile in (0x24, 0x25) else 256
     if ((magic, stride, pc, max_bytes) != (0x44565231, ROW.size, 0x801a6380, size)
             or profile not in profiles.get(version, ())):
@@ -103,7 +111,7 @@ def decode(data):
         raise ValueError("DVR1 SP publication schedule size mismatch")
 
     rows = []
-    shapes = REPLY_ARMS if version == 11 else LAUNCH_ARMS if version == 10 else SHAPES
+    shapes = shape_names(version)
     for i, words in enumerate(ROW.iter_unpack(data[HEADER.size:])):
         if words[:4] != schedule[i]:
             raise ValueError(f"unexpected DVR1 SP publication visit at row {i}")
@@ -158,13 +166,18 @@ def decode(data):
 def launch_contrasts(packet):
     """Calculate signed CPU-clock contrasts only within a matched triplet."""
     rows = {(r["shape"], r["gap"], r["phase"], r["tap"]): r for r in packet["rows"]}
-    reply = packet["version"] == 11
-    gaps = REPLY_GAPS if reply else LAUNCH_GAPS
-    taps = REPLY_TAPS if reply else LAUNCH_TAPS
-    transfers = REPLY_ARMS[2:] if reply else LAUNCH_ARMS[2:]
+    version = packet["version"]
+    cuts, taps = grid(version)
+    read_taps = tuple(ALL_TAPS[tap] for tap in taps[:-1])
+    transfers = shape_names(version)[2:]
+    if version == 12:
+        visits = ((gap, phase, tap, arm)
+                  for arm, gap, phase, tap in product(transfers, cuts[0], range(6), read_taps))
+    else:
+        visits = product(cuts[0], range(6), read_taps, transfers)
     contrasts = []
-    for gap, phase, tap, dma_arm in product(gaps, range(6), (ALL_TAPS[t] for t in taps[:-1]), transfers):
-        triplet = [rows.get((arm, gap, phase, tap)) for arm in (*LAUNCH_ARMS[:2], dma_arm)]
+    for gap, phase, tap, dma_arm in visits:
+        triplet = [rows.get((shape, gap, phase, tap)) for shape in (*LAUNCH_ARMS[:2], dma_arm)]
         if any(r is None for r in triplet):
             continue
         nop, store, dma = triplet
@@ -175,10 +188,12 @@ def launch_contrasts(packet):
                    all(r["stamp_offsets"] and r["issue"] == gap and not r["bad_tags"] and not r["flags"] & 0x17
                        for r in triplet))
         contrasts.append(dict(gap=gap, phase=phase, tap=tap, bank_age=age, matched=matched,
-                              **({"dma": dma_arm} if reply else {}),
+                              **({"dma": dma_arm} if version == 11 else {}),
                               values=[r["value"] for r in triplet], clocks=[r["read_clocks"] for r in triplet],
                               store_minus_nop=store["read_clocks"] - nop["read_clocks"] if matched else None,
                               dma_minus_store=dma["read_clocks"] - store["read_clocks"] if matched else None))
+        if version == 12:
+            contrasts[-1]["length"] = int(dma_arm.removeprefix("dma-"))
     return contrasts
 
 
@@ -240,7 +255,8 @@ def continuation_edges(packet):
 
 def check_reciprocal(forward, reverse):
     profiles = forward["profile"], reverse["profile"]
-    if profiles not in ((12, 13), (0x20, 0x21), (0x22, 0x23), (0x24, 0x25), (0x26, 0x27), (0x28, 0x29)):
+    if profiles not in ((12, 13), (0x20, 0x21), (0x22, 0x23), (0x24, 0x25),
+                        (0x26, 0x27), (0x28, 0x29), (0x2a, 0x2b)):
         raise ValueError("Expected reciprocal DVR1 selectors")
     if (forward["complete"], reverse["complete"]) != (forward["expected"], reverse["expected"]):
         raise ValueError("Incomplete DVR1 release traversal")
@@ -250,7 +266,8 @@ def check_reciprocal(forward, reverse):
                 max(a["age"][0], b["age"][0]) > min(a["age"][1], b["age"][1])):
             case = tuple(a[k] for k in fields[:4])
             raise ValueError(f"DVR1 reciprocal release mismatch at {case}")
-        if forward["version"] in (8, 11) and not a["shape"].startswith("dry"):
+        if ((forward["version"] in (8, 11) and not a["shape"].startswith("dry")) or
+                (forward["version"] == 12 and a["shape"].startswith("dma-"))):
             if any(a[k] != b[k] for k in ("end_dram", "end_mem", "end_len")):
                 raise ValueError("DVR1 reciprocal terminal cursor or length mismatch")
 
@@ -277,7 +294,7 @@ def summary(packet):
     cuts, taps = grid(packet["version"], packet["profile"])
     names = [ALL_TAPS[tap] for tap in taps[:-1]]
     print("shape             gap  issue   " + " ".join(f"{name + ' (clocks)':<21}" for name in names))
-    shapes = REPLY_ARMS if packet["version"] == 11 else LAUNCH_ARMS if packet["version"] == 10 else SHAPES
+    shapes = shape_names(packet["version"])
     for shape, gaps in zip(shapes[:len(cuts)], cuts, strict=True):
         for gap in gaps:
             cut = grouped[shape, gap, "issue-cut"]
@@ -317,7 +334,7 @@ def main():
             packet["edges"] = release_edges(packet)
         if packet["version"] == 8:
             packet["edges"] = continuation_edges(packet)
-        if packet["version"] in (10, 11):
+        if packet["version"] in (10, 11, 12):
             packet["contrasts"] = launch_contrasts(packet)
         if args.reciprocal:
             check_reciprocal(packet, decode(args.reciprocal.read_bytes()))
