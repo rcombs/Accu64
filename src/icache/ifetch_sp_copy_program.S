@@ -228,3 +228,144 @@ smt_route_sentinel:
 
 #include "ifetch_sp_guard_program.inc"
     .set pop
+
+#include "cpu/count_phase_gate.inc"
+#include "rdram/sru_refresh_poll.inc"
+#include "ifetch_sp_cart_pipeline_layout.h"
+
+    .set push
+    .set noreorder
+    .set noat
+    .balign 32
+    .globl cpd_runner, cpd_ops
+cpd_runner:
+    /* Inputs alias the unused sample until the close. The caller's saved
+       registers are in the same fixed live record as the returned stamps. */
+    sd      $ra,CPD_SAVED($a0)
+    sd      $s0,CPD_SAVED+8($a0)
+    sd      $s1,CPD_SAVED+16($a0)
+    sd      $s2,CPD_SAVED+24($a0)
+    sd      $s3,CPD_SAVED+32($a0)
+    sd      $s4,CPD_SAVED+40($a0)
+    sd      $s5,CPD_SAVED+48($a0)
+    sd      $s6,CPD_SAVED+56($a0)
+    move    $s0,$a0
+    move    $s1,$a2
+    lw      $s3,CPD_DRAIN($s0)
+    li      $t0,SCR_RUNNER
+    addiu   $t1,$t0,SCR_RUN_BYTES
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+    sync
+    lw      $t1,CPD_SOURCE($s0)
+    lw      $a2,CPD_DATA($s0)
+    sru_refresh_poll 4096
+    move    $s4,$v0
+    move    $s5,$t7
+    beqz    $v1,.Lcpd_restore
+     lw     $s2,16($t9)
+    /* Load the destination before the last access to the uncached
+       primer, then keep the timed state in GPRs. */
+    lw      $t2,CPD_DEST($s0)
+    li      $t0,SCR_PRIME | 0x20000000
+    lw      $s6,0($t0)
+    addu    $t0,$s5,$s3
+2:  mfc0    $t3,$9
+    subu    $t3,$t3,$t0
+    bltz    $t3,2b
+     nop
+    lui     $t9,SCR_RUNNER>>16
+    ori     $t9,$t9,(SCR_RUNNER & 0xffff)+(.Lcpd_gate-cpd_runner)+20
+    accu_count_phase_jump $s1
+
+    .balign 32
+.Lcpd_gate:
+    .rept 5
+    nop
+    .endr
+    b       .Lcpd_open
+     nop
+.Lcpd_open:
+    mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $t4,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t5,$9
+    nop
+    jalr    $a1
+     nop
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    nop
+    nop
+    mfc0    $t8,$9
+
+    /* Closing and drain have separate stamps. No MMIO or spill before
+       the closing triplet and the VR4300 SYNC. */
+    mfc0    $a0,$9
+    sync
+    mfc0    $a3,$9
+    sw      $t3,CPD_OPEN($s0)
+    sw      $t4,CPD_OPEN+4($s0)
+    sw      $t5,CPD_OPEN+8($s0)
+    sw      $t6,CPD_CLOSE($s0)
+    sw      $t7,CPD_CLOSE+4($s0)
+    sw      $t8,CPD_CLOSE+8($s0)
+    sw      $s4,CPD_EDGE($s0)
+    sw      $s5,CPD_EDGE+4($s0)
+    sw      $s2,CPD_RI($s0)
+    sw      $v1,CPD_ENTRY($s0)
+    sw      $v0,CPD_TERMINAL($s0)
+    sw      $a0,CPD_DRAIN($s0)
+    sw      $a3,CPD_DRAIN+4($s0)
+    sw      $t0,CPD_DATA($s0)
+    sw      $t1,CPD_SOURCE($s0)
+    sw      $t2,CPD_DEST($s0)
+    lui     $t9,0xa470
+    lw      $t9,16($t9)
+    sw      $t9,CPD_RI+4($s0)
+    addiu   $t9,$zero,1
+    sw      $t9,CPD_DONE($s0)
+.Lcpd_restore:
+    move    $t0,$s0
+    ld      $ra,CPD_SAVED($t0)
+    ld      $s0,CPD_SAVED+8($t0)
+    ld      $s1,CPD_SAVED+16($t0)
+    ld      $s2,CPD_SAVED+24($t0)
+    ld      $s3,CPD_SAVED+32($t0)
+    ld      $s4,CPD_SAVED+40($t0)
+    ld      $s5,CPD_SAVED+48($t0)
+    ld      $s6,CPD_SAVED+56($t0)
+    jr      $ra
+     nop
+    .org cpd_runner+SCR_RUN_BYTES
+
+/* Instructions copied individually into the two worker layouts. */
+cpd_ops:
+    mfc0    $v1,$9
+    lw      $t0,0($t1)
+    or      $t0,$s6,$zero
+    addiu   $t1,$t1,4
+    addiu   $t2,$t2,4
+    addiu   $a2,$a2,-1
+    bnez    $a2,.
+    sw      $t0,-4($t2)
+    sw      $s6,-4($t2)
+    or      $t0,$t0,$zero
+    b       .
+    mfc0    $v0,$9
+    jr      $ra
+    nop
+    lui     $t9,SCR_IMEM>>16
+    ori     $t9,$t9,SCR_IMEM&0xffff
+    jr      $t9
+     nop
+    .set pop

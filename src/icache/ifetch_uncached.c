@@ -475,6 +475,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_sp_consumer_redirect.inc"
 #include "ifetch_sp_guard_readback.inc"
 #include "ifetch_sp_cart_horizontal.inc"
+#include "ifetch_sp_cart_pipeline.inc"
 #include "ifetch_ri_bus.inc"
 #include "ifetch_sp_train.inc"
 #include "ifetch_sp_slip.inc"
@@ -520,6 +521,10 @@ static void test(struct accu_result *result)
     }
     if (parameter >= CWH_QUIET_FORWARD && parameter <= CWH_LAST) {
         cwh_run(result, parameter);
+        return;
+    }
+    if (parameter == CPD_FORWARD || parameter == CPD_REVERSE) {
+        cpd_run(result, parameter);
         return;
     }
     if ((parameter >= CHR_FORWARD && parameter <= CHR_LAST) ||
@@ -724,6 +729,7 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SLP_FORWARD, SLP_REVERSE, 1, "SLP1 alternating SP trips and equal-prefix cuts"},
     {SLP_LONG_FORWARD, SLP_LONG_REVERSE, 1, "SLP1 sustained alternating SP trips"},
     {SLP_SHIFT_FORWARD, SLP_SHIFT_REVERSE, 1, "SLP1 sustained alternating SP trips at shifted H_SYNC"},
+    {CPD_FORWARD, CPD_REVERSE, 1, "CPD1 cartridge-to-DMEM pipeline, equal prefixes and repeated calls"},
 };
 
 static const struct accu_parameters parameters_1457 = {
