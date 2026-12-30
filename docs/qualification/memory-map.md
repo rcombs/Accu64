@@ -5271,3 +5271,77 @@ The addressed request SHA-256 is
 `1acde2b5e4ea157993c89b1087f2f00a19343d221489eb5486b17ffeb1f2a15d`.
 [Fixture](../memory-map.md#independent-bank-sp-fetch-and-pi-publication-cuts) ·
 [ROMs, raw observations and held-out fits](</Volumes/TAS-Mini External/Accu64Validation/runs/ri-bank-versus-local-service-1acde2b5e4ea-scoped/README.md>)
+
+## SIP1 SP instruction and data memory turnaround
+
+The eight #1457 selectors `12c–133` passed 3,424 visits on independent
+NTSC Expansion Pak direct boots. This includes 960 quiet visits.
+The `128/129` straight and one-taken-branch holdouts passed 272
+visits. Parameter-zero UIF1 and the unselected ROM's compact #1457 row
+reported MATCH. SIP1 uses the guarded DPC origin and the opening Count
+triplet for CPU/RCP phase. The four BANK witnesses place the active
+opportunity. The compact row uses its active VI scanline
+reference.
+
+The adjacent DMEM SW/LW arm adds three CPU clocks at ROM-certified
+slot −1 in phases 1 and 4. Both execution images use the same grade.
+The exact witness fit distinguishes rounding artifacts from genuine
+slot straddles. The archived native row-87 regrade certifies and
+excludes the original a755 zero-excess observations in both images.
+The final a755 replay fails a certified /12e visit and its /12c
+interval still permits slot 0. The updated receipt records the
+per-mode original-console certificates and both native outcomes.
+The updated paused IMEM cuts admit adjacent slots. An earlier
+paused IMEM packet resolves −1 and records the same three clocks.
+
+At exact slot 0 and phase 2, enabled SW-only adds 6 CPU clocks to DMEM
+and 3 to IMEM after subtracting each quiet arm. Adding the adjacent LW
+reverses the ordering. The corresponding excesses are 3 and 6. Both
+instruction placements give the same values. With restoration paused,
+moving only the LW one instruction later returns the mixed arm to the
+SW-only ordering. At +14 with restoration enabled, the mixed arm adds
+0 and 3 for the two targets, again in both instruction placements.
+There are 551 strict execution-bank contrasts with equal
+excess in 551. These contrasts hold data bank, treatment,
+rotation, phase and realized BANK interval fixed.
+
+The incoming −1 case has more than one contribution. The enabled
+DMEM-to-DMEM SW adds 3 at phase 1, with 0 for the matched ALU sham. The
+prior ordinary paired-store control also put +3 in the mixed arm at −1
+and +14 while its read-only control read 0. Its ordinary phase-5 fetch
+adds 3 in both shams and the mixed arm. Together the comparisons support
+a target-dependent wait and an interaction with the adjacent read. The
+same target and spacing give the same excess in both execution banks.
+The internal source of the target-dependent wait remains unresolved.
+
+The long regrade projects the added windows from the decoded SW
+schedule and uses ordinary fetch slots on the actual return path. It
+keeps one BANK clock through each trajectory. Each set below contains
+144 original active mixed visits from the unchanged packets.
+
+| Capture | Legacy excluded | Slot 0 and +14 excluded | −1, 0 and +14 excluded | −1, 0 and +14 unique |
+| --- | ---: | ---: | ---: | ---: |
+| hardware pilot | 31 | 13 | 0 | 62 |
+| hardware relocated | 31 | 17 | 0 | 56 |
+| ares | 14 | 13 | 0 | 50 |
+| Mupen64Plus | 20 | 15 | 0 | 50 |
+
+The prediction sets are diagnostic. SIP1 grades the quiet duration and
+closing splits, the sham curves, and the checked store costs in the
+qualified phase. A BANK interval spanning slots admits the union of
+their costs.
+
+[Scoped receipts, raw timings and model results](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-incoming-port-turnaround-cc44919b2a04-scoped/README.md>)
+
+### UIF1 crossing launcher layout control
+
+The original SIP1 addition preserves the UIF1 ROM verdict but moves
+ten crossing openings outside the decoder's existing 256-Count limit.
+The exact-main control and the timed body durations identify the delay
+before the first opening stamp. The repair warms its entire launcher
+before the line anchor and uses the fresh BANK bracket for either
+refresh arm. Restoration takes the live BANK bit alongside the saved
+configuration. The final ordinary and +160-byte relocated variants
+both pass the decoder and the in-ROM limit on every crossing arm.
+
+[Exact ROMs and matched UIF1 packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-incoming-port-turnaround-cc44919b2a04-scoped/README.md#uif1-crossing-layout-control>)
