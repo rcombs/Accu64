@@ -23,6 +23,16 @@ FIELDS = (
     "close_last", "late",
 )
 KINDS = ("status", "mi", "reply", "no-store", "no-read", "store-cut")
+REDIRECT_ROUTES = ("delay-imem", "before-imem", "delay-cached", "before-cached")
+REDIRECT_HISTORIES = (5376, 2688)
+REDIRECT_SLOTS = (86, 94, 96, 100, 102, 108, 114)
+REDIRECT_TAPS = (
+    ("store-cut", 4300, False), ("no-store", 1700, False),
+    ("status", 1900, False), ("mi", 1900, False),
+    ("status", 1900, True), ("mi", 1900, True), ("reply", 1700, True),
+    ("status", 1960, True), ("mi", 1960, True),
+)
+REDIRECT_ROWS = len(REDIRECT_HISTORIES) * len(REDIRECT_SLOTS) * len(REDIRECT_ROUTES) * len(REDIRECT_TAPS)
 
 
 def decode(data):
@@ -33,14 +43,27 @@ def decode(data):
         raise ValueError("Truncated SWE1 header")
     (magic, version, parameter, origin, count, flags, elapsed, sw_pc, tap_pc,
      starting_status, tag, *saved) = HEADER.unpack_from(data)
-    if (magic != b"SWE1" or version != 1 or parameter not in (16, 17)
+    redirect = magic == b"RSC1"
+    expected = REDIRECT_ROWS if redirect else 624
+    if (magic not in (b"SWE1", b"RSC1") or version != 1
+            or parameter not in ((18, 19) if redirect else (16, 17)) or count > expected
             or len(data) != HEADER.size + count * ROW.size
             or mailbox and (mailbox["id"], mailbox["parameter"], mailbox["status"]) != (4059, parameter, 0)):
-        raise ValueError("Invalid SWE1 packet")
+        raise ValueError("Invalid SI word-edge packet")
     rows = []
-    for fields in ROW.iter_unpack(data[HEADER.size:]):
+    for i, fields in enumerate(ROW.iter_unpack(data[HEADER.size:])):
         row = dict(zip(FIELDS, fields, strict=True))
         row["kind"] = KINDS[row["arm"]]
+        if redirect:
+            visit = expected - 1 - i if parameter == 19 else i
+            case, tap = divmod(visit, len(REDIRECT_TAPS))
+            cell, route = divmod(case, len(REDIRECT_ROUTES))
+            history, slot = divmod(cell, len(REDIRECT_SLOTS))
+            kind, cut, posted = REDIRECT_TAPS[tap]
+            if (row["kind"], row["cut"], row["history"], row["slot"]) != (
+                    kind, cut, REDIRECT_HISTORIES[history], REDIRECT_SLOTS[slot]):
+                raise ValueError(f"Invalid RSC1 visit {i}")
+            row.update(route=REDIRECT_ROUTES[route], posted=posted)
         half = age(row["ref_middle"], row["ref_first"]) - 1
         if half in (0, 1) and not row["late"]:
             def clocks(stamp):
@@ -54,6 +77,8 @@ def decode(data):
             row["prior_open_cpu"] = window(row["after_offer"])
             row["prior_return_cpu"] = window(row["idle"])
             row["before_store_cpu"] = window(row["offer"])
+            if redirect:
+                row["scheduled_sw_cpu"] = window(row["offer"], 2)
             if row["kind"] == "store-cut":
                 row["store_pc_cpu"] = window(row["store_cut"])
             opened = clocks(row["reply_open"]) + age(row["open_middle"], row["reply_open"]) - 1
@@ -62,18 +87,19 @@ def decode(data):
             row["tap_dependent_close_cpu"] = closed
             row["tap_duration_cpu"] = closed - row["tap_issue_cpu"]
         rows.append(row)
-    return dict(parameter=parameter, origin=origin, count=count, flags=flags, elapsed=elapsed,
+    return dict(magic=magic.decode("ascii"), expected=expected, parameter=parameter,
+                origin=origin, count=count, flags=flags, elapsed=elapsed,
                 sw_pc=sw_pc, tap_pc=tap_pc, starting_status=starting_status, tag=tag, saved=saved,
                 result=mailbox["result"] if mailbox else None, rows=rows)
 
 
 def check(packet):
     result = packet["result"]
-    if (packet["flags"] or packet["count"] != 624 or not result or result[0] != 8
+    if (packet["flags"] or packet["count"] != packet["expected"] or not result or result[0] != 8
             or not result[2] <= result[1] <= result[3]
             or any(row["flags"] or "tap_issue_cpu" not in row or row["ack_status"] & 0x1003
                    or row["ack_mi"] & 2 for row in packet["rows"])):
-        raise ValueError(f"SWE1 failed with {packet['flags']:#x}, ROM result {result}")
+        raise ValueError(f"{packet['magic']} failed with {packet['flags']:#x}, ROM result {result}")
 
 
 def main():

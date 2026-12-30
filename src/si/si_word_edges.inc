@@ -63,9 +63,8 @@ static bool swe_posts(unsigned arm)
     return arm != SWE_NO_STORE && arm != SWE_STORE_CUT_ARM;
 }
 
-static bool swe_prepare(struct accu_result *result, struct swe_packet *p, unsigned imem_bytes)
+static bool swe_prepare(struct accu_result *result, struct swe_packet *p, unsigned imem_bytes, unsigned bytes)
 {
-    const unsigned bytes = 4 * (swe_end - swe_worker);
     if (bytes > SLR_CACHED - SLR_CALLER) {
         accu_exact(result, BAD_SETUP, 0);
         return false;
@@ -116,10 +115,8 @@ static int swe_half(uint32_t first, uint32_t middle, uint32_t last)
     return last - first == 3 && (hop == 1 || hop == 2) ? (int)hop - 1 : -1;
 }
 
-static unsigned swe_sample(struct swe_packet *p, struct swe_row *r)
+static unsigned swe_sample(struct swe_packet *p, struct swe_row *r, bool posted)
 {
-    const bool posted = swe_posts(r->arm);
-    swe_install(r->arm);
     struct slr_trace *const t = &r->t;
     t->worker = SLR_CACHED;
     t->train = SWE_EPOCH + r->slot;
@@ -273,7 +270,7 @@ static void swe_sweep(struct accu_result *result, unsigned parameter)
     struct swe_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
     *p = (struct swe_packet){.magic = SWE_MAGIC, .version = 1, .parameter = parameter};
     const unsigned imem_bytes = slp_offset(slp_worker_end);
-    if (!swe_prepare(result, p, imem_bytes))
+    if (!swe_prepare(result, p, imem_bytes, 4 * (swe_end - swe_worker)))
         return;
     p->sw_pc = SLR_CACHED + 4 * (swe_store - swe_worker);
     p->tap_pc = SLR_CACHED + 4 * (swe_read - swe_worker);
@@ -301,7 +298,8 @@ static void swe_sweep(struct accu_result *result, unsigned parameter)
             r->cut = SWE_LATE_CUT;
             r->arm = SWE_NO_READ + item % 2;
         }
-        r->flags = swe_sample(p, r);
+        swe_install(r->arm);
+        r->flags = swe_sample(p, r, swe_posts(r->arm));
         p->flags |= r->flags;
         if (r->flags & (BAD_SETUP | BAD_RESTORE))
             break;

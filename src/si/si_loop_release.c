@@ -332,6 +332,7 @@ static void grade(struct accu_result *result, struct slr_packet *p)
 #include "si_direct_write_pair.inc"
 #include "si_poll_phase.inc"
 #include "si_word_edges.inc"
+#include "si_release_redirect.inc"
 #include "si_word_competition.inc"
 
 static void si_loop_release(struct accu_result *result)
@@ -351,6 +352,10 @@ static void si_loop_release(struct accu_result *result)
     }
     if (argument == SWE_FORWARD || argument == SWE_REVERSE) {
         swe_sweep(result, argument);
+        return;
+    }
+    if (argument == RSC_FORWARD || argument == RSC_REVERSE) {
+        rsc_sweep(result, argument);
         return;
     }
     if (argument >= SLW_WITNESS_FORWARD && argument <= SLW_LOCAL_REVERSE) {
@@ -404,6 +409,7 @@ static const struct accu_parameter_range ranges[] = {
     {SLP_CACHED_FORWARD, SLP_CACHED_REVERSE, 1, "Cached SW with the same IMEM SI poll and reply"},
     {SLP_RECENT_FORWARD, SLP_RECENT_REVERSE, 1, "IMEM SI release with a recent reference read"},
     {SWE_FORWARD, SWE_REVERSE, 1, "Independent cached-word SI release, IRQ and read recovery"},
+    {RSC_FORWARD, RSC_REVERSE, 1, "Cached SI store timing before or in the redirect delay slot"},
     {SLW_WITNESS_FORWARD, SLW_WITNESS_REVERSE, 1, "Independent RSP register and DMA visibility witnesses"},
     {SLW_COMMAND_FORWARD, SLW_COMMAND_REVERSE, 1, "Cached SI word release across RSP register offers"},
     {SLW_DATA_FORWARD, SLW_DATA_REVERSE, 1, "Cached SI word release across SP DMA returns"},

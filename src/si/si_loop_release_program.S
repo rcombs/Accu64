@@ -271,36 +271,52 @@ slp_cached_end:
     .balign 32
     .globl swe_worker, swe_end, swe_store, swe_observe, swe_read
     .globl swe_status, swe_mi, swe_sham, swe_cut
-swe_worker:
-    b       .Lswe_prior
+    /* Both workers share the same store PC, epoch gates, and observer. */
+    .macro swe_image name, routes
+\name\()_worker:
+    b       .Lswe_prior\@
      nop
     /* Preserve the cached SLP2 SW PC and its IMEM target at +8. */
-.Lswe_offer:
+.Lswe_offer\@:
     mfc0    $t0,$9
+    .if \routes
+rsc_jump:
+    .endif
     jr      $t2
-swe_store:
+\name\()_store:
      sw     $a2,4($a1)
+    .if \routes
+rsc_after_jump:
+    nop
+     nop
+    .endif
 
-.Lswe_prior:
+.Lswe_prior\@:
     move    $t8,$ra
     mfc0    $t3,$9
     lw      $t9,8($a1)
     or      $t9,$t9,$zero
     mfc0    $t4,$9
+    .if \routes
+rsc_target:
+    lui     $t2,(SLR_IMEM+8)>>16
+    ori     $t2,$t2,(SLR_IMEM+8)&0xffff
+    .else
     li      $t2,SLR_IMEM+8
+    .endif
     subu    $v1,$s4,$s3
     addiu   $v1,$v1,-1
     addu    $v1,$v1,$a3
     srl     $v0,$v1,1
     addu    $v0,$v0,$s3
     li      $a3,SLR_CACHED
-    addiu   $a3,$a3,swe_observe-swe_worker
-    bal     .Lswe_gate
+    addiu   $a3,$a3,\name\()_observe-\name\()_worker
+    bal     .Lswe_gate\@
      andi   $v1,$v1,1
-    b       .Lswe_offer
+    b       .Lswe_offer\@
      nop
 
-swe_observe:
+\name\()_observe:
     /* The two IMEM instructions after SW redirect here without any
        SI or MI access. Both gates are based on the original serial
        reference, regardless of when the movable prior read returned.
@@ -312,10 +328,10 @@ swe_observe:
     srl     $v0,$v1,1
     addu    $v0,$v0,$s3
     lui     $k1,0xa430
-    bal     .Lswe_gate
+    bal     .Lswe_gate\@
      andi   $v1,$v1,1
     si_count_taps $t5,$v1,$k0
-swe_read:
+\name\()_read:
     lw      $v0,4($a1)
     or      $v0,$v0,$zero
     si_count_taps $t6,$a1,$a3
@@ -327,20 +343,35 @@ swe_read:
     sw      $a1,SWE_CLOSE_MIDDLE($a0)
     sw      $a3,SWE_CLOSE_LAST($a0)
     move    $t0,$t2
-    b       .Lswe_return
+    b       .Lswe_return\@
      move   $t1,$zero
-.Lswe_gate:
-    si_gate_count .Lswe_late
-.Lswe_late:
+.Lswe_gate\@:
+    si_gate_count .Lswe_late\@
+.Lswe_late\@:
     ori     $t1,$zero,1
     sw      $t1,SWE_LATE($a0)
-.Lswe_return:
+.Lswe_return\@:
     move    $ra,$t8
     li      $t8,SLR_ITER_BASE
     jr      $ra
      nop
+    .if \routes
+rsc_cached_target:
+    move    $t1,$zero
+    move    $t2,$zero
+    jr      $a3
+     nop
+    .endif
     .balign 32
-swe_end:
+\name\()_end:
+    .endm
+    swe_image swe, 0
+
+    .balign 32
+    .globl rsc_worker, rsc_end, rsc_store, rsc_read
+    .globl rsc_jump, rsc_after_jump, rsc_target, rsc_cached_target
+    swe_image rsc, 1
+
 swe_status:
     lw      $v0,0($s7)
 swe_mi:
