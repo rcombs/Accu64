@@ -4555,14 +4555,67 @@ of the active reply.
 The guest scores the full final guard, data, restoration, independent
 entry and return order, an exact quiet first close where the entire
 path clears BANK, and the earliest legal active close from the
-independent first worker stamp elsewhere. A stamp bracket that spans
-the acceptance cutoff leaves both slots possible. The four later
+independent first worker stamp elsewhere. It anchors the serial grid
+to a guard whose close clears BANK. The last three validated guard
+intervals distinguish a delayed final guard from a whole serial word.
+An active visit with an unresolved grid retains its reply observations.
+A stamp bracket that spans the acceptance cutoff leaves both slots
+possible. The four later
 word reads exercise immediate recovery and preserve their raw
 timings. Insufficient history yields `OBSERVED 0x20` in the absence
 of hard failures. The host compares visits with equal history,
 guard slot, nominal worker entry age and half, and BANK polarity.
 Raw overlap bounds phase comparability. The optional narrower fit
 remains a separate observation.
+
+Forward visit 12 overlaps the earlier IFH1 reverse dry visit 10.
+Both use position 75, history `0950215`, reference slot 2,
+nominal entry `+1017`, entry Count half 0 and the same BANK
+polarity. Relative to nominal entry, the raw phase intervals
+overlap from −52.00 to −30.77 Count and the optional ROS1 fits
+overlap from −48.85 to −45.70 Count. The archived dry first stamp admits
+a +2 or +3 CPU-clock delay and its warmed return is +3 clocks
+later than quiet. The active first stamp admits zero or +1
+clock and its first close remains `+3036`, the earlier legal
+reply from this guard. The individual fitted enclosures have
+different endpoints. The pair leaves a narrower collision
+window and the order of the internal fetch and offer unresolved.
+
+A pre-repair reverse capture exposed a delayed final guard in visit
+20. A passing active control with the same history had a 3,072-clock
+final guard interval. The failing visit's first six preceding guard
+intervals also matched that control. The last interval grew to 3,075
+clocks with BANK bracketed at −29 to +1 Count relative to the final
+guard. The previous guard cleared BANK and anchors the serial grid
+three clocks earlier. Thus the nominal +1017 opening
+is +1020 relative to the serial grid. The first close was +3129
+relative to the measured guard, and the following four replies also
+agreed with the later-slot vector after subtracting the three-clock
+guard offset. The repaired scorer accepts the original packet and
+rejects an earlier first reply in that visit.
+
+The short-search slot-0 controls report IMEM first closes of `+3035`
+at scheduled entries `+1016` and `+1019`, and `+3131` at `+1022`.
+The cached controls report `+2978` at `+1019` and `+3074` at `+1022`.
+Their BANK intervals differ across the cutoff. The displaced
+position-76 forward controls at `+1401` report `+3420` from IMEM
+and `+3362` from cache at different BANK intervals. These controls
+identify the scheduled serial turn and retain the displaced reply
+vectors independently of the narrow horizontal comparison.
+
+The repaired ROM completed 12 forward and three reverse visits on
+original hardware. Both orders return `OBSERVED 0x20` for the 51
+unacquired visits. All acquired controls pass, including eight exact
+quiet first closes and six earliest-close bounds. At slot 0 and
+nominal entry `+1019`, forward visits 28 and 29 share the same guard
+and a raw BANK overlap from 1177.31 to 1190.17 Count. Their shaped
+intervals are separate and both first stamps allow zero or +1 CPU
+clock. The phase-61 ares and Mupen replays each completed 15 visits
+and report `OBSERVED 0x20` for the others.
+
+The source and original-console captures, pre-repair failure,
+verdict challenges, and legacy control receipts are archived in
+`Accu64Validation/runs/si-imem-matched-turn-804d3902282f-scoped`.
 
 ### PUI1 settled idle read admission
 
