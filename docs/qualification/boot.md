@@ -3083,6 +3083,37 @@ The estimated frequency of timer deferrals stays outside the verdict.
 
 [Fixture](../boot.md#long-read-train-at-the-warm-mode-clear) · [Exact ROMs, packets, scorer replay and model comparison](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-post-ack-timer-train-2c233ea1799e-scoped/README.md>)
 
+## RIT1 last-store reference and launch shifts
+
+Selectors `c8`–`cb` and the unchanged `c6` control passed nine
+independent direct SC64 boots and physical Resets in two reciprocal
+orders. The active visitors retained the five `a8` Watches, the same
+342-Count final SW handler and the `0x801a1518` load PC. Their late
+LW handler took 920 Count. The warm start-to-offer ages were 6, 55
+and 823 Count for the 0, +48 and +816 Count placements on both orders.
+The annulled trains took 6,243 CPU clocks across 95 intervals in both
+epochs and retained the same checkpoint intervals.
+
+All six complete warm vectors matched the timer forecast and
+contained 21 extra words. Their last-SW-leave origin intervals shared
+17 aliases. The alias nearest the earlier hypothesis was 387,918 CPU
+clocks. The exact 387,919–387,920 window was absent from the joint
+intersection. The reverse +48 visitor and its baseline closed at
+the same SW-leave-relative bracket, 486,605–486,606 CPU clocks.
+The forward pair had different intervening stock elapsed times.
+The actual SW issue remains between the Watch return and the first
+IPL3 stamp, so the common intervals refer to the SW leave stamp.
+
+The initial +48 scout passed the warm checks and exposed a settled
+off-grid excursion inside the read-31 to read-47 checkpoint interval.
+The new settled observers retain the first displacement and enforce
+the bounded CPU-close phase already observed in SITR. Replaying
+SITR's physical two-clock excursion passed the new settled grade.
+The warm exact-grid grade, the earlier `c6` grade and all original
+timing floors stay in force. [SITR evidence](si.md#sitr-consecutive-direct-pif-reads)
+
+[Fixture](../boot.md#last-store-reference-and-mode-clear-launch-shifts) · [ROMs, reciprocal packets, scout failure, and origin intersection](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-post-ack-timer-origin-7696cbb330be-scoped/README.md>)
+
 ## RIT1 head and middle BANK trains
 
 Four independent direct-SC64 cold boots and physical Resets passed the
