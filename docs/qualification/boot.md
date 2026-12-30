@@ -3114,6 +3114,29 @@ timing floors stay in force. [SITR evidence](si.md#sitr-consecutive-direct-pif-r
 
 [Fixture](../boot.md#last-store-reference-and-mode-clear-launch-shifts) · [ROMs, reciprocal packets, scout failure, and origin intersection](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-post-ack-timer-origin-7696cbb330be-scoped/README.md>)
 
+### Delayed carry crossover
+
+Eleven direct SC64 boots and physical Resets pass the ROM verdict.
+The two reciprocal orders cover `c8` and `cc`–`cf`; the extra visit
+keeps the original `c6` grade. The matched shams both take 6,243 CPU
+clocks across 95 warm gaps. The eight active visits retain all 95
+gaps at the original `0x801a1518` load PC. The order-matched `cc`
+offer moves by exactly 159,840 Count. Its first close moves by
+319,679–319,681 CPU clocks in the forward order and 319,583–319,585
+in the reverse order, from the respective last-store leave stamps.
+
+The intersection of the nine earlier observations and the new active
+visits is empty. Both 146,592-Count `cd` visits retain the same exact
+95-gap vector and give a first close at 776,911–776,912 CPU clocks
+from the last store leave. This bracket has residues 79–80 modulo
+96, while every earlier origin has residue 78. The other six active
+visits leave 16,110, 42,606, 440,910 and 467,406 clocks compatible
+on their original grid. That subset leaves the displacement unresolved.
+The ROM scores the programmed launch, release, Watch, data and gap
+guards. The model and absolute origin comparison stay observational.
+
+[Raw visits, signed contrasts and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-timer-carry-crossing-e4beb7d4803b-scoped/README.md>)
+
 ## RIT1 head and middle BANK trains
 
 Four independent direct-SC64 cold boots and physical Resets passed the
