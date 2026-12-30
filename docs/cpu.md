@@ -466,6 +466,27 @@ Use `tools/check_ipl_watch_return.py --table` for the timing segments or
 `--check` with the USB mailbox for verification. The fixture runs after boot,
 with the RSP halted, VI stopped and automatic refresh enabled.
 
+Selectors `8` and `9` sweep a BANK transition in reciprocal order with
+automatic refresh enabled. They start from the same warmed scratch
+launcher and select all six CPU clock phases from the guarded DPC
+origin. Separate visitors run a cached no-Watch jump, an `ERET` to
+cached code or halted SP IMEM, and an `ERET` to a harmless second
+watched `LW` in each region. The direct leaves issue `MFC0 Count` as
+their first instruction. The two-hit leaves report the second vector's
+first `MFC0` and independently verify the reissued load and EPC.
+
+Each visitor crosses a register-held closing stamp with an uncached
+store in that slot. A second Count read three CPU clocks before the
+closing stamp resolves its half tick. The guest checks the actual
+opening phase, path and marker order, Watch state, data, stamp
+retention, publication and restoration. The timing from closing to
+the marker and its signed contrasts across BANK phases are diagnostic.
+BANK reads bracket the opening from outside the timed interval. Use
+`tools/check_ipl_watch_phase.py --check` with the mailbox to decode
+both bracketed reads and the guarded DPC origin. The direct marker
+bounds the first resumed instruction. A second-vector marker includes
+the Watch exception, and neither marker resolves an internal bus grant.
+
 [VR4300 Count, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) · [Watch exception, §6.4.17](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=198) · [Timed instructions](../src/boot/ipl_watch_return_program.S)
 
 ## COP1 conversion exceptions
