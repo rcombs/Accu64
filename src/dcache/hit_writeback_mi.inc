@@ -10,6 +10,7 @@ enum { DVR_REPLY_FORWARD = 0x28, DVR_REPLY_REVERSE = 0x29 };
 enum { DVR_WIDTH_FORWARD = 0x2a, DVR_WIDTH_REVERSE = 0x2b };
 enum { DVR_LOCAL_FORWARD = 0x2c, DVR_LOCAL_REVERSE = 0x2d };
 enum { DVR_BEAT_FORWARD = 0x2e, DVR_BEAT_REVERSE = 0x2f, DVR_BEAT_LONG_FORWARD = 0x30, DVR_BEAT_LONG_REVERSE = 0x31 };
+enum { DVR_CROSS_FORWARD = 0x32, DVR_CROSS_REVERSE = 0x33 };
 static void dvr_run(struct accu_result *result, unsigned profile);
 static void dvr_publication_run(struct accu_result *result, unsigned profile);
 static bool dvr_default(struct accu_result *result);
@@ -334,7 +335,7 @@ static void mwb_run(struct accu_result *result)
     }
     if (profile == DVR_PUBLICATION_FORWARD || profile == DVR_PUBLICATION_REVERSE ||
         profile == DVR_RELEASE_FORWARD || profile == DVR_RELEASE_REVERSE ||
-        (profile >= DVR_REGISTER_FORWARD && profile <= DVR_BEAT_LONG_REVERSE)) {
+        (profile >= DVR_REGISTER_FORWARD && profile <= DVR_CROSS_REVERSE)) {
         dvr_publication_run(result, profile);
         return;
     }
@@ -418,6 +419,7 @@ static const struct accu_parameter_range mwb_ranges[] = {
     {DVR_LOCAL_FORWARD, DVR_LOCAL_REVERSE, 1, "SP local release by descriptor length"},
     {DVR_BEAT_FORWARD, DVR_BEAT_REVERSE, 1, "SP local release for short DMA beat counts"},
     {DVR_BEAT_LONG_FORWARD, DVR_BEAT_LONG_REVERSE, 1, "SP local release around a full DMA parcel"},
+    {DVR_CROSS_FORWARD, DVR_CROSS_REVERSE, 1, "SP local read through DMA launch"},
 };
 static const struct accu_parameters mwb_parameters = {
     .ranges = mwb_ranges, .range_count = sizeof mwb_ranges / sizeof *mwb_ranges,

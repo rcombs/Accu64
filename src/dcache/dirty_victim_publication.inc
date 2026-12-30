@@ -8,7 +8,7 @@ enum {
     PUB_LONG_BYTES = 3 * DVR_DMA_BYTES,
     PUB_IMEM_ADDR = 0xa4001200, PUB_IMEM_WORDS = 1 + 2 * PUB_GUARDS / 4,
     PUB_LAUNCH_VERSION = 10, PUB_REPLY_VERSION = 11, PUB_WIDTH_VERSION = 12,
-    PUB_LOCAL_VERSION = 13, PUB_BEAT_VERSION = 14,
+    PUB_LOCAL_VERSION = 13, PUB_BEAT_VERSION = 14, PUB_CROSS_VERSION = 15,
     PUB_ADDR_ONLY = PUB_DRY_256, PUB_DPC_STATUS_ADDR = 0xa410000c,
     PUB_NOP = 0, PUB_WRITE_LENGTH = 0xaeb40008, PUB_WRITE_ADDR = 0xaeb40004,
 };
@@ -160,8 +160,21 @@ static const struct beat_arm beat_long[] = {
     {BEAT_DMA, 120, 8, 39, 49}, {BEAT_DMA, 128, 0, 41, 50},
     {BEAT_DMA, 136, 0, 48, 58}, {BEAT_DMA, 144, 0, 48, 62},
 };
+static const struct beat_arm cross_arms[] = {
+    {BEAT_DRY, 128, 0, 0, 0}, {BEAT_STORE, 128, 0, 0, 0},
+    {BEAT_DMA, 32, 0, 0, 0}, {BEAT_DMA, 128, 0, 0, 0},
+};
+static const uint8_t cross_gaps[] = {
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+    24, 25, 26, 27, 28, 31, 43, PUB_MAX_GAP,
+};
+enum { CROSS_ROWS = sizeof cross_arms / sizeof *cross_arms * sizeof cross_gaps * PUB_PHASES * sizeof beat_taps };
+_Static_assert((unsigned)CROSS_ROWS <= PUB_ROWS, "DVR1 launch crossing sweep");
+
 static const struct beat_arm *pub_beat_arms(unsigned profile)
 {
+    if (profile >= DVR_CROSS_FORWARD)
+        return cross_arms;
     return profile >= DVR_BEAT_LONG_FORWARD ? beat_long : beat_short;
 }
 
@@ -332,7 +345,7 @@ static void pub_measure(volatile struct pub_packet *p, unsigned shape, unsigned 
                         unsigned tap, uint32_t *image, size_t bytes)
 {
     const unsigned version = p->version;
-    const struct beat_arm *const beat = version == PUB_BEAT_VERSION ? &pub_beat_arms(p->profile)[shape] : NULL;
+    const struct beat_arm *const beat = version >= PUB_BEAT_VERSION ? &pub_beat_arms(p->profile)[shape] : NULL;
     const bool local = version == PUB_LOCAL_VERSION || beat;
     const bool launch = version >= PUB_LAUNCH_VERSION;
     const bool registers = p->version >= 7;
@@ -492,6 +505,26 @@ static unsigned pub_mi_store_delay(unsigned gap, unsigned phase)
     return gap < sizeof early / sizeof *early ? early[gap][phase] : 0;
 }
 
+static int32_t pub_first_register_clocks(int32_t gap, unsigned phase)
+{
+    static const uint8_t overlap[][3] = {
+        {27, 28, 27}, {27, 28, 27}, {29, 29, 27}, {29, 28, 28},
+        {27, 28, 27}, {26, 26, 27}, {26, 25, 25},
+    };
+    const unsigned offer_phase = (phase + 3 - gap % 3) % 3;
+    if (gap <= 6)
+        return 33 + (offer_phase != 0) - gap;
+    if (gap <= 13)
+        return overlap[gap - 7][phase];
+    return 24 + (phase == 1);
+}
+
+/* Gap 7 through 9, indexed by transfer size and read phase. */
+static const uint8_t pub_local_overlap[][3][3] = {
+    {{71, 71, 70}, {71, 71, 70}, {66, 67, 70}},
+    {{99, 100, 99}, {99, 100, 99}, {95, 95, 99}},
+};
+
 static int32_t pub_expected_clocks(const volatile struct pub_row *r, unsigned version)
 {
     const unsigned phase = r->phase % 3;
@@ -504,14 +537,8 @@ static int32_t pub_expected_clocks(const volatile struct pub_row *r, unsigned ve
     if (r->shape < PUB_DMA_128)
         return idle;
     if (!local) {
-        static const uint8_t overlap[][3] = {
-            {27, 28, 27}, {27, 28, 27}, {29, 29, 27}, {29, 28, 28},
-            {27, 28, 27}, {26, 26, 27}, {26, 25, 25},
-        };
-        if (gap <= 6)
-            return 33 + (offer_phase != 0) - gap;
         if (gap <= 13)
-            return overlap[gap - 7][phase];
+            return pub_first_register_clocks(gap, phase);
         if (version == PUB_LOCAL_VERSION)
             return idle;
         if (version >= 7) {
@@ -536,13 +563,9 @@ static int32_t pub_expected_clocks(const volatile struct pub_row *r, unsigned ve
         {{105, 106, 106}, {104, 104, 105}},
         {{84, 85, 85}, {83, 83, 84}},
     };
-    static const uint8_t overlap[][3][3] = {
-        {{71, 71, 70}, {71, 71, 70}, {66, 67, 70}},
-        {{99, 100, 99}, {99, 100, 99}, {95, 95, 99}},
-    };
     const unsigned shape = r->shape - PUB_DMA_128;
     if (shape < 2 && gap >= 7 && gap <= 9)
-        return overlap[shape][gap - 7][phase];
+        return pub_local_overlap[shape][gap - 7][phase];
     const int32_t blocked = delivery[shape][gap > 6][offer_phase] - gap;
     return blocked > idle ? blocked : idle;
 }
@@ -589,11 +612,37 @@ static int32_t pub_local_clocks(const volatile struct pub_row *r, const struct b
     return blocked > idle ? blocked : idle;
 }
 
+static int32_t pub_cross_clocks(const volatile struct pub_row *r, const struct beat_arm *arm)
+{
+    const unsigned phase = r->phase % 3;
+    const int32_t gap = r->gap;
+    const unsigned offer_phase = (phase + 3 - gap % 3) % 3;
+    const bool imem = r->tap == PUB_IMEM;
+    const int32_t idle = 24 + (phase == 1) + 6 * imem;
+    if (arm->treatment == BEAT_DRY)
+        return idle;
+    if (arm->treatment == BEAT_STORE) {
+        const int32_t blocked = 30 + (offer_phase != 0) + 6 * imem - gap;
+        return blocked > idle ? blocked : idle;
+    }
+    if (!imem)
+        return pub_first_register_clocks(gap, phase);
+
+    /* The two qualified lengths have the same crossing with endpoints
+       18 clocks apart. After gap 9 the established release floor applies. */
+    const struct beat_timing *const timing = &beat_timing[arm->length / 8];
+    if (gap <= 6)
+        return timing->blocked[offer_phase] + 2 - (offer_phase == 1) - gap;
+    if (gap <= 9)
+        return pub_local_overlap[0][gap - 7][phase] - (arm->length == 32 ? 18 : 0);
+    return pub_local_clocks(r, arm);
+}
+
 static void pub_score(struct accu_result *result, volatile struct pub_packet *p)
 {
     struct pub_age { uint16_t lo, hi; } ages[PUB_PHASES][PUB_MAX_GAP + 1] = {0};
     const unsigned version = p->version;
-    const bool beat = version == PUB_BEAT_VERSION;
+    const bool beat = version >= PUB_BEAT_VERSION;
     const bool local = version == PUB_LOCAL_VERSION;
     const bool reply = version == PUB_REPLY_VERSION;
     const bool launch = version >= PUB_LAUNCH_VERSION;
@@ -642,7 +691,8 @@ static void pub_score(struct accu_result *result, volatile struct pub_packet *p)
                     r->flags |= BAD_BACKING;
                     p->flags |= BAD_BACKING;
                 }
-                const int32_t expected = local || beat ? pub_local_clocks(r, arm) :
+                const int32_t expected = version == PUB_CROSS_VERSION ? pub_cross_clocks(r, arm) :
+                                         local || beat ? pub_local_clocks(r, arm) :
                                          launch ? pub_launch_clocks(r, version) : pub_expected_clocks(r, version);
                 if (r->read_clocks != (uint32_t)expected)
                     r->flags |= BAD_TIMING;
@@ -678,9 +728,10 @@ static void pub_capture(struct accu_result *result)
 
 static void dvr_publication_run(struct accu_result *result, unsigned profile)
 {
+    const bool cross = profile >= DVR_CROSS_FORWARD;
     const bool beat = profile >= DVR_BEAT_FORWARD;
     const struct beat_arm *const arms = beat ? pub_beat_arms(profile) : NULL;
-    const unsigned beat_shapes = profile >= DVR_BEAT_LONG_FORWARD ?
+    const unsigned beat_shapes = cross ? sizeof cross_arms / sizeof *cross_arms : profile >= DVR_BEAT_LONG_FORWARD ?
                                  sizeof beat_long / sizeof *beat_long : sizeof beat_short / sizeof *beat_short;
     const bool local = profile == DVR_LOCAL_FORWARD || profile == DVR_LOCAL_REVERSE;
     const bool reply = profile == DVR_REPLY_FORWARD || profile == DVR_REPLY_REVERSE;
@@ -698,19 +749,19 @@ static void dvr_publication_run(struct accu_result *result, unsigned profile)
     volatile struct pub_packet *const p = &PUB_PACKET;
     memset((void *)p, 0, offsetof(struct pub_packet, row));
     p->magic = DVR_MAGIC;
-    p->version = beat ? PUB_BEAT_VERSION : local ? PUB_LOCAL_VERSION :
+    p->version = cross ? PUB_CROSS_VERSION : beat ? PUB_BEAT_VERSION : local ? PUB_LOCAL_VERSION :
                  width ? PUB_WIDTH_VERSION : reply ? PUB_REPLY_VERSION : launch ? PUB_LAUNCH_VERSION :
                  continuation ? 8 : registers ? 7 : release ? 6 : 5;
     p->stride = sizeof *p->row;
     p->profile = profile;
-    p->expected = beat ? 0 : local ? LOCAL_ROWS :
+    p->expected = cross ? CROSS_ROWS : beat ? 0 : local ? LOCAL_ROWS :
                   width ? sizeof width_lengths * sizeof width_gaps * PUB_PHASES * (sizeof continuation_taps - 1) :
                   reply ? REPLY_ROWS :
                   launch ? (sizeof launch_grid / sizeof *launch_grid) * sizeof launch_gaps *
                            PUB_PHASES * sizeof continuation_taps :
                   third ? THIRD_ROWS : continuation ? SECOND_ROWS : registers ? REGISTER_ROWS :
                   release ? RELEASE_ROWS : PUB_ROWS;
-    if (beat)
+    if (beat && !cross)
         for (unsigned i = 0; i < beat_shapes; ++i) {
             const unsigned dense = arms[i].first ? arms[i].last - arms[i].first + 1 : 0;
             p->expected += (dense + 2) * PUB_PHASES * sizeof beat_taps;
@@ -777,16 +828,17 @@ static void dvr_publication_run(struct accu_result *result, unsigned profile)
     uint32_t image[DVR_CODE_BYTES / sizeof(uint32_t)];
     for (unsigned i = 0; i < shapes && !(p->flags & BAD_SETUP); ++i) {
         const unsigned shape = reverse ? shapes - 1 - i : i;
-        const uint8_t *const gaps = beat ? NULL : width ? width_gaps : grid[shape].gap;
-        const unsigned count = beat ? (arms[shape].first ? arms[shape].last - arms[shape].first + 3 : 2) :
+        const uint8_t *const gaps = cross ? cross_gaps : beat ? NULL : width ? width_gaps : grid[shape].gap;
+        const unsigned count = cross ? sizeof cross_gaps :
+                               beat ? (arms[shape].first ? arms[shape].last - arms[shape].first + 3 : 2) :
                                width ? sizeof width_gaps : grid[shape].count;
         const unsigned rows = count * PUB_PHASES * taps;
         for (unsigned j = 0; j < rows && !(p->flags & BAD_SETUP); ++j) {
             const unsigned k = reverse ? rows - 1 - j : j;
             const unsigned tap = tap_ids ? tap_ids[k % taps] : k % taps;
             const unsigned g = k / (PUB_PHASES * taps);
-            const unsigned gap = beat ? g == 0 ? 1 : g + 1 == count ? PUB_MAX_GAP :
-                                        arms[shape].first + g - 1 : gaps[g];
+            const unsigned gap = gaps ? gaps[g] : g == 0 ? 1 : g + 1 == count ? PUB_MAX_GAP :
+                                                arms[shape].first + g - 1;
             pub_measure(p, shape, gap, k / taps % PUB_PHASES,
                         tap, image, bytes);
         }

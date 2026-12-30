@@ -61,6 +61,8 @@ BEAT_LONG = (
     ("dma", 120, 8, 39, 49), ("dma", 128, 0, 41, 50),
     ("dma", 136, 0, 48, 58), ("dma", 144, 0, 48, 62),
 )
+CROSS_GAPS = (*range(1, 20), *range(24, 29), 31, 43, 160)
+CROSS_ARMS = (("dry", 128, 0), ("write-addr", 128, 0), ("dma", 32, 0), ("dma", 128, 0))
 FIELDS = """shape gap phase tap flags edge_lo edge_hi ri gate0 gate1 gate2 offer0 offer1
             close0 close1 close2 value prime issue read_clocks before_len end_status end_dram
             end_mem end_len end_ri drain_lo drain_hi""".split()
@@ -96,6 +98,8 @@ def beat_name(treatment, length, shift):
 
 
 def grid(version, profile=0):
+    if version == 15:
+        return (CROSS_GAPS,) * len(CROSS_ARMS), BEAT_TAPS
     if version == 14:
         return tuple(beat_gaps(first, last) for _, _, _, first, last in beat_plan(profile)), BEAT_TAPS
     if version == 8:
@@ -119,6 +123,8 @@ def grid(version, profile=0):
 
 
 def shape_names(version, profile=0):
+    if version == 15:
+        return tuple(beat_name(*arm) for arm in CROSS_ARMS)
     if version == 14:
         return tuple(beat_name(t, n, shift) for t, n, shift, _, _ in beat_plan(profile))
     return {10: LAUNCH_ARMS, 11: REPLY_ARMS, 12: WIDTH_ARMS, 13: LOCAL_ARMS}.get(version, SHAPES)
@@ -135,7 +141,7 @@ def decode(data):
      other_source, gate_pc, max_bytes, _) = h[:16]
     profiles = {4: (8, 9), 5: (8, 9), 6: (12, 13), 7: (0x20, 0x21), 8: (0x22, 0x23, 0x24, 0x25),
                 10: (0x26, 0x27), 11: (0x28, 0x29), 12: (0x2a, 0x2b), 13: (0x2c, 0x2d),
-                14: (0x2e, 0x2f, 0x30, 0x31)}
+                14: (0x2e, 0x2f, 0x30, 0x31), 15: (0x32, 0x33)}
     size = 384 if profile in (0x24, 0x25) else 256
     if ((magic, stride, pc, max_bytes) != (0x44565231, ROW.size, 0x801a6380, size)
             or profile not in profiles.get(version, ())):
@@ -157,8 +163,9 @@ def decode(data):
         if words[:4] != schedule[i]:
             raise ValueError(f"unexpected DVR1 SP publication visit at row {i}")
         r = dict(zip(FIELDS, words, strict=True))
-        if version == 14:
-            treatment, length, shift, _, _ = beat_plan(profile)[r["shape"]]
+        if version in (14, 15):
+            arms = CROSS_ARMS if version == 15 else beat_plan(profile)
+            treatment, length, shift = arms[r["shape"]][:3]
             r.update(source_shift=shift, transfer_bytes=length if treatment == "dma" else 0)
         if version >= 5:
             r["before_dram"], r["before_mem"] = r.pop("drain_lo"), r.pop("drain_hi")
@@ -350,11 +357,32 @@ def continuation_edges(packet):
     return edges
 
 
+def crossing_contrasts(packet):
+    cells = {(r["shape"], r["gap"], r["phase"], r["tap"]): r for r in packet["rows"]}
+    contrasts = []
+    for (shape, gap, phase, tap), r in cells.items():
+        if not shape.startswith("dma-") or tap == "issue-cut":
+            continue
+        dry = cells.get(("dry+0", gap, phase, tap))
+        store = cells.get(("write-addr+0", gap, phase, tap))
+        controls = (r, dry, store)
+        matched = (all(controls)
+                   and all((c["issue"], c["ri"]) == (gap, r["ri"]) for c in controls)
+                   and max(c["age"][0] for c in controls) <= min(c["age"][1] for c in controls))
+        contrasts.append(dict(length=r["transfer_bytes"], gap=gap, issue=r["issue"], phase=phase,
+                              offer_phase=(phase - r["issue"]) % 6, tap=tap,
+                              clocks=r["read_clocks"], gap_plus_clocks=r["issue"] + r["read_clocks"],
+                              value=r["value"], matched=matched,
+                              dry_clocks=dry["read_clocks"] if dry else None,
+                              address_clocks=store["read_clocks"] if store else None))
+    return sorted(contrasts, key=lambda r: (r["length"], r["offer_phase"], r["gap"], r["tap"]))
+
+
 def check_reciprocal(forward, reverse):
     profiles = forward["profile"], reverse["profile"]
     if profiles not in ((12, 13), (0x20, 0x21), (0x22, 0x23), (0x24, 0x25),
                         (0x26, 0x27), (0x28, 0x29), (0x2a, 0x2b), (0x2c, 0x2d),
-                        (0x2e, 0x2f), (0x30, 0x31)):
+                        (0x2e, 0x2f), (0x30, 0x31), (0x32, 0x33)):
         raise ValueError("Expected reciprocal DVR1 selectors")
     if (forward["complete"], reverse["complete"]) != (forward["expected"], reverse["expected"]):
         raise ValueError("Incomplete DVR1 release traversal")
@@ -365,7 +393,7 @@ def check_reciprocal(forward, reverse):
             case = tuple(a[k] for k in fields[:4])
             raise ValueError(f"DVR1 reciprocal release mismatch at {case}")
         if ((forward["version"] in (8, 11) and not a["shape"].startswith("dry")) or
-                (forward["version"] in (12, 13, 14) and a["shape"].startswith("dma-"))):
+                (forward["version"] in (12, 13, 14, 15) and a["shape"].startswith("dma-"))):
             if any(a[k] != b[k] for k in ("end_dram", "end_mem", "end_len")):
                 raise ValueError("DVR1 reciprocal terminal cursor or length mismatch")
 
@@ -421,6 +449,12 @@ def summary(packet):
         for edge in packet["edges"]:
             length = edge["length"] if packet["version"] == 13 else f'{edge["length"]} offset {edge["source_shift"]}'
             print(length, edge["phase"], edge["tap"], "buffered-to-released bracket", edge["bracket"])
+    if packet["version"] == 15:
+        print(" bytes offer phase  gap issue  tap    clocks gap+clocks  value       nop  addr")
+        for r in packet["contrasts"]:
+            print(f'{r["length"]:6} {r["offer_phase"]:5} {r["phase"]:5} {r["gap"]:4} {r["issue"]:5} '
+                  f'{r["tap"]:>5} {r["clocks"]:7} {r["gap_plus_clocks"]:10} {r["value"]:#010x} '
+                  f'{str(r["dry_clocks"]):>4} {str(r["address_clocks"]):>5}')
 
 
 def main():
@@ -440,6 +474,8 @@ def main():
             packet["edges"] = local_release_edges(packet)
         if packet["version"] in (10, 11, 12):
             packet["contrasts"] = launch_contrasts(packet)
+        if packet["version"] == 15:
+            packet["contrasts"] = crossing_contrasts(packet)
         if args.reciprocal:
             check_reciprocal(packet, decode(args.reciprocal.read_bytes()))
         if args.json:
