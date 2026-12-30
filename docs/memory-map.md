@@ -3369,6 +3369,7 @@ banks and their canaries, and the complete IMEM instruction image.
 | `b2/b3` | 392–443 |
 | `b4/b5` | 440–491 |
 | `b6/b7` | 488–539 |
+| `11a/11b` | 416–467 with the requested DPC phase rotated by one |
 
 Each range crosses every body with restoration enabled and paused.
 The four-age overlaps retain the same requested DPC phase and the
@@ -3381,10 +3382,21 @@ Subtract the quiet timing of that body and phase before comparing
 extra clocks. The interior stamps enclose both load slots. They
 observe the net effect on the straight-line body, including subsequent
 fetches, and leave the individual bus grant and data return unresolved.
-The ROM scores the quiet cost of exactly 27 CPU clocks for either single
-load and 54 for both. It also checks the ordinary ALU crossing wherever
-the BANK interval resolves the expected cost. The mixed crossings
-retain their raw and signed timing for comparison.
+The ROM scores the quiet cost of exactly 27 CPU clocks for either
+single load and 54 for both. For a crossing it maps the full closed
+BANK enclosure to possible RCP slots. Each slot predicts an added
+cost of zero or three CPU clocks. The test grades the measured cost
+against the union of those possibilities, including the turns after
+each of the two adjacent LWs. The rotated holdout keeps the same
+load PCs and target words.
+
+The reply model places the data check two RCP clocks after the
+shifted turn and the subsequent instruction check one clock after
+its turn. The decoder also reports the counterfactual that moves
+only the data check six clocks earlier. When both costs fit the
+independent enclosure, the choice stays diagnostic. Version 2
+packets retain the version 1 measurement fields and score all five
+arms.
 [VR4300 Load Interlock §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) ·
 [VR4300 Count §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
 
