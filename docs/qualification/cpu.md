@@ -10120,6 +10120,45 @@ three clocks longer on m688. The scoped archive
 request, ROMs, console and emulator packets, and the by-coordinate
 comparison.
 
+## SDT1 single-store turnaround
+
+[#4062 selectors 0x13–0x16](../cpu.md#single-store-turnaround-to-a-cached-demand)
+passed 2,508 visits and 570 phase-matched contrasts per order on
+independent direct NTSC Expansion Pak boots. The guarded DPC opening
+remains at `0x801a6280` and the demand at `0x801a63c0`. Each visit
+retains the rising BANK bracket. Opening ages span 570–620 Count
+ticks for DMEM and 566–620 for RDRAM. The latest close is +693
+Count from the earliest possible BANK rise. The before-demand cut
+shows 80 CPU clocks for both post and sham. Both reciprocal
+orders give the same spans, returned words and settled witnesses.
+
+Cached LW, allocating SW and SP_STATUS have identical reindexed
+post excess at each cut. On DMEM their first unaffected gaps are
+5/6/5 CPU clocks by rotation, while MI_VERSION reaches zero at
+8/9/8. With the post to a separate open RDRAM row these become
+11/12/11 and 14/15/14. Every phase has a positive witness at the
+preceding clock. After the demand recovery, the later MI_VERSION
+cut has zero excess in all three paths. The ALU recovery leaves
+its later MI_VERSION read exposed to the older post.
+
+The first scout captured the allocating-store fixture changing
+its backing after the timed cut. The corrected worker samples the
+cached line and backing before returning to C, then explicitly
+writes back and invalidates the fixture line before reseeding it.
+Both corrected scouts pass. The landed SRW1 multi-post holdouts
+and compact Default paths pass on the final build.
+
+The sealed ares `4db56008` and Mupen64Plus `06401462` regrade of
+the older SRW1 scope reproduces 3–5 and 3 clocks of excess on
+isolated allocating demands after adjacent posts, respectively.
+The SDT1 scope establishes a CPU-visible release relationship.
+The timing of internal admission and individual external command
+edges remains unresolved.
+
+The addressed request SHA-256 is
+`a13ff6ff6f0c055f37fb565b8bd5fa29999636d505919ffc0e232d034c1c6255`.
+[Scoped ROMs, source, paired contrasts and raw packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-demand-address-release-a13ff6ff6f0c-scoped/README.md>)
+
 ## SRW1 local register returns after implicit writeback
 
 The [#4062 local-return scopes](../cpu.md#local-register-return-after-implicit-writeback)
