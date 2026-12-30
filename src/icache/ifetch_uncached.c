@@ -457,6 +457,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_vertical.inc"
 #include "ifetch_count.inc"
 #include "ifetch_count_reset.inc"
+#include "ifetch_count_consecutive.inc"
 #include "ifetch_count_branch.inc"
 #include "ifetch_count_store.inc"
 #include "ifetch_count_two_stores.inc"
@@ -600,6 +601,10 @@ static void test(struct accu_result *result)
         cbi_run(result, parameter);
         return;
     }
+    if (parameter == CCR_FORWARD || parameter == CCR_REVERSE) {
+        ccr_run(result, parameter);
+        return;
+    }
     /* SCT1 exchanges the immediate consumer in the SCR1 terminal path. */
     if (parameter == SCR_FORWARD || parameter == SCR_REVERSE ||
         parameter == SCT_FORWARD || parameter == SCT_REVERSE ||
@@ -739,6 +744,7 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SLT_HOLD_FORWARD, SLT_HOLD_REVERSE, 1, "SLT1 four-, sixteen- and 256-edge holdouts"},
     {SLT_PREFIX_FORWARD, SLT_PREFIX_REVERSE, 1, "SLT1 equal prefixes before the second-edge data access"},
     {CPD_FORWARD, CPD_REVERSE, 1, "CPD1 cartridge-to-DMEM pipeline, equal prefixes and repeated calls"},
+    {CCR_FORWARD, CCR_REVERSE, 1, "CCR1 consecutive Count returns from halted SP memory"},
 };
 
 static const struct accu_parameters parameters_1457 = {

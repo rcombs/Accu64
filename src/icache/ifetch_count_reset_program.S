@@ -12,6 +12,7 @@
     .globl scr_edge_ri_capture, scr_absolute_ri, scr_absolute_prime
     .globl scr_done_store, scr_restore_regs
     .globl scr_after_close, scr_spill, scr_post_ri, scr_post_vi
+    .globl scr_entry_pad, ccr_ops
 scr_runner:
     /* a0 is the fixed live record, a1 the target, a2 the DPC origin,
        and a3 the requested phase. No caller stack is live in this image. */
@@ -81,6 +82,7 @@ scr_phase_target:
     nop
     nop
     mfc0    $t5,$9
+scr_entry_pad:
     nop
     jalr    $a1
      nop
@@ -260,4 +262,20 @@ scr_body_ops:
     sw      $s6,0($s1)           /* Same ledger, value from the page primer. */
     or      $a3,$v0,$zero        /* Same dependency without a bus request. */
     nop
+
+ccr_ops:
+    mfc0    $a1,$9               /* The first two destinations are prior reads. */
+    or      $a1,$zero,$zero
+    mfc0    $a2,$9
+    or      $a2,$zero,$zero
+    mtc0    $s3,$9
+    mtc0    $s3,$11
+    mfc0    $v0,$9
+    mfc0    $v1,$9
+    mfc0    $a3,$9
+    mfc0    $a0,$9
+    jr      $ra
+    ori     $v1,$zero,0x430      /* Fixed absent-middle sentinel at entry. */
+    sw      $a0,SCR_EARLY($s0)   /* Spill only in the warmed return path. */
+    sw      $a2,SCR_SEED($s0)
     .set pop

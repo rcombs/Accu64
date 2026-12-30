@@ -2429,6 +2429,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sp-count.z64 1457 0000000c
 python3 -B tools/check_ifetch_count_reset.py mailbox.bin --check
 ```
 
+#### Consecutive Count acquisitions from halted SP memory
+
+Cold #1457 selectors `0x152` and `0x153` run CCR1 in opposite orders
+after the ordinary boot. The fixture uses the SCR1 caller, SP and
+refresh cleanup, and a fresh idle DPC reference after each off-path
+Count seed. Three entry alignments in halted DMEM and three in IMEM
+visit all six CPU/RCP phase and Count-half combinations. The quiet
+launch uses a rising BANK bracket at unchanged H_SYNC and LEAP.
+The adjacent one-prior-read control also launches from a second age
+inside that quiet interval.
+
+The first measurement has three prelude slots like the BFH1 short
+body. The prelude can carry zero, one or two independent prior Count
+reads. The next slot holds MTC0 Count, MTC0 Compare or a NOP. The
+Count and NOP arms use zero, one, two or eight gaps before returning
+three Count samples in separate registers. A same-slot NOP can
+replace the middle read. A second control replaces the third read,
+while retaining the later tap and the warmed closing triplet after
+the SP return. The timed SP body uses registers throughout.
+[VR4300 User's Manual §§6.3.3–4](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The consecutive values after a Count write are `0/14/29` at gap zero,
+`14/29/44` at gap one, `29/44/59` at gap two and `119/134/149` at gap
+eight. The third acquisition adds no resolved dwell relative to the
+same-slot NOP. The guest separately checks the later Count and the
+closing half. Compare and NOP retain the old Count epoch. SCR1's
+immediate store and later copy both consume the same single Count
+result, so that scope does not cover a wrong third acquisition with
+the other samples intact.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ccr-forward.z64 1457 0x152
+python3 -B tools/scope_mailbox.py select accu64.z64 ccr-reverse.z64 1457 0x153
+python3 -B tools/check_ifetch_count_consecutive.py mailbox.bin --check
+```
+
 ### Count publication and the immediate consumer
 
 Cold #1457 selectors `0x1c` and `0x20` run SCT1 in reciprocal
