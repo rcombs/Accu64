@@ -7,7 +7,7 @@
     .set noat
     .section .rodata.ifetch_sp_train,"a",@progbits
     .balign 32
-    .globl sml_body, sml_slots
+    .globl sml_body, sml_slots, sml_rot_branch
 sml_body:
     /* SCR1 passes the trip count in s3 and the first store value in s6.
        VR4300 UM §§4.3 and 6.3.3: the backedge has one delay slot,
@@ -43,4 +43,10 @@ sml_slots:
     sw      $t1,(SML_DEST+4) & 0xffff($t2)
     lw      $v0,SML_SOURCE & 0xffff($t2)
     lw      $v1,(SML_SOURCE+4) & 0xffff($t2)
+sml_rot_branch:
+    /* A taken branch to the next sequential PC after its delay
+       slot. The straight arm uses the same two ALU slots. */
+    b       1f
+     or     $t8,$s6,$zero
+1:
     .set pop

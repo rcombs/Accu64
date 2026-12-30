@@ -497,7 +497,7 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
-    if (parameter >= SML_FORWARD && parameter <= SML_SPACED_REVERSE) {
+    if (parameter >= SML_FORWARD && parameter <= SML_ROT_ENDS_REVERSE) {
         sml_run(result, parameter);
         return;
     }
@@ -705,6 +705,9 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SMR_FORWARD, SMR_REVERSE, 1, "SMT1 redirected immediate SP load consumers and data banks"},
     {SGR_FORWARD, SGR_REVERSE, 1, "SGR1 SP refresh guard readback"},
     {SML_FORWARD, SML_SPACED_REVERSE, 1, "SML1 sustained SP instruction and data trains"},
+    {SML_ROT_FORWARD, SML_ROT_SPACED_REVERSE, 1, "SML1 one-opportunity full-group rotations"},
+    {SML_ROT_SEAM_FORWARD, SML_ROT_SEAM_REVERSE, 1, "SML1 straight and taken unrolled seams"},
+    {SML_ROT_ENDS_FORWARD, SML_ROT_ENDS_REVERSE, 1, "SML1 entry and exit opportunities"},
 };
 
 static const struct accu_parameters parameters_1457 = {

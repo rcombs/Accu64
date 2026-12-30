@@ -5,6 +5,8 @@
    BANK witnesses before and after each train identify the clock. */
 enum {
     SML_FORWARD = 0x120, SML_REVERSE, SML_SPACED_FORWARD, SML_SPACED_REVERSE,
+    SML_ROT_FORWARD, SML_ROT_REVERSE, SML_ROT_SPACED_FORWARD, SML_ROT_SPACED_REVERSE,
+    SML_ROT_SEAM_FORWARD, SML_ROT_SEAM_REVERSE, SML_ROT_ENDS_FORWARD, SML_ROT_ENDS_REVERSE,
     SML_ARMS = 3, SML_MARKERS = 4, SML_LINE = 2979, SML_MAX_EDGES = 258,
     SML_STALL_WORDS = (SML_MAX_EDGES + 32) / 32,
 };
@@ -88,10 +90,10 @@ static void sml_coordinates(struct sml_row *row, unsigned cell)
     r->count = row->length ? (2 * SML_LINE * row->length) / sml_stride(r->arm) : 4;
 }
 
-static void sml_verify(struct sml_row *row, const uint32_t *code)
+static void sml_verify(struct sml_row *row, const uint32_t *code, unsigned words)
 {
     struct scs_row *const r = &row->run;
-    for (unsigned i = 0; i < SCR_BODY_BYTES / 4; ++i)
+    for (unsigned i = 0; i < words; ++i)
         if (((volatile const uint32_t *)SCR_IMEM)[i] != code[i])
             r->flags |= SCR_BAD_CODE;
     for (unsigned i = 0; i < 4; ++i) {
@@ -216,7 +218,7 @@ static bool sml_predict(struct sml_row *row, const struct local_bound *bounds, u
     return false;
 }
 
-static bool sml_clock(struct sml_row *row, bool spaced)
+static bool sml_clock(struct sml_row *row, bool spaced, bool predict)
 {
     const struct scr_sample *const s = &row->run.s;
     struct local_bound bounds[2 * SML_MARKERS + 3];
@@ -254,26 +256,14 @@ static bool sml_clock(struct sml_row *row, bool spaced)
     row->period_lo = 4 * SML_LINE + local_delta(rates.low, 1, false);
     row->period_hi = 4 * SML_LINE + local_delta(rates.high, 1, true);
     return edge.lo <= edge.hi && row->period_lo > 0 && row->next_edge[0] > 0 &&
-           row->next_edge[1] < row->period_hi && sml_predict(row, bounds, used, &rates, base, spaced);
+           row->next_edge[1] < row->period_hi && (!predict || sml_predict(row, bounds, used, &rates, base, spaced));
 }
 
-static void sml_measure(struct sml_packet *p, struct sml_row *row)
+static void sml_execute(struct sml_packet *p, struct sml_row *row, const uint32_t *code, unsigned words)
 {
     struct scs_row *const r = &row->run;
-    const bool spaced = p->header.profile >= SML_SPACED_FORWARD;
-    uint32_t code[SCR_BODY_BYTES / 4];
-    memcpy(code, sml_body, sizeof code);
-    if (r->arm == SML_MIXED) {
-        code[SML_PREFIX + SML_SW1] = sml_slots[0];
-        code[SML_PREFIX + SML_SW2 + spaced] = sml_slots[1];
-    }
-    if (r->arm != SML_FETCH) {
-        const unsigned shift = spaced && r->arm == SML_MIXED;
-        code[SML_PREFIX + SML_LW1 + shift] = sml_slots[2];
-        code[SML_PREFIX + SML_LW2 + shift] = sml_slots[3];
-    }
     volatile uint32_t *const imem = (void *)SCR_IMEM;
-    for (unsigned i = 0; i < SCR_BODY_BYTES / 4; ++i)
+    for (unsigned i = 0; i < words; ++i)
         imem[i] = code[i];
     for (unsigned i = 0; i < 4; ++i) {
         ((volatile uint32_t *)(SML_DEST - 4))[i] = scs_word(i);
@@ -300,7 +290,25 @@ static void sml_measure(struct sml_packet *p, struct sml_row *row)
         return;
     if (!sml_mark(row->after, p, r->phase + 3))
         r->flags |= LOCAL_BAD_MARKER;
-    sml_verify(row, code);
+    sml_verify(row, code, words);
+}
+
+static void sml_measure(struct sml_packet *p, struct sml_row *row)
+{
+    struct scs_row *const r = &row->run;
+    const bool spaced = p->header.profile >= SML_SPACED_FORWARD;
+    uint32_t code[SCR_BODY_BYTES / 4];
+    memcpy(code, sml_body, sizeof code);
+    if (r->arm == SML_MIXED) {
+        code[SML_PREFIX + SML_SW1] = sml_slots[0];
+        code[SML_PREFIX + SML_SW2 + spaced] = sml_slots[1];
+    }
+    if (r->arm != SML_FETCH) {
+        const unsigned shift = spaced && r->arm == SML_MIXED;
+        code[SML_PREFIX + SML_LW1 + shift] = sml_slots[2];
+        code[SML_PREFIX + SML_LW2 + shift] = sml_slots[3];
+    }
+    sml_execute(p, row, code, sizeof code / sizeof *code);
 }
 
 static void sml_capture(struct accu_result *result)
@@ -313,7 +321,7 @@ static void sml_capture(struct accu_result *result)
         struct sml_row *const row = &p->rows[i];
         if (row->run.flags)
             continue;
-        if (!sml_clock(row, spaced)) {
+        if (!sml_clock(row, spaced, true)) {
             row->run.flags |= LOCAL_BAD_FIT;
         } else if (row->run.arm != SML_MIXED) {
             const int extra = (int)row->run.clocks - sml_quiet(&row->run);
@@ -337,17 +345,21 @@ static void sml_capture(struct accu_result *result)
     accu_probe_capture(PROBE_ID, p, offsetof(struct sml_packet, rows) + p->complete * sizeof p->rows[0]);
 }
 
+#include "ifetch_sp_train_rotation.inc"
+
 static void sml_run(struct accu_result *result, unsigned profile)
 {
     struct sml_packet *const p = &SML_PACKET;
     accu_probe_clear_buffers(p, sizeof *p);
-    p->header = (struct spa_header){.magic = 0x534d4c31, .version = 3, .profile = profile, .elapsed = TICKS_READ()};
-    p->expected = SML_ROWS;
+    const bool rotation = profile >= SML_ROT_FORWARD;
+    p->header = (struct spa_header){.magic = 0x534d4c31, .version = rotation ? 4 : 3,
+                                   .profile = profile, .elapsed = TICKS_READ()};
+    p->expected = rotation ? sml_rot_schedule(NULL, profile) : SML_ROWS;
     p->stride = sizeof p->rows[0];
     spa_snapshot(&p->header, 0);
     if (!accu_probe_claim_rdp_sp_video(result))
         return;
-    accu_after_cleanup(sml_capture);
+    accu_after_cleanup(rotation ? sml_rot_capture : sml_capture);
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (!accu_probe_quiet_ntsc_video() || accu_refresh_devices_busy() ||
         !local_prepare_clock(REFRESH_NTSC_TOTAL, &p->ri, &p->origin)) {
@@ -365,6 +377,10 @@ static void sml_run(struct accu_result *result, unsigned profile)
     }
     refresh_write(SCR_PRIME | 0x20000000u, SCR_PRIME_WORD);
     accu_install_code((void *)(SCR_RUNNER + 4 * (scr_ledger_capture - scr_runner)), sac_taps, 8);
+    if (rotation) {
+        sml_rot_run(p);
+        return;
+    }
     for (unsigned i = 0; i < SML_ROWS; ++i) {
         struct sml_row *const row = &p->rows[p->complete++];
         sml_coordinates(row, (profile - SML_FORWARD) & 1 ? SML_ROWS - 1 - i : i);
