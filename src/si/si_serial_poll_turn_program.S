@@ -1,6 +1,7 @@
 #include "si_serial_refill.h"
 #include "si_serial_poll_turn.h"
 #include "si_sample_aperture.h"
+#include "si_posted_dpc_layout.h"
 #include "cpu/count_phase_gate.inc"
 #include "rdram/sru_refresh_poll.inc"
 #include "rdram/ri_collision_layout.h"
@@ -13,6 +14,7 @@
     .globl spt_image, spt_end, spt_store, spt_idle, spt_independent, spt_adjacent, spt_separated
     .globl spt_poll_body, spt_poll_end
     .globl spt_store_publish, ssa_tail, ssa_end, ssa_body, ssa_body_end
+    .globl sdt_reader_setup, sdt_tail, sdt_end, sdt_head, sdt_probe, sdt_probe_end, sdt_ops
 
     .macro spt_taps first,middle,last
     mfc0    \first,$9
@@ -53,6 +55,7 @@ spt_image:
     sd      $s7,64($sp)
     sd      $fp,72($sp)
     lw      $s1,SPT_ORIGIN($a0)
+sdt_reader_setup:
     lui     $s2,0xa480
     li      $s3,0xbfc007c0
     move    $s4,$a1
@@ -300,6 +303,89 @@ ssa_tail:
      sw     $t0,SPT_DONE($a0)
     .balign 32
 ssa_end:
+
+/* The #559 copy takes this path after its aligned caller NOP. The
+   actual word store and the successor run at the same worker PCs
+   in a visit. Keep all cuts in registers until the warm return. */
+sdt_tail:
+    move    $a1,$s6
+    move    $s0,$t1
+    move    $s6,$t2
+    move    $a2,$s1
+    lui     $s1,0xa400
+    andi    $a3,$s4,7
+    li      $t9,SSF_CODE
+    addiu   $t9,$t9,.Lsdt_runway-spt_image+20
+    accu_count_phase_jump $a2
+.Lsdt_runway:
+    .rept 5
+    nop
+    .endr
+    b       .Lsdt_open
+     nop
+.Lsdt_open:
+    mfc0    $k0,$9
+    srl     $a3,$s4,SDT_LOOP_SHIFT
+    nop
+    mfc0    $k1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t3,$9
+    jalr    $s7
+     nop
+    spt_taps $t4,$t5,$t6
+    lui     $t9,0xa480
+    mfc0    $t7,$9
+    lw      $t8,24($t9)
+    mfc0    $t9,$9
+    lui     $s1,0xa430
+    mfc0    $s2,$9
+    lw      $s3,8($s1)
+    mfc0    $s1,$9
+    lui     $s4,0xa470
+    lw      $s4,16($s4)
+    spt_record SPT_STAMPS,$k0,$k1,$t3
+    spt_record SPT_STAMPS+12,$t4,$t5,$t6
+    spt_record SPT_POST,$t7,$t8,$t9
+    spt_record SPT_MI,$s2,$s3,$s1
+    spt_record SPT_OFFER,$s5,$s0,$s6
+    sw      $v0,SPT_VALUES+8($a0)
+    sw      $at,SPT_STORE_CLOSE($a0)
+    sw      $v1,SPT_VALUES($a0)
+    sw      $a2,SPT_VALUES+4($a0)
+    spt_record SPT_POLL_STAMPS,$t0,$t1,$t2
+    sw      $s4,SPT_RI+4($a0)
+    ori     $t0,$zero,1
+    b       .Lreturn
+     sw     $t0,SPT_DONE($a0)
+    .balign 32
+sdt_end:
+
+sdt_head:
+    mfc0    $v0,$9
+    sw      $a1,4($s3)
+    mfc0    $at,$9
+sdt_probe:
+    mfc0    $t0,$9
+    lw      $v1,0($s2)
+    or      $a2,$v1,$zero
+    mfc0    $t1,$9
+    sw      $a1,0x200($s1)
+    b       1f
+     nop
+    nor     $v1,$v1,$zero
+1:  mfc0    $t2,$9
+    jr      $ra
+     nop
+    nop
+sdt_probe_end:
+sdt_ops:
+    lw      $s2,SPT_PRE($a0)
+    or      $v1,$a1,$zero
+1:  bnez    $a3,1b
+     addiu  $a3,$a3,-1
 
 /* One read with immediate use (VR4300 UM §§4.6.5 and 12.5.4).
    Inner Count taps include the instruction fetches at this PC.

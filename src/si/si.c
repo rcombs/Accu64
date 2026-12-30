@@ -32,6 +32,7 @@
 #include "si_sp_transition_layout.h"
 #include "si_direct_lw_history_layout.h"
 #include "si_imem_admission_layout.h"
+#include "si_posted_dpc_layout.h"
 #include "scope_mailbox.h"
 
 #include <rdk.h>
@@ -1995,6 +1996,7 @@ static const struct accu_parameter_range ranges_559[] = {
     {SRT_FORWARD, PUI_REVERSE, 4, "SI serial"},
     {PXV_FORWARD, PXV_REVERSE, 4, "PIF first variable interrupt offer"},
     {IFM_FORWARD, IFM_REVERSE, 4, "PIF matched IMEM turn"},
+    {SDT_FORWARD, SDT_REVERSE, 4, "Posted PIF write and SP register read"},
 };
 
 static const struct accu_parameters parameters_559 = {
@@ -2022,6 +2024,7 @@ const struct accu_test_meta accu_meta_559 = {
 #include "si_bank_aperture.inc"
 #include "si_write_window.inc"
 #include "si_serial_refill.inc"
+#include "si_posted_dpc.inc"
 #include "si_pif_dma_priority.inc"
 
 ACCU_TEST_TABLE(accu_si_tests) = {
@@ -2573,6 +2576,10 @@ __attribute__((cold)) static void si_completion_owner(struct accu_result *result
     owner_count = 0;
     puc_compact_recent = NULL;
     const unsigned profile = accu_test_argument();
+    if (profile == SDT_FORWARD || profile == SDT_REVERSE) {
+        sdt_scope(result, profile);
+        return;
+    }
     if (profile == SNW_FORWARD || profile == SNW_REVERSE) {
         si_neutral_word_turn(result, profile);
         return;
