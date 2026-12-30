@@ -41,4 +41,12 @@
 #define SRD_DATA       96
 #define SRD_LATER      104
 
+#define SWE_GAP_MAX    64
+#define SWE_SLOTS      (2 + SWE_GAP_MAX + 2)
+#define SWE_TAGS       ((7 + SWE_SLOTS + 7 + 7) / 8)
+#define SWE_DEPENDENT  (SWR_TAGS + 4 * SWE_TAGS)
+#define SWE_DATA       (SWE_DEPENDENT + 4)
+#define SWE_NEXT_ADDR  (SWE_DATA + 4)
+#define SWE_NEXT_DATA  (SWE_NEXT_ADDR + 4)
+
 #endif

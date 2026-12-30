@@ -2106,6 +2106,45 @@ response in the read-only fixture. The first zero in the store/read
 matrix measures where a prior store stops extending that path.
 [Phase-matched spans and first sampled zero interactions](../tools/check_sysad_width_read.py)
 
+#### Posted word across unrelated endpoints
+
+**#4061 SWE1** extends the fixed cached SWR1 worker in selectors `0x0f`
+and `0x10`. The reciprocal orders sweep zero through twelve independent
+slots and a 64-slot control. The unchanged PIF word, stopped VI_WIDTH,
+halted SP_PC, DMEM and primed uncached RDRAM each use the same SW at
+`0x801a631c`. MI_VERSION, DPC_CLOCK and VI_WIDTH are independent load
+addresses. The VI_WIDTH, DMEM and RDRAM visits also check the newly
+written word through a same-address readback. A separate pre-drained
+control issues and settles the same store before entering the worker.
+
+Each phase has a prefix visit that closes just before the LW, a read
+visit that closes immediately after retirement at selected gaps, and
+a visit that consumes the result. The clock triplets bracket these
+cuts without adding any instructions to the tested SW-to-LW interval.
+The matched two-slot case replaces both ALUs with MFC0s. The prefix
+measures one extra CPU clock in that case, so the quiet successor
+baseline uses the resulting arrival phase. The traces retain the DPC
+Count origin, both CPU Count halves, RI BANK brackets, full load and
+dependent results, and the early SI_STATUS and eventual raw MI.SI
+witness for PIF writes. DPC_CLOCK uses a 24-bit forward interval for its
+value check. [VR4300 User's Manual §§6.3.3, 12.6.2–4, 12.7.2](https://hack64.net/docs/VR43XX.pdf#page=306)
+
+The ROM scores exact CPU spans in the guarded fixture. A single posted
+word follows the later of the quiet load path and an occupied timing
+floor indexed by SW phase. The RDRAM store extends the observed floor
+by six CPU clocks for all three external read selections. The PIF and
+DMEM adjacent two-word arms contribute fixed prefix, data and quiet
+endpoint checks. Their early return times are independent holdouts.
+The prefix proves where the CPU reaches the next instruction in the
+absence of an uncached load. The full read spans and public SI state do
+not expose individual internal bus grant or sampling cycles.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swe-forward.z64 4061 0xf
+python3 -B tools/scope_mailbox.py select accu64.z64 swe-reverse.z64 4061 0x10
+python3 -B tools/check_sysad_endpoint_crossing.py mailbox.bin --check
+```
+
 ### Uncached successor width after a posted word store
 
 **#4067 SRD1** extends the SWR1 cached worker with a fixed NOP or SW to

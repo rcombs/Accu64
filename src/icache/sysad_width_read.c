@@ -1,4 +1,5 @@
 #include "fault.h"
+#include "contention/device_overlap.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp/rdp_vi.h"
@@ -417,6 +418,7 @@ static void sweep(struct packet *p, unsigned bytes)
 
 #include "sysad_paired_store.inc"
 #include "sysad_store_capacity.inc"
+#include "sysad_endpoint_crossing.inc"
 
 static void sysad_width_read(struct accu_result *result)
 {
@@ -426,6 +428,10 @@ static void sysad_width_read(struct accu_result *result)
     }
     C0_WRITE_STATUS(C0_STATUS() & ~0xff01u);
     const unsigned profile = accu_test_argument();
+    if (profile == ENDPOINT_FORWARD || profile == ENDPOINT_REVERSE) {
+        endpoint_test(result, profile);
+        return;
+    }
     if (profile >= CAP_DMEM_FORWARD) {
         cap_test(result, profile);
         return;
@@ -492,6 +498,7 @@ static const struct accu_parameter_range ranges[] = {
     {PAIR_MIXED_FORWARD, PAIR_MIXED_REVERSE, 1, "Paired SWs to mixed sinks, reciprocal orders"},
     {CAP_DMEM_FORWARD, CAP_DMEM_REVERSE, 1, "SW train to DMEM, reciprocal orders"},
     {CAP_RAM_FORWARD, CAP_RAM_REVERSE, 1, "SW train to a primed RDRAM row, reciprocal orders"},
+    {ENDPOINT_FORWARD, ENDPOINT_REVERSE, 1, "Posted word and independent endpoint crossing, reciprocal orders"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4061 = {.parameters = &parameters};

@@ -11,6 +11,7 @@
     .globl accu_swp_image, accu_swp_end, accu_swp_store, accu_swp_slots, accu_swp_second
     .globl accu_swc_image, accu_swc_end, accu_swc_slots, accu_swc_close, accu_swc_later
     .globl accu_srd_width_image, accu_srd_width_end, accu_srd_width_store, accu_srd_width_slots, accu_srd_width_ops
+    .globl accu_swe_image, accu_swe_end, accu_swe_store, accu_swe_close, accu_swe_ops
 
     .macro swr_stamp first,second,third
     mfc0    \first,$9
@@ -22,15 +23,20 @@
     mfc0    \third,$9
     .endm
 
-    .macro swr_image image,end,store,slots,count,tags,age,row_turn=0,paired=0,capacity=0,successor_width=0
+    .macro swr_image image,end,store,slots,count,tags,age,row_turn=0,paired=0,capacity=0,successor_width=0,endpoint=0
 \image:
     lw      $a3,SWR_PHASE($a0)
     lw      $a1,SWR_SINK($a0)
     lw      $a2,SWR_READ($a0)
+    .if \endpoint
+    lw      $v1,SWE_DATA($a0)
+    lw      $v0,SWE_NEXT_DATA($a0)
+    .else
     li      $v1,SWR_HIGH
     dsll32  $v1,$v1,0
     li      $t0,SWR_LOW
     or      $v1,$v1,$t0
+    .endif
     .if \paired
     /* The cached live line supplying the second address is warmed before BANK. */
     lw      $zero,SWR_PAIR_SINK($a0)
@@ -90,6 +96,8 @@
     .if \paired
     lw      $t8,SWR_PAIR_SINK($a0)
     dsrl32  $v0,$v1,0
+    .elseif \endpoint
+    lw      $t8,SWE_NEXT_ADDR($a0)
     .endif
     .if \row_turn
     li      $t6,SRT_DIRTY
@@ -125,7 +133,7 @@ accu_srt_prime:
        other bus transaction, timer read or fence. The load has
        an independent address and an immediate result dependency. */
 \store:
-    .if !\capacity
+    .if !\capacity && !\endpoint
     nop
     .if \paired
     /* Independent SW slots precede the same successor schedule. */
@@ -138,6 +146,8 @@ accu_srt_prime:
     .endr
     .if \capacity
 accu_swc_close:
+    .elseif \endpoint
+accu_swe_close:
     .endif
     swr_stamp $t4,$t5,$t6
     lui     $t7,0xa470
@@ -150,6 +160,9 @@ accu_swc_close:
     sw      $t5,SWR_STAMP+16($a0)
     sw      $t6,SWR_STAMP+20($a0)
     sw      $v0,SWR_VALUE($a0)
+    .if \endpoint
+    sw      $t9,SWE_DEPENDENT($a0)
+    .endif
     .if \capacity
     sw      $t9,SWR_CAP_LATE($a0)
     .endif
@@ -218,3 +231,10 @@ accu_srd_width_ops:
     or      $t9,$zero,$zero
     lw      $t9,0($t8)
     or      $t9,$t9,$zero
+
+    .balign 32,0
+    swr_image accu_swe_image,accu_swe_end,accu_swe_store,.Lendpoint_slots,SWE_SLOTS,SWE_TAGS,SWR_AGE,0,0,0,0,1
+accu_swe_ops:
+    sw      $v0,0($t8)
+    xor     $t9,$v0,$v1
+    mfc0    $t0,$9
