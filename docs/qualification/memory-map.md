@@ -4800,6 +4800,37 @@ The addressed request SHA-256 is
 `28ff1bed811de44e33f417eb23c4345b24cdd3231062fa02442ea3cf0dd118f5`.
 [Console receipts and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-cart-copy-handoff-grade-28ff1bed811d-scoped/README.md>)
 
+
+### CPD1 halted-IMEM cartridge copy
+
+Original TAS-Mini boots for #1457 selectors `150` and `151`
+each returned MATCH for all 1,824 visits. The guarded DPC
+reference measured all six opening residues, with 258 scored
+visits per residue per boot. The opening bracket placed
+these visits 128–165 Count after the prior rising BANK.
+
+Each boot graded 1,548 exact durations, 72 first-to-repeat
+comparisons and 72 short-to-long increments. The timing
+grade includes the worker terminal and the separate cached
+return and drain stamps. The 252 later BANK-age visits and
+24 64-word holdouts per boot retain their data and phase
+checks and raw timing. Their crossing durations are
+observational.
+
+Replaying the ROM scorer rejected an extra three clocks per
+word on all 324 scored copies per order and on all 72
+repeat-only mutations. The 72 independent increments also
+rejected the same per-word error after startup cancels.
+Shifting time from the copy into drain with a constant
+final Count failed in all 324 copies per order. The real
+quiet terminal-to-drain interval was six Count. The
+original CWH1 `d4` holdout passed all 240 visits. Compact
+#1457 reported MATCH in 15,803.150 ms.
+
+The addressed request SHA-256 is
+`e776e829d264270da9b4bf5ec3a715135a1d5e3d5a2fb16c4fa9ccc6146ddfe7`.
+[ROMs, console receipts and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-cart-to-sp-pipeline-e776e829d264-scoped/README.md>)
+
 ### CWH1 dense cartridge launch and return
 
 [Fixture and selectors](../memory-map.md#dense-cartridge-launch-and-return-cuts)
