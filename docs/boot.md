@@ -2212,6 +2212,44 @@ python3 -B tools/check_reset_timing.py mailbox.bin --check
 [Console qualification](qualification/boot.md#rit1-final-warm-direct-read-phase) ·
 [VR4300 Count and Watch, §§6.3.3 and 6.4.17](https://hack64.net/docs/VR43XX.pdf#page=198)
 
+#### Long read train at the warm MODE clear
+
+#4057 selectors `0xc6` and `0xc7` reuse the `0xab` Watch path through
+relocation and the Stage 1 MODE clear. Selector `0xc6` runs 96 dependent
+loads from ordinary physical PIF RAM word `0x1fc007c0`. Selector `0xc7`
+annuls the loads at the same PC. The worker admits the warm visit at the
+precise MODE-clear EPC `0xa40000f8`, after the normal exchange and the
+first IPL3 stamp. The ROM checks that the train and matched release
+complete before the Watch returns and before the original Count reset.
+The ordinary Stage 3 termination and drain run on both visits. The
+application reinstalls the same sampler at the same address, stops VI,
+masks CPU interrupts, and waits 32,768 Count before the settled repeat.
+
+The worker issues the next read from one warmed LW PC. The opening tap
+is four CPU clocks before the LW. During the train, all records stay in
+registers. The packet retains the first opening, the exact Count triplets
+at zero-based reads 0, 7, 15, 31, 47, 63, 79 and 95, the gap and reoffer
+extrema, and each active gap modulo four serial words. The Count
+triplets resolve the clock half. The modulo-four values give the exact
+gap sequence when the observed extrema span fewer than four words.
+The first dependent close serves as the observed grid origin for its
+own train. The packet contains timing and status only.
+
+The result row checks the Reset and Watch guards, sampler release, the
+96 reads or annulled slots, the active 96-CPU-clock grid and minimum
+28-word warm and 31-word settled gaps, and the annulled instruction-path
+bound. When the residue encoding resolves an exact sequence, the ROM
+checks each retained checkpoint against the sum of its gaps. The host
+compares the reconstructed vector against the timer forecast. The
+extra-word counts and model fit are observations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rit-mode-long.z64 4057 c6
+python3 -B tools/check_reset_timing.py mailbox.bin --check
+```
+
+[Console qualification](qualification/boot.md#rit1-long-read-train-at-the-warm-mode-clear) · [VR4300 Count §6.3.3](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=164) · [VR4300 Watch §6.4.17](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=198)
+
 #### Early warm store dwell and first natural status poll
 
 The `0xa8` visitor is the zero-deadline control for the store at
