@@ -5106,3 +5106,49 @@ passed all 896 visits on the same candidate.
 
 [Fixture](../si.md#cached-read-after-an-unchanged-pif-data-word-post) ·
 [ROMs, packets, native pins and paired observations](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-first-store-grid-271b5a21eb5a-scoped/README.md>)
+
+## SLP2 absolute SI polling phase and single-read release
+
+The eight #4059 selectors `8`–`0xf` passed 2,288 visits on independent
+direct-SC64 NTSC cold boots. The original SLR1 `0` and `1` holdouts
+also passed all 192 visits. Each counted visit opens against a
+same-slot SW-PC Count replacement, a no-store loop, and a first-status
+visitor. The full settled IMEM sweep takes about 422 ms inside the
+test. The sweep and the short recent-read control use cold selection
+with the neutral PIF packet and clear SI state.
+
+The 96 programmed ages in each order resolve into fewer distinct
+IMEM issue brackets. The main 13-to-14 poll boundary is between
+projected SW phases 56–57 and 60–61 in forward order and 57–58 and
+59–60 in reverse. The late guard at phase 66 through 89 contains
+24 visits per order, all with 14 polls. Several early openings see an
+additional poll, and one forward visit at phase 26–27 sees 15. The ROM
+grades a minimum of 14 polls in the settled late window, along with
+the 141-clock recurrence and matched opening. The recent-read scopes
+take 14 or 15 polls and retain their own history.
+
+At projected SW phases 77–79, both single-read physical visitors see
+IO_BUSY set near absolute issue 18,651–18,653 CPU clocks and clear near
+18,681–18,683. These times are from the dependent PIF reference, with
+the issue slot bounded by a same-PC Count replacement. The native
+forward visitors bracket SW issue at 77–78 and see clear already at
+18,559–18,560. Their resolved CPU/RCP reference phase differs from
+the physical phase. The native loops also take 13 polls versus 14 on
+both consoles. That release shift survives an isolated status read.
+MI.SI has its own bracket and can follow a later opportunity than
+the observed status transition. Independent visits bound the request
+and dependent return, leaving the exact latch instant unresolved.
+
+The forward IMEM and reverse cached-SW packets share 32 distinct
+absolute SW brackets at the same CPU/RCP reference phase. At SW phase
+78–79 the two paths share their first-poll and exit brackets and take
+14 polls. The exact cached-SW ares replay also shares all 96 physical
+forward cached SW brackets and the CPU/RCP reference phase. At the
+phase 67–68 example it takes 13 polls versus 14, exits 144 CPU clocks
+early, and closes the dependent reply one 96-clock slot early. Mupen
+exposes a shorter cached redirect in the SW-PC cut and does not pass
+the 29–30 Count redirect grade. Preserve that opening discrepancy
+separately from its later SI timing.
+
+[Fixture and selectors](../si.md#absolute-poll-count-across-the-serial-period) ·
+[Exact request, ROMs, raw packets and native comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/si-poll-release-absolute-phase-00bc6bd5159b-scoped/README.md>)
