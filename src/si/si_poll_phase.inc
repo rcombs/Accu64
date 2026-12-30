@@ -39,7 +39,7 @@ static bool slp_store_arm(unsigned arm)
     return arm >= SLP_COUNTED;
 }
 
-static void slp_install(unsigned arm, bool cached, unsigned bytes)
+static void slp_install(unsigned arm, bool cached, unsigned bytes, uint32_t witness)
 {
     uint32_t image[0x400 / 4];
     memcpy(image, slp_worker, bytes);
@@ -61,6 +61,8 @@ static void slp_install(unsigned arm, bool cached, unsigned bytes)
         image[slp_read - slp_worker] = arm == SLP_STATUS_TAP ? *slp_status :
                                       arm == SLP_MI_TAP ? *slp_mi : *slp_cut;
     }
+    if (!cached && witness)
+        image[slp_store - slp_worker] = witness;
     volatile uint32_t *const imem = (void *)SLR_IMEM;
     for (unsigned i = 0; i < bytes / 4; ++i)
         imem[i] = image[i];
@@ -70,49 +72,33 @@ static void slp_install(unsigned arm, bool cached, unsigned bytes)
         memcpy(image, slp_cached, size);
         if (arm <= SLP_NO_STORE)
             image[slp_cached_store - slp_cached] = arm == SLP_OFFER ? *slp_cut : 0;
+        if (witness)
+            image[slp_cached_store - slp_cached] = witness;
         accu_install_code((void *)SLR_CACHED, image, size);
     }
 }
 
-static unsigned slp_sample(const struct slp_packet *p, struct slr_row *r, unsigned bytes)
+static unsigned slp_check_row(struct slr_row *r, uint32_t tag, uint32_t starting_status,
+                              const uint32_t saved[WORDS], bool grade_ends)
 {
     const bool store = slp_store_arm(r->arm);
     const bool tap = r->arm >= SLP_STATUS_TAP;
     const bool cached = r->place == 0;
-    slp_install(r->arm, cached, bytes);
-    struct slr_trace *const t = &r->time;
-    t->worker = cached ? SLR_CACHED : SLR_IMEM;
-    t->train = SLR_IMEM + slp_offset(slp_reply) - 4 * r->nops;
-    t->age = r->history + r->launch / 2 - (cached ? SLP_CACHED_LEAD : SLP_IMEM_LEAD);
-    t->stagger = r->launch % 2;
-    t->tag = p->tag;
-    t->old = (uint32_t)(uintptr_t)mi; /* k1 for the independent MI load */
-
-    r->status_before = *si_status;
-    r->mi_before = *mi;
-    r->ri_before = *ri;
-    if ((r->status_before & (DMA_BUSY | IO_BUSY | SI_IRQ)) || (r->mi_before & MI_SI))
-        return BAD_SETUP;
-    owner.changed = store;
-    const unsigned error = ((unsigned (*)(struct slr_trace *))SLR_CALLER)(t);
-    r->ri_after = *ri;
-    if (error || !drain())
-        return BAD_SETUP;
-
+    const struct slr_trace *const t = &r->time;
     r->done_status = *si_status;
     r->mi_open = TICKS_READ();
     r->done_mi = *mi;
     r->mi_close = TICKS_READ();
-    const uint32_t expected = store ? p->tag : p->saved[1];
+    const uint32_t expected = store ? tag : saved[1];
     for (unsigned i = 0; i < WORDS; ++i)
-        if (pif[i] != (i == 1 ? expected : p->saved[i]))
+        if (pif[i] != (i == 1 ? expected : saved[i]))
             r->bad_words |= 1u << i;
-    unsigned flags = r->bad_words || t->marker != p->saved[2] ||
+    unsigned flags = r->bad_words || t->marker != saved[2] ||
                      ((r->arm == SLP_COUNTED || r->arm == SLP_NO_STORE) && t->value != expected) ? BAD_WORD : 0;
     const uint32_t sampled = tap ? t->value : t->last_status;
-    if (((r->done_status ^ p->starting_status) & SI_ERROR) || *si_dram != owner.dram ||
+    if (((r->done_status ^ starting_status) & SI_ERROR) || *si_dram != owner.dram ||
         (r->done_status & (IO_BUSY | DMA_BUSY)) ||
-        (r->arm != SLP_OFFER && r->arm < SLP_MI_TAP && ((sampled ^ p->starting_status) & SI_ERROR)) ||
+        (r->arm != SLP_OFFER && r->arm < SLP_MI_TAP && ((sampled ^ starting_status) & SI_ERROR)) ||
         (r->arm == SLP_FIRST_STATUS && !(t->last_status & IO_BUSY)) ||
         (r->arm <= SLP_COUNTED && (t->last_status & IO_BUSY)) ||
         (!store && (t->last_status & DMA_BUSY)))
@@ -121,11 +107,11 @@ static unsigned slp_sample(const struct slp_packet *p, struct slr_row *r, unsign
         flags |= BAD_IRQ;
     /* The endpoints are separated from the release window. At the
      * interior cuts a whole additional serial period remains valid. */
-    if (r->arm == SLP_STATUS_TAP &&
+    if (grade_ends && r->arm == SLP_STATUS_TAP &&
         ((r->nops == SLP_TAP_START && !(sampled & IO_BUSY)) ||
          (r->nops == SLP_TAP_LIMIT - 1 && (sampled & IO_BUSY))))
         flags |= BAD_STATUS;
-    if (r->arm == SLP_MI_TAP &&
+    if (grade_ends && r->arm == SLP_MI_TAP &&
         ((r->nops == SLP_TAP_START && (sampled & MI_SI)) ||
          (r->nops == SLP_TAP_LIMIT - 1 && !(sampled & MI_SI))))
         flags |= BAD_IRQ;
@@ -150,6 +136,33 @@ static unsigned slp_sample(const struct slp_packet *p, struct slr_row *r, unsign
     r->ack_status = *si_status;
     r->ack_mi = *mi;
     return flags;
+}
+
+static unsigned slp_sample(const struct slp_packet *p, struct slr_row *r, unsigned bytes)
+{
+    const bool store = slp_store_arm(r->arm);
+    const bool cached = r->place == 0;
+    slp_install(r->arm, cached, bytes, 0);
+    struct slr_trace *const t = &r->time;
+    t->worker = cached ? SLR_CACHED : SLR_IMEM;
+    t->train = SLR_IMEM + slp_offset(slp_reply) - 4 * r->nops;
+    t->age = r->history + r->launch / 2 - (cached ? SLP_CACHED_LEAD : SLP_IMEM_LEAD);
+    t->stagger = r->launch % 2;
+    t->tag = p->tag;
+    t->old = (uint32_t)(uintptr_t)mi; /* k1 for the independent MI load */
+
+    r->status_before = *si_status;
+    r->mi_before = *mi;
+    r->ri_before = *ri;
+    if ((r->status_before & (DMA_BUSY | IO_BUSY | SI_IRQ)) || (r->mi_before & MI_SI))
+        return BAD_SETUP;
+    owner.changed = store;
+    const unsigned error = ((unsigned (*)(struct slr_trace *))SLR_CALLER)(t);
+    r->ri_after = *ri;
+    if (error || !drain())
+        return BAD_SETUP;
+
+    return slp_check_row(r, p->tag, p->starting_status, p->saved, true);
 }
 
 static unsigned slp_phase(const struct slr_trace *t, uint32_t stamp)
@@ -210,7 +223,7 @@ static void slp_sweep(struct accu_result *result, unsigned parameter)
     struct slp_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
     *p = (struct slp_packet){.magic = SLP_MAGIC, .version = 2, .parameter = parameter};
     const unsigned bytes = slp_offset(slp_worker_end);
-    if (!slr_prepare(result, &p->origin, &p->starting_status, p->saved, bytes))
+    if (!slr_prepare(result, &p->origin, &p->starting_status, p->saved, bytes, false))
         return;
     p->tag = p->saved[1] ^ SI_POSTED_TAG;
     p->offer_pc = cached ? SLR_CACHED + 4 * (slp_cached_store - slp_cached) : SLR_IMEM + slp_offset(slp_store);

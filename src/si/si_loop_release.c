@@ -2,6 +2,10 @@
 #include "fault.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
+/* The DPC and SI expose different DMA_BUSY bits. */
+#define DMA_BUSY DPC_DMA_BUSY
+#include "rdp/rdp_test.h"
+#undef DMA_BUSY
 #include "rdram_fixtures.h"
 #include "refresh.h"
 #include "scratch_code.h"
@@ -44,7 +48,7 @@ struct slr_packet {
 };
 
 struct slr_owner {
-    bool owned, changed, sp_video;
+    bool owned, changed, sp_video, rdp, staged, rsp_saved;
     uint32_t mask, dram, old;
     uint32_t imem[0x400 / 4];
 };
@@ -58,8 +62,11 @@ static volatile uint32_t *const mi_mask = (void *)0xa430000cu;
 static volatile const uint32_t *const ri = (void *)0xa4700010u;
 
 extern const uint32_t slr_caller[], slr_caller_end[], slr_worker[], slr_worker_end[];
+extern const uint32_t slw_caller[], slw_caller_end[];
 extern const uint32_t slr_store[], slr_short_branch[], slr_poll[], slr_poll_branch[];
 extern const uint32_t slr_reply[], slr_read[], slr_fixed_branch[], slr_move[], slr_zero[];
+static void slw_unfreeze(void);
+static bool slw_registers(bool restore);
 
 _Static_assert(offsetof(struct slr_trace, reference) == SLR_REFERENCE &&
                offsetof(struct slr_trace, after_offer) == SLR_AFTER_OFFER &&
@@ -104,15 +111,24 @@ static void cleanup(void)
     }
     if (owner.sp_video) {
         owner.sp_video = false;
-        accu_probe_restore_sp_video();
+        if (owner.rdp) {
+            if (owner.rsp_saved)
+                slw_registers(true);
+            if (owner.staged)
+                slw_unfreeze();
+            accu_probe_restore_rdp_sp_video();
+        } else {
+            accu_probe_restore_sp_video();
+        }
     }
 }
 
 static bool slr_prepare(struct accu_result *result, uint32_t *origin, uint32_t *starting_status,
-                        uint32_t saved[WORDS], unsigned bytes)
+                        uint32_t saved[WORDS], unsigned bytes, bool competition)
 {
     owner = (struct slr_owner){0};
-    const unsigned caller_bytes = 4 * (slr_caller_end - slr_caller);
+    const uint32_t *const caller = competition ? slw_caller : slr_caller;
+    const unsigned caller_bytes = 4 * ((competition ? slw_caller_end : slr_caller_end) - caller);
     if (bytes > sizeof owner.imem || caller_bytes > SLR_CACHED - SLR_CALLER ||
         !accu_guard_rcp_origin(origin) || accu_refresh_devices_busy()) {
         accu_exact(result, BAD_SETUP, 0);
@@ -132,8 +148,9 @@ static bool slr_prepare(struct accu_result *result, uint32_t *origin, uint32_t *
         accu_skip(result, 0x200u | (saved[WORDS - 1] & 0xffu));
         return false;
     }
-    if (!accu_probe_claim_sp_video(result))
+    if (!(competition ? accu_probe_claim_rdp_sp_video(result) : accu_probe_claim_sp_video(result)))
         return false;
+    owner.rdp = competition;
     owner.sp_video = true;
     owner.owned = true;
     owner.old = saved[1];
@@ -147,7 +164,7 @@ static bool slr_prepare(struct accu_result *result, uint32_t *origin, uint32_t *
         accu_exact(result, BAD_SETUP, 0);
         return false;
     }
-    accu_install_code((void *)SLR_CALLER, slr_caller, caller_bytes);
+    accu_install_code((void *)SLR_CALLER, caller, caller_bytes);
     return true;
 }
 
@@ -315,6 +332,7 @@ static void grade(struct accu_result *result, struct slr_packet *p)
 #include "si_direct_write_pair.inc"
 #include "si_poll_phase.inc"
 #include "si_word_edges.inc"
+#include "si_word_competition.inc"
 
 static void si_loop_release(struct accu_result *result)
 {
@@ -335,6 +353,10 @@ static void si_loop_release(struct accu_result *result)
         swe_sweep(result, argument);
         return;
     }
+    if (argument >= SLW_WITNESS_FORWARD && argument <= SLW_LOCAL_REVERSE) {
+        slw_sweep(result, argument);
+        return;
+    }
     struct slr_packet *const p = (void *)ACCU_SCRATCH(probe_packet);
     *p = (struct slr_packet){.magic = SLR_MAGIC, .version = 2, .parameter = argument};
     const unsigned bytes = offset(slr_worker_end);
@@ -342,7 +364,7 @@ static void si_loop_release(struct accu_result *result)
         accu_exact(result, BAD_SETUP, 0);
         return;
     }
-    if (!slr_prepare(result, &p->origin, &p->starting_status, p->saved, bytes))
+    if (!slr_prepare(result, &p->origin, &p->starting_status, p->saved, bytes, false))
         return;
     p->tag = p->saved[1] ^ SI_POSTED_TAG;
     p->offer_pc = offset(slr_store);
@@ -382,6 +404,11 @@ static const struct accu_parameter_range ranges[] = {
     {SLP_CACHED_FORWARD, SLP_CACHED_REVERSE, 1, "Cached SW with the same IMEM SI poll and reply"},
     {SLP_RECENT_FORWARD, SLP_RECENT_REVERSE, 1, "IMEM SI release with a recent reference read"},
     {SWE_FORWARD, SWE_REVERSE, 1, "Independent cached-word SI release, IRQ and read recovery"},
+    {SLW_WITNESS_FORWARD, SLW_WITNESS_REVERSE, 1, "Independent RSP register and DMA visibility witnesses"},
+    {SLW_COMMAND_FORWARD, SLW_COMMAND_REVERSE, 1, "Cached SI word release across RSP register offers"},
+    {SLW_DATA_FORWARD, SLW_DATA_REVERSE, 1, "Cached SI word release across SP DMA returns"},
+    {SLW_IMEM_FORWARD, SLW_IMEM_REVERSE, 1, "IMEM SI word release across the same RSP competitors"},
+    {SLW_LOCAL_FORWARD, SLW_LOCAL_REVERSE, 1, "Independent RSP-local DMA busy and data cuts"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof ranges[0]};
 const struct accu_test_meta accu_meta_4059 = {.parameters = &parameters};

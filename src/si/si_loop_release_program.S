@@ -8,8 +8,9 @@
     .set noat
     .section .rodata.si_loop_release,"a",@progbits
     .balign 32
-    .globl slr_caller, slr_caller_end
-slr_caller:
+    .macro slr_call name, competition
+    .globl \name, \name\()_end
+\name:
     daddiu  $sp,$sp,-80
     sd      $ra,0($sp)
     sd      $s0,8($sp)
@@ -21,23 +22,25 @@ slr_caller:
     sd      $s6,56($sp)
     sd      $s7,64($sp)
     li      $t0,SLR_CALLER
-    addiu   $t1,$t0,slr_caller_end-slr_caller
+    addiu   $t1,$t0,\name\()_end-\name
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
      nop
     lw      $t0,SLR_WORKER($a0)
     li      $t1,SLR_CACHED
+    bne     $t0,$t1,.Lsettle\@
+    .if !\competition
     .globl slr_cached_size
-    bne     $t0,$t1,.Lsettle
 slr_cached_size:
+    .endif
      addiu  $t1,$t0,slr_worker_end-slr_worker
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
      nop
 
-.Lsettle:
+.Lsettle\@:
     /* Let prior direct reads, restoration and IRQ acknowledgement settle.
        This read-only BANK bracket never pauses automatic refresh. */
     mfc0    $t3,$9
@@ -47,7 +50,7 @@ slr_cached_size:
     bnez    $t0,1b
      nop
     sru_refresh_poll
-    beqz    $v1,.Lfailed
+    beqz    $v1,.Lfailed\@
      move   $s1,$t7
     move    $s0,$v0
     lw      $s2,16($t9)
@@ -65,6 +68,10 @@ slr_cached_size:
     lw      $t9,SLR_WORKER($a0)
     lw      $t2,SLR_STAGGER($a0)
     lw      $k1,SLR_OLD($a0)
+    .if \competition
+    lw      $k0,SLW_PRIMER($a0)
+    lw      $t3,SLW_COMMAND($a0)
+    .endif
     li      $t8,SLR_ITER_BASE
     sync
     /* Same dependent data-word reference and Count taps as #559.
@@ -78,8 +85,31 @@ slr_cached_size:
     srl     $v0,$t1,1
     addu    $v0,$v0,$s6
     addu    $v0,$v0,$s3
-    bal     .Lgate
+    .if \competition
+    /* Prime first, then issue SP_STATUS from a separate gate.
+       Keep both release brackets in registers until the SI
+       worker's final observation. */
+    move    $t5,$v0
+    andi    $t6,$t1,1
+    addiu   $v0,$t5,-SLW_PRIME_LEAD
+    bal     .Lgate\@
+     move   $v1,$t6
+    lw      $t2,0($k0)
+    or      $t2,$t2,$zero
+    addiu   $v0,$t5,-SLW_RELEASE_LEAD
+    bal     .Lgate\@
+     move   $v1,$t6
+    lui     $t2,0xa404
+    mfc0    $s6,$9
+    sw      $t3,16($t2)
+    mfc0    $k0,$9
+    move    $v0,$t5
+    bal     .Lgate\@
+     move   $v1,$t6
+    .else
+    bal     .Lgate\@
      andi   $v1,$t1,1
+    .endif
     jalr    $t9
      addiu  $v1,$t8,3
 
@@ -98,13 +128,17 @@ slr_cached_size:
     subu    $t8,$t8,$t0
     sw      $t8,SLR_POLLS($a0)
     sw      $v0,SLR_VALUE($a0)
-    b       .Lreturn
+    .if \competition
+    sw      $s6,SLW_RELEASE_LO($a0)
+    sw      $k0,SLW_RELEASE_HI($a0)
+    .endif
+    b       .Lreturn\@
      move   $v0,$zero
-.Lgate:
-    si_gate_count .Lfailed
-.Lfailed:
+.Lgate\@:
+    si_gate_count .Lfailed\@
+.Lfailed\@:
     ori     $v0,$zero,1
-.Lreturn:
+.Lreturn\@:
     ld      $s7,64($sp)
     ld      $s6,56($sp)
     ld      $s5,48($sp)
@@ -117,7 +151,11 @@ slr_cached_size:
     jr      $ra
      daddiu $sp,$sp,80
     .balign 32
-slr_caller_end:
+\name\()_end:
+    .endm
+
+    slr_call slr_caller,0
+    slr_call slw_caller,1
 
     .globl slr_worker, slr_worker_end, slr_store, slr_short_branch, slr_poll
     .globl slr_poll_branch, slr_fixed_branch, slr_reply, slr_read, slr_move, slr_zero
@@ -311,5 +349,56 @@ swe_sham:
     move    $v0,$zero
 swe_cut:
     mfc0    $a2,$9
+
+    .balign 32
+    .globl slw_rsp, slw_rsp_argument, slw_rsp_offer, slw_rsp_break, slw_rsp_end
+    .globl slw_rsp_commands, slw_witness_load, slw_rsp_branch, slw_rsp_tap, slw_rsp_taps, slw_rsp_marker
+slw_rsp:
+    .rept SLW_RSP_SLED
+    nop
+    .endr
+slw_rsp_argument:
+    lw      $8,SLW_RSP_ARGUMENT($zero)
+slw_rsp_offer:
+    nop
+slw_rsp_branch:
+    b       slw_rsp_marker
+     nop
+    .rept SLW_RSP_POST_SLED
+    nop
+    .endr
+slw_rsp_tap:
+    lw      $10,SLW_RSP_DATA($zero)
+    sw      $10,SLW_RSP_SAMPLE($zero)
+slw_rsp_marker:
+    ori     $9,$zero,SLW_RSP_TAG
+    sw      $9,SLW_RSP_MARKER($zero)
+slw_rsp_break:
+    break
+     nop
+slw_rsp_end:
+slw_rsp_commands:
+    nop
+    mtc0    $8,$9             /* DPC_END with a staged equal START. */
+    mtc0    $8,$2             /* SP_RD_LEN, one qword. */
+slw_rsp_taps:
+    lw      $10,SLW_RSP_DATA($zero)
+    mfc0    $10,$6            /* SP_DMA_BUSY on an independent visit. */
+slw_witness_load:
+    lw      $v0,0($k1)
+
+    .globl slw_save_gprs, slw_restore_gprs
+slw_save_gprs:
+    sw      $8,SLW_RSP_GPRS($zero)
+    sw      $9,SLW_RSP_GPRS+4($zero)
+    sw      $10,SLW_RSP_GPRS+8($zero)
+    break
+     nop
+slw_restore_gprs:
+    lw      $8,SLW_RSP_GPRS($zero)
+    lw      $9,SLW_RSP_GPRS+4($zero)
+    lw      $10,SLW_RSP_GPRS+8($zero)
+    break
+     nop
 
     .set pop

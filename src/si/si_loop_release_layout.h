@@ -32,4 +32,20 @@
 #define SLR_TAG 76
 #define SLR_OLD 80
 
+#define SLW_RELEASE_LO 84
+#define SLW_RELEASE_HI 88
+#define SLW_PRIMER 92
+#define SLW_COMMAND 96
+#define SLW_PRIME_LEAD 220
+#define SLW_RELEASE_LEAD 160
+#define SLW_RSP_SLED 280
+#define SLW_RSP_POST_SLED 64
+#define SLW_RSP_ARGUMENT 0x258
+#define SLW_RSP_MARKER 0x260
+#define SLW_RSP_SAMPLE 0x264
+#define SLW_RSP_DATA 0x240
+#define SLW_RSP_GPRS 0x278
+#define SLW_RSP_SAVE_PC 0x700
+#define SLW_RSP_TAG 0x2543
+
 #endif

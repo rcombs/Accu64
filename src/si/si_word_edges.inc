@@ -67,7 +67,7 @@ static bool swe_prepare(struct accu_result *result, struct swe_packet *p, unsign
         accu_exact(result, BAD_SETUP, 0);
         return false;
     }
-    if (!slr_prepare(result, &p->origin, &p->starting_status, p->saved, imem_bytes))
+    if (!slr_prepare(result, &p->origin, &p->starting_status, p->saved, imem_bytes, false))
         return false;
     /* The cold neutral packet begins with an end marker. Both data
        words and the command byte have the values used by SLP2. */
