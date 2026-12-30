@@ -3205,6 +3205,52 @@ python3 -B tools/check_si_sp_neutral_chain.py mailbox.bin --check
 [VR4300 User's Manual §6.3.3, BNEL and Chapter 19](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [Original-console qualification](qualification/si.md#snc1-neutral-pif-serial-chain-through-halted-sp-memory)
 
+### Cached read after an unchanged PIF data-word post
+
+**#4065 SCT1** samples steady-state direct PIF service on NTSC after
+normal boot. It reuses the SNW1 cached instruction image, installed at
+`0x8020f000`. An ordinary dependent LW of `0xbfc007c8` supplies the
+serial reference. At the fixed offer PC `0x8020f114`, SW writes the
+saved SNC1 data word back to `0xbfc007c0`. The sham replaces that
+instruction with NOP. Both arms read `0xbfc007c0` at `0x8020f168`
+and immediately consume the result with OR. No PIF command write or SI
+DMA occurs. Video is blanked across a field and then stopped, with
+automatic refresh enabled and other requesters idle.
+
+The Count triplets resolve the CPU-clock half of the reference, offer,
+store close, LW issue bracket and dependent return. Relative to the
+reference, the full sweep opens the store slot at +16,512 through
++16,603 CPU clocks, including the three consecutive starting offsets.
+The read opens at the programmed spacing from that slot. Code and data
+placement and the instruction path stay fixed within each pair. The
+packet retains the guarded DPC origin, both RI snapshots, raw post-read
+SI_STATUS and MI, and the idle, IRQ and ACK brackets. The decoder
+reports the actual CPU/RCP and serial phases, absolute intervals and
+signed whole-period changes.
+
+Selectors `0x04` and `0x08` run the 840 visits in reciprocal order.
+The compact Default path samples the early, overlapping, near-settled
+and late regimes. The ROM scores the unchanged words and owner state,
+the fixed issue spacing, the one-clock store-to-first-stamp interval,
+the return lattice and a positive full-period delay at the two
+earliest cuts. The 27-word direct-write service in PST1 puts both cuts
+inside the outstanding write. The fine signed phase curve is
+observational because the background PIF eligibility path can change
+between visits even at a matched opening.
+
+This isolates post-boot serial service from the SP instruction-fetch
+path in SNC1 and from IPL. A one-period change can survive with a
+constant return residue. The hardware acceptance clock of the SW and the natural poll
+count in the Reset sequence remain unresolved.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sct1.z64 4065 4
+python3 -B tools/check_si_cached_turn.py mailbox.bin --check --json decoded.json
+```
+
+[VR4300 User's Manual §§6.3.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Original-console qualification](qualification/si.md#sct1-cached-pif-saved-word-turn)
+
 ### Instruction before a direct PIF read in halted SP RAM
 
 Cold #559 selectors `0x188` and `0x18c` run SPP1 in opposite
