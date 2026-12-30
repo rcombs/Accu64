@@ -5947,6 +5947,41 @@ python3 -B tools/scope_mailbox.py select accu64.z64 cts2.z64 2465 1
 python3 -B tools/check_count_target_successor.py --json raw.bin
 ```
 
+### Count forwarding across cached and SP redirects
+
+**#4068 CRF1** puts `MFC0 Count` in the delay slot of a fixed `JR`
+from a cached or halted-IMEM origin. The destination is a warmed
+cached instruction, the same instruction with only its successor
+line displaced, or the matching PC in halted IMEM or DMEM. The first
+instruction sits at byte +28 in every target. The first two ALU slots
+select an immediate copy of the Count destination, an independent
+control, or a copy after one independent instruction. A later copy and
+the final architectural register value are captured separately. A
+target Count and the enclosing CPU-clock span keep service timing
+independent of the sampled Count value.
+
+The guarded DPC origin and warmed Count gate select all six opening
+phases. Two Count triplets resolve the opening and closing CPU halves.
+The visit keeps refresh enabled, waits on an exterior RI BANK bracket
+and runs after a field with an empty window. Cache tags before and
+after each visit verify that the first cached instruction remains warm
+and that only the selected successor line is displaced. Both SP ports
+use the same target image. No SI DMA or Reset forms part of this test.
+
+Default and selector `0` run all 144 visits in forward order. Selector
+`1` reverses the same matrix. Both paths grade the enclosing clocks,
+the independently observed target Count, the forwarded or one-gap
+sample, and the later register value for every realized phase. The
+one-gap copy agrees with the later read in its own visit. The immediate
+copy can differ by 14–15 Count for SP targets and 25–26 for the
+displaced cached successor. Where the two integer samples coincide,
+that visit cannot distinguish which value was forwarded.
+
+Use `tools/check_count_redirect_forward.py --check` with the USB
+mailbox. [VR4300 Count, §6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=164) ·
+[I-cache miss interlock, §4.6.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=108) ·
+[Console qualification](qualification/cpu.md#crf1-count-forwarding-across-redirects).
+
 ### Posted words before a demand I-cache refill
 
 **#2466 PWI1** runs 216 reciprocal visits across all six CPU/RCP opening
