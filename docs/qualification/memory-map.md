@@ -5136,3 +5136,48 @@ fail the hot ordering grade.
 
 [Exact ROMs, signed comparisons, and packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sgr-readback-ordering-grades-0a3c01f9a2a2-scoped/README.md>)
 address handoff `0a3c01f9a2a251031ba9b5bd5264e802d0a04e1bdc5e63930f9de79da5a1ea08`.
+
+## SML1 sustained SP instruction and data trains
+
+[#1457 selectors 0x120–0x123](../memory-map.md#sustained-sp-instruction-and-data-trains)
+use a no-display 525/3093 waveform and a separately bracketed
+launch. Count triplets confirm the guarded DPC phase. Four ROS1
+markers on either side constrain each visit's epoch and rate.
+Measured Count gaps label rank advances across missed BANK toggles.
+The marker fit is local to each train and excludes its elapsed
+duration. The enclosing quiet spans agree with 480, 534 and 552
+CPU clocks per trip for fetch-only, paired LW and mixed, plus
+the exact phase-specific caller and return costs.
+
+In the timing pilot, the original mixed composition excludes 23
+of 72 active visits over the two orders when every admitted
+trajectory keeps the same local epoch and rate. Moving the second
+SW and the LW pair reduces the exclusions to eight of 72. In the
+pilot reverse order, the two 10-trip mixed visits at phase 5 have
+overlapping one-opportunity brackets at slot 367 or 0 of the
+368-slot trip, across the taken backedge. Each adds three CPU
+clocks where its conditional set predicts zero. Independent
+21-trip closes also show the mismatch.
+
+An exploratory backedge window that admits a pause at slot 367
+reduces the original mixed exclusions from 23 to six. The
+remaining misses are in 64- and 256-line trains. The supported
+ROM checks use the independent quiet and fetch-only/paired-load
+models. The mixed timing and its competing trajectories remain
+available in the packets.
+
+All four final scopes pass 136 original-console visits per
+traversal. The model admits all 256 active fetch-only and
+paired-load controls with a common-clock trajectory per visit.
+The ROM's conditional sets require positive excess in 121 of
+those controls. The final original and shifted mixed schedules
+exclude 25 and six of 72 visits respectively. A four-trip cut at
+phase 3 produces +3 CPU clocks in both schedules, with the sole
+opportunity bracketed at slots 13–14 of the fourth trip. Both
+conditional sets admit only zero there.
+
+The existing SPL1 selectors 0x11a and 0x11b and parameter-zero
+UIF1 also pass on the relocated-selector ROM.
+
+[Exact ROMs, per-visit conditional sets, and raw packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-mixed-train-closure-26df05a0f282-scoped/README.md>) ·
+[Timing pilot](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-mixed-train-closure-f621e831ac46-scoped/README.md>)
