@@ -998,6 +998,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvr-width.z64 2680 2a
 python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin --json
 ```
 
+#### SP local release by descriptor length
+
+#2680 selectors `0x2c` and `0x2d` use the warmed DVR1 release
+worker at `0x801a6380`. A halted SP receives CPU-started reads of
+8, 120, 128 and 136 bytes from physical `0x201000` into DMEM
+`0xe00`. Three separate visits read SP_DMA_BUSY, the last word
+of that descriptor's destination and the untouched IMEM word at
+physical `0x04001200`. A Count-only visit measures the CPU issue
+gap. Both traversal orders retain all six DPC-relative phases and
+the fresh rising RI BANK aperture. Each active cut has an independent
+NOP control with the same length, tap address, delay and phase.
+The gap-one triplet adds a same-value SP_DRAM_ADDR store and verifies
+its staged descriptor after the cut.
+
+| Bytes | Local read clocks at gap 1 | First BUSY-clear cut | First dry local-read cut |
+| --- | --- | --- | --- |
+| 8 | 56 / 55 / 55 | 24 / 24 / 25 | 24 / 24 / 25 |
+| 120 | 77 / 76 / 76 | 44 / 43 / 44 | 45 / 45 / 46 |
+| 128 | 77 / 76 / 76 | 45 / 45 / 46 | 45 / 45 / 46 |
+| 136 | 84 / 83 / 84 | 53 / 52 / 53 | 53 / 52 / 53 |
+
+All values are CPU clocks, by phases 0–2. Phases 3–5 repeat the
+same results. DMEM and IMEM share the duration at every sampled
+phase. BUSY clears 1–2 clocks before local release only at 120
+bytes in this matrix. The gap-one address-only store charges
+6 / 4 / 6 clocks over NOP for each tap and width. A DMA adds three
+more to BUSY's return duration. Its local-memory increment over the
+store depends on the descriptor length. The 120- and 128-byte
+reads share the entire matched local return curve. Extending the
+read to 136 bytes moves local release by 7–8 clocks.
+
+The in-ROM checks grade the exact BUSY bit, returned data and
+response clocks separately. They also check the source, complete
+payload, adjacent DMEM and IMEM guards, both final cursors,
+RD_LEN, HALT and pending state.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvr-local-width.z64 2680 2c
+python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin --json
+```
+
 ## Hit Writeback D before a cold jump
 
 **#2533 HWJ1** uses the [PDF1 trampoline workspace](cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
