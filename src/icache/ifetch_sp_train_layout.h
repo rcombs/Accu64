@@ -1,0 +1,15 @@
+#ifndef ACCU64_IFETCH_SP_TRAIN_LAYOUT_H
+#define ACCU64_IFETCH_SP_TRAIN_LAYOUT_H
+
+#define SML_PREFIX 10
+#define SML_TRIP 16
+#define SML_SW1 0
+#define SML_SW2 2
+#define SML_LW1 5
+#define SML_LW2 6
+#define SML_SOURCE 0xa4001600
+#define SML_DEST 0xa4001400
+#define SML_POISON1 0x6211
+#define SML_POISON2 0x6212
+
+#endif

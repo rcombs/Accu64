@@ -482,6 +482,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_sp_consumer_redirect.inc"
 #include "ifetch_sp_guard_readback.inc"
 #include "ifetch_sp_cart_horizontal.inc"
+#include "ifetch_sp_train.inc"
 #include "ifetch_dmem_copy.inc"
 
 static void test(struct accu_result *result)
@@ -496,6 +497,10 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
+    if (parameter >= SML_FORWARD && parameter <= SML_SPACED_REVERSE) {
+        sml_run(result, parameter);
+        return;
+    }
     if (parameter == SGR_FORWARD || parameter == SGR_REVERSE) {
         sgr_run(result, parameter);
         return;
@@ -699,6 +704,7 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SMT_OPERAND_FORWARD, SMT_OPERAND_REVERSE, 1, "SMT1 crossed SP load destination and consumer source ports"},
     {SMR_FORWARD, SMR_REVERSE, 1, "SMT1 redirected immediate SP load consumers and data banks"},
     {SGR_FORWARD, SGR_REVERSE, 1, "SGR1 SP refresh guard readback"},
+    {SML_FORWARD, SML_SPACED_REVERSE, 1, "SML1 sustained SP instruction and data trains"},
 };
 
 static const struct accu_parameters parameters_1457 = {
