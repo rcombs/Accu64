@@ -4296,6 +4296,40 @@ python3 -B tools/scope_mailbox.py select accu64.z64 poll-phase.z64 4059 8
 python3 -B tools/check_si_poll_phase.py mailbox.bin --check --compare
 ```
 
+#### RSP command and data competition at a settled SI word
+
+SLW1 extends #4059 with selectors `0x20`–`0x29`. Each pair uses
+reciprocal visit orders. Selectors `20/21` observe the frozen DPC_END,
+SP DMA busy and the destination word in separate CPU visits. Selectors
+`22/23` and `24/25` sweep the cached SW against the RSP register offer
+and the one-qword SP DMA respectively. Selectors `26/27` repeat the
+comparison with the original IMEM offer. Selectors `28/29` sample the
+DMA busy flag or staged destination from the resident RSP at one
+programmed tap per visit.
+
+The preceding dependent PIF read opens the serial axis. The guarded
+DPC origin and Count triplet identify the CPU/RCP reference phase.
+The warm caller primes RDRAM and releases the RSP from separate
+Count gates. The final gate still dispatches to the original SLP2
+SW PC and worker. The measured release stamps, CPU opening and
+same-PC Count replacement are retained independently. The two DMA
+primers read the delivery row or its adjacent row. They share the
+same request position in the resident IMEM image. RSP instruction
+memory, the DMA destination and the RAM qword remain disjoint.
+The register-only competitor offers a frozen empty DPC range.
+[VR4300 Count and uncached accesses, §§6.3.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf)
+
+Independent status and MI.SI taps enclose release. A separate counted
+visit returns the dependent PIF word. Each visit checks the ordinary
+word, all other PIF words, SI error, IRQ, ACK and SI_DRAM_ADDR. The
+competitors check their terminal PCs, status, expected DPC cursors and
+guarded DMA data. The ROM grades the far status and IRQ endpoints.
+The interior observations retain each admitted phase and outcome.
+The DPC and DMA probes are visibility witnesses for different RCP
+traffic. The example SI block diagram motivates testing whether command
+and data timing can be distinguished at the serial boundary.
+[US6593929B2, Fig. 42](https://patents.google.com/patent/US6593929B2/en)
+
 ### Direct PIF word write pairs after visible idle
 
 On-demand #4059 selectors `2` and `3` use two ordinary data words at
