@@ -9,7 +9,9 @@
     .balign 32
     .globl scr_runner, scr_phase_target, scr_strobe_gate, scr_bank_age, scr_ledger_capture
     .globl scr_bank_poll, scr_absolute_gate, scr_warm_limit
-    .globl scr_edge_ri_capture
+    .globl scr_edge_ri_capture, scr_absolute_ri, scr_absolute_prime
+    .globl scr_done_store, scr_restore_regs
+    .globl scr_after_close, scr_spill, scr_post_ri, scr_post_vi
 scr_runner:
     /* a0 is the fixed live record, a1 the target, a2 the DPC origin,
        and a3 the requested phase. No caller stack is live in this image. */
@@ -91,8 +93,10 @@ scr_phase_target:
     mfc0    $t8,$9
     sync
 
+scr_after_close:
     sw      $t3,SCR_OPEN($s0)
     sw      $t4,SCR_OPEN+4($s0)
+scr_spill:
     sw      $t5,SCR_OPEN+8($s0)
     sw      $t6,SCR_CLOSE($s0)
     sw      $t7,SCR_CLOSE+4($s0)
@@ -106,9 +110,11 @@ scr_edge_ri_capture:
     sw      $v1,SCR_LATE($s0)
     sw      $a1,SCR_MARKER($s0)
     lui     $t0,0xa470
+scr_post_ri:
     lw      $t1,16($t0)
     sw      $t1,SCR_RI+4($s0)
     lui     $t0,0xa440
+scr_post_vi:
     lw      $t1,0($t0)
     sw      $t1,SCR_VI($s0)
 scr_ledger_capture:
@@ -117,9 +123,11 @@ scr_ledger_capture:
     /* The register-only consumer preserves its bypass value until
        after the fixed delayed copy and closing triplet. */
     sw      $a3,SCR_COPY($s0)
+scr_done_store:
     ori     $t1,$zero,1
     sw      $t1,SCR_DONE($s0)
 .Lrestore:
+scr_restore_regs:
     move    $t0,$s0
     ld      $ra,SCR_SAVED($t0)
     ld      $s0,SCR_SAVED+8($t0)
@@ -199,8 +207,10 @@ scr_absolute_gate:
     slti    $t0,$t0,128
     bnez    $t0,.Lrestore
      move   $s5,$s3
+scr_absolute_ri:
     move    $s2,$zero
     li      $t0,SCR_PRIME | 0x20000000
+scr_absolute_prime:
     lw      $s6,0($t0)
     or      $s6,$s6,$zero
     addiu   $t2,$s3,-8

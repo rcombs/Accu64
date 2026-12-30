@@ -1,0 +1,16 @@
+#ifndef ACCU64_IFETCH_RI_BUS_LAYOUT_H
+#define ACCU64_IFETCH_RI_BUS_LAYOUT_H
+
+#include "ifetch_count_reset_layout.h"
+
+#define RBS_HOOK (SCR_RUNNER + SCR_ABSOLUTE_BYTES)
+#define RBS_HOOK_BYTES (SCR_BODY - RBS_HOOK)
+#define RBS_LEAD SCR_LIVE_BYTES
+#define RBS_TAP_AGE (RBS_LEAD + 4)
+#define RBS_TAP_ADDR (RBS_TAP_AGE + 4)
+#define RBS_LENGTH (RBS_TAP_ADDR + 4)
+#define RBS_OFFER (RBS_LENGTH + 4)
+#define RBS_OFFER_CLOSE (RBS_OFFER + 4)
+#define RBS_SAMPLE (RBS_OFFER_CLOSE + 4)
+
+#endif
