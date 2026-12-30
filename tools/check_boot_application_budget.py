@@ -211,7 +211,7 @@ def decode(data):
                                             first=first, last=last, matches=matches, parity=parity)
     if version >= 9:
         packet["cache_drain"] = decode_cache_drain(data[fit_end:], packet)
-    if version in (10, 11, 12, 13, 14, 15, 16, 17, 18):
+    if 10 <= version <= 19:
         packet["serial"] = serial
     if version >= 11:
         packet["continuous_count"] = True
