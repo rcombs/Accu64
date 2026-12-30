@@ -904,6 +904,30 @@ The raw packets, ROMs, reproducer and control experiments are in
 `Accu64Validation/runs/c45b695456acd3898955d6850ebd6be3f3a9ef3d`.
 [Timing model and fixture](../si.md#interrupt-phase-and-recovery)
 
+#### PXV1 first variable PIF interrupt offer
+
+Both reciprocal #559 cold scopes, `0x1d8` and `0x1dc`, passed
+all 48 visits on the original NTSC Expansion Pak console, including
+816 dependent recovery closes. Both widths captured prompt and
+delayed first LW admission after a prompt k=82 store. Both widths
+captured prompt and delayed k=83 stores with a prompt first LW.
+The k=84 store and first LW were prompt in all 16 visits. The
+captured guard was position 75 in 27 visits and position 76 in 21.
+
+Scorer replay using the original terminal brackets and recovery
+clocks passes all visits. Each of five late k=82 reads rejects
+charging that delay to the store. Each of five late k=83 stores
+rejects charging its delay to the first read. Delaying the mandatory
+k=84 store fails in all 16 visits. Every visit rejects a fabricated
+delay at a fixed recovery word. The verdict also accepts the later
+variable-word continuations witnessed on hardware.
+
+PXV1 ran in 3.37–3.52 seconds per scope and uses the existing bounded
+PXS1 guard search. It is on demand. The existing PXS1 and PXR1 scopes
+passed, and the compact #559 menu test returned TIMING_MATCH.
+
+[Scoped ROM, raw traces, and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/pif-first-variable-offer-d5dda5ec-scoped/README.md>)
+
 #### PXS1 adjacent guard acquisition
 
 While qualifying PST1, a PXS1 `0x100` holdout stopped at row 36
