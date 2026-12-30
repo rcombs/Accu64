@@ -2287,6 +2287,18 @@ retain the unobserved half of the SW leave stamp and the 276-word
 carry aliases. The forecast comparison and the first close response
 to the launch shifts are observational.
 
+Selectors `0xcc`, `0xcd` and `0xce` reuse the same gate with 159,840,
+146,592 and 173,088 Count of additional warm idle. The `0xcf` control
+takes the `0xcc` delay and annuls the LW. The branch delay slot and the
+first gate instruction initialize the loop counter without issuing
+another data access. All four extend the warm release cut to 327,680
+Count from sampler start, leaving time for the full 96-read train at
+the longest delay. The five Watches, cached read PC, offer and close
+taps, and settled repeat use the original paths. The new selectors
+score the realized idle, release bracket, train guards and warm grid.
+Deeper carries and the common timer origin are checked against measured
+close brackets and full gap vectors in the host comparison.
+
 [Console qualification](qualification/boot.md#rit1-last-store-reference-and-launch-shifts) · [VR4300 Count and Watch, §§6.3.3 and 6.4.17](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=198)
 
 #### Early warm store dwell and first natural status poll
