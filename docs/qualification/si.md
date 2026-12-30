@@ -5256,6 +5256,66 @@ capture remains the exact phase-3 hardware/m773 poll comparison.
 
 [Receipts, measured route pairs and scorer challenges](</Volumes/TAS-Mini External/Accu64Validation/runs/si-release-redirect-control-58efeaf833bc-scoped/README.md>)
 
+## SUL1 cached target supply and SI response
+
+#4059 `0x14` and `0x15` passed 486 visits each on independent
+NTSC Expansion Pak direct-SC64 cold boots, at realized phases 0
+and 5. The reciprocal scouts also include matched phase-2
+measurements in both visit orders. An additional 486-visit
+reverse boot passed at phase 3, exercising the late grade in
+both orders. The neutral cold fixture remains on demand.
+RSC1 `0x12` and SWE1 `0x10` passed all 504 and 624 holdout
+visits. The compact #4059 row passed in 154.875 ms.
+
+In the phase-2 forward scout, the delay-slot reply with only the
+second line cold changes between slots 98 and 100. At slot 100,
+the matched warm and first-cold delay-slot replies close at
++5472 CPU clocks. The second-cold reply closes at +5568, with
+the same prior-return bracket [13440,13441], pre-SW bracket
+[16902,16903] and observer issue at 18507. The second-cold
+SW-first control stays at +5472. The target tags show the
+entry line valid and the next line refilled. A phase-2 reverse
+scout also sees +5568 at slot 100 with a different prior-return
+class. At slot 102 the matched phase-2 comparisons admit both
++5472 and +5568.
+
+At the final phase-0 slot 114, the second-cold reply moves from
++5472 to +5568 with either SW placement. The before-JR sham SW
+replacement stays two clocks after the pre-SW Count. The
+before-JR no-store reply stays at +3744 with the same prior
+history and observer issue. Its first target bracket
+[16964,16965] moves to [16974,16975] in the posted reply visit.
+The independent +1907 MI tap stays asserted with SW first and
+is clear with the second line cold in the delay-slot route.
+This control leaves shared return traffic and the posted path
+as possible contributors. The guest grades the late delay-slot
+guard and retains the middle of the sweep as observations.
+In the final phase-3 reverse boot at slot 114, warming both
+lines or moving SW before JR gives +5472, idle, and asserted
+MI.SI in the matched prior-return class [13439,13440].
+The second-cold delay-slot visits give +5568, IO_BUSY, and clear
+MI.SI.
+
+The first scored reverse boot exposed two previous replies
+deferring by two whole serial periods. Both pre-SW brackets,
+target brackets, and observer cuts agree with their phase-0
+scout controls. The final grade accepts whole-period returns
+with the verified aperture and restricts the late guard to
+its calibrated prior-return classes. Replay of those two
+original rows and the reciprocal scout controls verifies the
+repair. The wrong-tag, missing-stall, moved-aperture, sham
+replacement, early-reply and early-register counterexamples
+reach failing ROM verdicts.
+
+The phase-2 m783 and a784 RSC1 replays reproduce the original
+slot-100 IMEM discrepancy. Both subsequently pass the final
+SUL1 forward scope at phase 2, including the late guard. Their
+slot-100 second-cold delay replies both close at +5472 with
+the nominal prior return. The matched phase-2 console scout
+with the +5568 reply is retained with its full target brackets.
+
+[Scoped ROMs, raw receipts, matched visits and scorer challenges](</Volumes/TAS-Mini External/Accu64Validation/runs/si-target-supply-ladder-92eba18fae57-scoped/README.md>)
+
 ## SLW1 RSP competition at a settled SI word
 
 All 3,438 new original-console visits pass across ten reciprocal
