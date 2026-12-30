@@ -25,6 +25,10 @@
     .globl rit_grid_vector, rit_grid_vector_end, rit_grid_late, rit_grid_late_end
     .globl rit_grid_call, rit_grid_timer_call
     .globl rit_timer_body, rit_timer_end, rit_timer_read
+    .globl rit_timer_fill_limit, rit_timer_first_port
+    .globl rit_timer_origin_fill, rit_timer_origin_entry
+    .globl rit_timer_origin_count, rit_timer_origin_word, rit_timer_origin_far, rit_timer_origin_end
+    .globl rit_timer_divide, rit_timer_settled_entry, rit_timer_settled_fill, rit_timer_settled_end
     .globl rit_split_hot, rit_split_hot_end
     .globl rit_split_close, rit_bank_hot, rit_bank_hot_end, rit_bank_jump
     .globl rit_bank_train_hot, rit_bank_train_hot_end
@@ -1249,6 +1253,7 @@ rit_timer_body:
      nop
 .Ltimer_admit:
     li      $k0,RIT_CADENCE_HOT
+rit_timer_fill_limit:
     addiu   $t0,$k0,rit_timer_end-rit_timer_body
 1:  cache   0x14,0($k0)
     addiu   $k0,$k0,32
@@ -1270,6 +1275,7 @@ rit_timer_body:
     nop
     nop
     sw      $t0,((RIT_TIMER_RECORD&0xffff)+RIT_TIMER_START)($k0)
+rit_timer_first_port:
     li      $k0,RIT_CADENCE_PORT
 
 .Ltimer_offer:
@@ -1312,6 +1318,7 @@ rit_timer_body:
 
     /* Keep every gap's serial-word residue in registers. The host uses
        the exact extrema to unfold it when the range is under four words. */
+rit_timer_divide:
     divu    $zero,$t4,$t5
     li      $t7,RIT_CADENCE_LONG_READS-1
     subu    $t7,$t7,$a0
@@ -1321,6 +1328,7 @@ rit_timer_body:
     andi    $t4,$t4,3
     dsllv   $t4,$t4,$t5
     or      $ra,$ra,$t3
+.Ltimer_route_residue:
     sltiu   $t5,$t7,32
     bnez    $t5,.Ltimer_residue_first
      sltiu  $t5,$t7,64
@@ -1402,6 +1410,70 @@ rit_timer_body:
      nop
     .balign 32
 rit_timer_end:
+    /* Only the warm store-origin visitors enter here. The branch patch
+       leaves the original port load's second instruction in its delay slot.
+       One loop iteration is common to all visits. Each additional 32
+       iterations moves the first offer by 96 CPU clocks. */
+.Ltimer_origin_gate:
+rit_timer_origin_count:
+    ori     $t5,$zero,1
+1:  addiu   $t5,$t5,-1
+    bnez    $t5,1b
+     nop
+    lui     $k0,RIT_CADENCE_PORT>>16
+    b       .Ltimer_offer
+     ori    $k0,$k0,RIT_CADENCE_PORT&0xffff
+    .balign 32
+rit_timer_origin_end:
+    /* Settled SITR can return a few CPU clocks off the otherwise
+       continuous grid. Keep its nearest whole-word gap and validate the
+       cumulative displacement at every close. The high half of RA
+       carries the current CPU-clock displacement. The low half retains
+       the failures and first nonzero gap displacement. */
+.Ltimer_settled_gate:
+    addiu   $t4,$t4,RIT_CADENCE_PERIOD
+    divu    $zero,$t4,$t5
+    subu    $t7,$t7,$a0
+    mfhi    $t3
+    mflo    $t4
+    addiu   $t3,$t3,-RIT_CADENCE_PERIOD
+    dsra32  $t5,$ra,0
+    addu    $t5,$t5,$t3
+    dsll32  $at,$ra,0
+    dsrl32  $ra,$at,0
+    dsll32  $at,$t5,0
+    or      $ra,$ra,$at
+    addiu   $t5,$t5,RIT_TIMER_SETTLED_SKEW
+    sltiu   $at,$t5,2*RIT_TIMER_SETTLED_SKEW+1
+    xori    $at,$at,1
+    or      $ra,$ra,$at
+    beqz    $t3,1f
+     andi   $at,$ra,0xff00
+    bnez    $at,1f
+     addiu  $at,$t7,1
+    sll     $at,$at,8
+    or      $ra,$ra,$at
+    addiu   $at,$t3,RIT_CADENCE_PERIOD
+    sll     $at,$at,16
+    or      $ra,$ra,$at
+1:  sll     $t5,$t7,1
+    andi    $t4,$t4,3
+    b       .Ltimer_route_residue
+     dsllv  $t4,$t4,$t5
+    .balign 32
+rit_timer_settled_end:
+rit_timer_origin_fill:
+    addiu   $t0,$k0,rit_timer_origin_end-rit_timer_body
+rit_timer_settled_fill:
+    addiu   $t0,$k0,rit_timer_settled_end-rit_timer_body
+rit_timer_origin_entry:
+    .word   0x10000000 | (((.Ltimer_origin_gate-rit_timer_first_port-4)/4)&0xffff)
+rit_timer_settled_entry:
+    .word   0x10000000 | (((.Ltimer_settled_gate-rit_timer_divide-4)/4)&0xffff)
+rit_timer_origin_word:
+    ori     $t5,$zero,1+32
+rit_timer_origin_far:
+    ori     $t5,$zero,1+32*RIT_TIMER_ORIGIN_FAR_WORDS
 
     .balign 16
 rit_reset_runner:

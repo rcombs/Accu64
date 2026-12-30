@@ -30,7 +30,8 @@ CADENCE = Struct(">70I")
 TAIL_GRID_SETTLED = Struct(">29I")
 TAIL_GRID_EPOCH = Struct(">5I")
 TAIL_GRID_CASES = {0xA8: 896, 0xA9: 920, 0xAA: 944, 0xAB: None}
-TIMER_CASES = (0xC6, 0xC7)
+TIMER_ORIGIN_IDLE = {0xC8: 0, 0xC9: 48, 0xCA: 816, 0xCB: 0}
+TIMER_CASES = (0xC6, 0xC7, *TIMER_ORIGIN_IDLE)
 TIMER_HEADER = Struct(">3I")
 TIMER_TRAIN = Struct(">11Q8I")
 TIMER_TAPS = (0, 7, 15, 31, 47, 63, 79, 95)
@@ -273,7 +274,7 @@ def decode(raw):
     elif tail_grid:
         phase_payload["tail_grid"] = decode_tail_grid(raw, profile, first, failed)
     elif timer_case:
-        phase_payload["timer_train"] = decode_timer_train(raw, profile)
+        phase_payload["timer_train"] = decode_timer_train(raw, profile, first)
     elif cadence_case:
         phase_payload["cadence"] = decode_cadence(raw, profile)
     elif long_case:
@@ -507,7 +508,7 @@ def decode_pair(raw, setting, first_ipl3, failed):
 
 def tail_grid_plan(profile):
     """Expected EPCs and selected handler deadlines for this warm visitor."""
-    if profile == 0xAB or profile in TIMER_CASES:
+    if profile in (0xAB, 0xC6, 0xC7):
         return [(REPLY_TAIL[1], 0), (RELOCATION[1], 0)], RELOCATION[0]
     plan = [(REPLY_TAIL[1], 0), (STORE_GRID_EARLY_LW, 0)]
     store = STORE_GRID_DWELLS.get(profile, STORE_GRID_STATUS.get(profile, 0))
@@ -570,7 +571,7 @@ def decode_tail_grid(raw, profile, first, failed):
     return grid
 
 
-def decode_timer_trace(words, floor, sham):
+def decode_timer_trace(words, floor, sham, settled_grid=False):
     packed, residues = words[:8], words[8:11]
     start, minimum, maximum, min_offer, max_offer, integrity, reads, release = words[11:]
     closes = []
@@ -584,27 +585,55 @@ def decode_timer_trace(words, floor, sham):
               for tap, half in zip(closes, halves)]
     gap_residues = None if sham else [(residues[i // 32] >> (2 * (i % 32))) & 3 for i in range(95)]
     gap_words = None
-    if not sham and reads == 96 and not integrity and 0 <= maximum - minimum < 384 and minimum % 96 == 0:
-        shortest = minimum // 96
+    rounding = 48 if settled_grid else 0
+    shortest, longest = (minimum + rounding) // 96, (maximum + rounding) // 96
+    errors = integrity & 0xff0000ff if settled_grid else integrity
+    if not sham and reads == 96 and not errors and 0 <= longest - shortest < 4 and (settled_grid or minimum % 96 == 0):
         gap_words = [shortest + ((residue - shortest) & 3) for residue in gap_residues]
+    excursion = (integrity >> 8) & 255 if settled_grid else 0
+    first_excursion = dict(closing_read=excursion, gap_skew_cpu=((integrity >> 16) & 255) - 48) if excursion else None
     return dict(start=start, first_offer=(closes[0][0] - (packed[0] >> 48)) & MASK, reads=reads,
                 close_indices=TIMER_TAPS, closes=closes, packed_closes=packed, halves=halves,
                 release=release, release_age=elapsed(release, start), intervals_cpu=intervals,
                 duration_cpu=duration, close_cpu_mod96=phases, min_gap_cpu=minimum, max_gap_cpu=maximum,
                 min_offer_count=min_offer, max_offer_count=max_offer, integrity=integrity,
-                floor_words=None if sham else floor,
-                extra_words=None if sham or duration is None or duration % 96 else duration // 96 - 95 * floor,
+                floor_words=None if sham else floor, settled_grid=settled_grid, errors=errors,
+                first_gap_excursion=first_excursion,
+                extra_words=None if sham or duration is None or (not settled_grid and duration % 96) else
+                (duration + rounding) // 96 - 95 * floor,
                 gap_residues_mod4=gap_residues, gap_words=gap_words)
 
 
-def decode_timer_train(raw, profile):
+def decode_timer_train(raw, profile, first_ipl3):
     result, offset = decode_grid_witness(raw, profile)
-    lw_pc, port, reserved = TIMER_HEADER.unpack_from(raw, offset)
+    lw_pc, port, settled_encoding = TIMER_HEADER.unpack_from(raw, offset)
     offset += TIMER_HEADER.size
-    sham = profile == TIMER_CASES[1]
-    return dict(result, sham=sham, port=port, lw_pc=lw_pc, reserved=reserved,
-                warm=decode_timer_trace(TIMER_TRAIN.unpack_from(raw, offset), 28, sham),
-                settled=decode_timer_trace(TIMER_TRAIN.unpack_from(raw, offset + TIMER_TRAIN.size), 31, sham))
+    sham = profile in (0xC7, 0xCB)
+    warm = decode_timer_trace(TIMER_TRAIN.unpack_from(raw, offset), 28, sham)
+    settled = decode_timer_trace(TIMER_TRAIN.unpack_from(raw, offset + TIMER_TRAIN.size), 31, sham,
+                                 settled_grid=settled_encoding == 1)
+    result.update(sham=sham, port=port, lw_pc=lw_pc, settled_encoding=settled_encoding, warm=warm, settled=settled)
+    if profile in TIMER_ORIGIN_IDLE:
+        store = result["stages"][-1]
+        leave = store["leave"]
+        first_close = warm["closes"][0][0]
+        first_half = warm["halves"][0]
+        first_offer = warm["first_offer"]
+        leave_to_offer = 2 * elapsed(first_offer, leave)
+        origin = dict(store=store, leave_tail=["nop", "nop", "sw $k1,-4($k0)", "sync", "eret"],
+                      leave_to_sw_cpu_bounds=[6, 2 * elapsed(first_ipl3, leave)],
+                      programmed_idle_count=TIMER_ORIGIN_IDLE[profile],
+                      actual_start_to_offer_count=elapsed(first_offer, warm["start"]),
+                      mode_entry_to_offer_count=elapsed(first_offer, result["epoch"]["entry"]),
+                      leave_to_lw_cpu_bounds=[leave_to_offer + 3, leave_to_offer + 5])
+        if first_half is not None:
+            leave_to_close = 2 * elapsed(first_close, leave) + first_half
+            lw_to_close = 2 * elapsed(first_close, first_offer) + first_half - 4
+            origin.update(leave_to_first_close_cpu_bounds=[leave_to_close - 1, leave_to_close],
+                          first_lw_to_close_cpu_bounds=[lw_to_close - 1, lw_to_close],
+                          first_lw_vs_close_phase_cpu=[(-lw_to_close + half) % 96 for half in (0, 1)])
+        result["last_store_origin"] = origin
+    return result
 
 
 def decode_split(raw, setting, first_ipl3, failed):
@@ -1013,16 +1042,23 @@ def check_timer_train(packet):
     epoch, warm = case["epoch"], case["warm"]
     first = packet["ipl3"]["first"]
     before = packet["ipl3"]["before_count_reset"]
-    if (case["port"] != 0xbfc007c0 or case["reserved"] or not 0x801a1400 <= case["lw_pc"] < 0x801a2400
+    if (case["port"] != 0xbfc007c0 or case["settled_encoding"] not in (0, int(packet["profile"] in TIMER_ORIGIN_IDLE and not case["sham"]))
+            or not 0x801a1400 <= case["lw_pc"] < 0x801a2400
             or epoch["epc"] != 0xa40000f8 or epoch["cause"] & 0x8000007c != 0x5c
             or epoch["status"] & 0x00400006 != 2
             or not elapsed(epoch["entry"], first) < elapsed(warm["start"], first)
                 < elapsed(warm["release"], first) < elapsed(epoch["leave"], first)
                 < elapsed(before, first) < packet["budget"]):
         raise ValueError("RIT1 long MODE-clear Watch or chronology failed")
+    if "last_store_origin" in case:
+        origin = case["last_store_origin"]
+        if not 6 <= origin["actual_start_to_offer_count"] - origin["programmed_idle_count"] <= 16:
+            raise ValueError("RIT1 first offer did not realize the selected idle")
     for t in (warm, case["settled"]):
-        if (t["reads"] != 96 or t["integrity"] or not 196608 <= t["release_age"] <= 196616
-                or not 0 < t["min_offer_count"] <= t["max_offer_count"] <= 64
+        offer_limit = 96 if t["settled_grid"] else 64
+        skew = 3 if t["settled_grid"] else 0
+        if (t["reads"] != 96 or t["errors"] or not 196608 <= t["release_age"] <= 196616
+                or not 0 < t["min_offer_count"] <= t["max_offer_count"] <= offer_limit
                 or not 0 < elapsed(t["first_offer"], t["start"]) < elapsed(t["closes"][0][0], t["start"])
                 or not 0 < t["min_gap_cpu"] <= t["max_gap_cpu"]
                 or any(half is None for half in t["halves"])):
@@ -1030,11 +1066,12 @@ def check_timer_train(packet):
         if case["sham"]:
             if t["max_gap_cpu"] > 2 * t["max_offer_count"] + 16:
                 raise ValueError("RIT1 annulled control contains an unexpected wait")
-        elif t["min_gap_cpu"] < t["floor_words"] * 96 or len(set(t["close_cpu_mod96"])) != 1:
+        elif (t["min_gap_cpu"] + 2 * skew < t["floor_words"] * 96 or
+              any((phase - t["close_cpu_mod96"][0] + skew) % 96 > 2 * skew for phase in t["close_cpu_mod96"])):
             raise ValueError("RIT1 long MODE-clear serial floor or grid failed")
         if t["gap_words"] is not None:
-            sums = [96 * sum(t["gap_words"][i:j]) for i, j in zip(TIMER_TAPS, TIMER_TAPS[1:])]
-            if sums != t["intervals_cpu"]:
+            sums = [96 * sum(t["gap_words"][:j]) for j in TIMER_TAPS[1:]]
+            if any(abs(model - tap_clocks(t["closes"][0], close)) > skew for model, close in zip(sums, t["closes"][1:])):
                 raise ValueError("RIT1 long MODE-clear gap vector disagrees with checkpoint sums")
 
 

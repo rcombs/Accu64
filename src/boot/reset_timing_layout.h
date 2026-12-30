@@ -182,6 +182,16 @@
 #define RIT_TIMER_SETTLED (RIT_CADENCE_SAVE + 0x110)
 #define RIT_TIMER_TAPS 8
 #define RIT_TIMER_MAX_OFFER 64
+#define RIT_TIMER_ORIGIN_FAR_WORDS 17
+/* The first offer is 13 issue slots after the existing sampler start,
+   before any delay of the uncached trace store. Allow a short write stall. */
+#define RIT_TIMER_ORIGIN_MIN_COUNT 6
+#define RIT_TIMER_ORIGIN_MAX_COUNT 16
+/* Bounded CPU-close excursions in settled SITR, measured from the
+   surrounding serial grid. Warm MODE-clear visitors still require its
+   exact grid. */
+#define RIT_TIMER_SETTLED_SKEW 3
+#define RIT_TIMER_SETTLED_MAX_OFFER (2 * RIT_CADENCE_PERIOD)
 
 #define RIT_RESET_RUNNER 0xa01a0600
 #define RIT_RESET_SAVE 0xa01a0a00

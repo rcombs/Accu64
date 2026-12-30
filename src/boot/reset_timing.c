@@ -46,6 +46,7 @@ enum {
     RIT_STORE_GRID_SI_BASE, RIT_STORE_GRID_SI_HALF, RIT_STORE_GRID_SI_PERIOD,
     RIT_BANK_REISSUE_FIRST = 0xc0, RIT_BANK_REISSUE_EDGE = 0xc4, RIT_BANK_REISSUE_LAST = 0xc5,
     RIT_TIMER_ACTIVE = 0xc6, RIT_TIMER_SHAM,
+    RIT_TIMER_ORIGIN_BASE, RIT_TIMER_ORIGIN_WORD, RIT_TIMER_ORIGIN_FAR, RIT_TIMER_ORIGIN_SHAM,
     RIT_BANK_REISSUE_AGE = 2472, RIT_BANK_REISSUE_STEP = 6,
     RIT_BANK_REISSUE_EDGE_AGE = 2534, RIT_BANK_REISSUE_EDGE_STEP = 8,
     RIT_CADENCE_EARLY_DWELL = 360, RIT_CADENCE_STANDBY_FLOOR = 28, RIT_CADENCE_SETTLED_FLOOR = 31,
@@ -292,7 +293,7 @@ struct rit_tail_grid_record {
 
 struct rit_timer_record {
     struct rit_grid_witness grid;
-    uint32_t read_pc, port, reserved;
+    uint32_t read_pc, port, settled_encoding;
     struct rit_timer_trace warm, settled;
 };
 
@@ -506,6 +507,9 @@ extern const uint32_t rit_phase_vector[], rit_phase_vector_end[];
 extern const uint32_t rit_phase_hot[], rit_phase_hot_end[];
 extern const uint32_t rit_grid_vector[], rit_grid_vector_end[], rit_grid_late[], rit_grid_late_end[];
 extern const uint32_t rit_grid_call[], rit_grid_timer_call[], rit_timer_body[], rit_timer_end[], rit_timer_read[];
+extern const uint32_t rit_timer_fill_limit[], rit_timer_first_port[], rit_timer_origin_fill[], rit_timer_origin_entry[];
+extern const uint32_t rit_timer_origin_count[], rit_timer_origin_word[], rit_timer_origin_far[], rit_timer_origin_end[];
+extern const uint32_t rit_timer_divide[], rit_timer_settled_entry[], rit_timer_settled_fill[], rit_timer_settled_end[];
 extern const uint32_t rit_split_hot[], rit_split_hot_end[];
 extern const uint32_t rit_split_close[], rit_bank_hot[], rit_bank_hot_end[], rit_bank_jump[];
 extern const uint32_t rit_bank_train_hot[], rit_bank_train_hot_end[];
@@ -593,14 +597,31 @@ static bool rit_bank_profile(unsigned profile)
     return (profile >= RIT_BANK_HEAD_NEAR && profile <= RIT_BANK_TAIL_FAR) || rit_bank_train_profile(profile);
 }
 
+static bool rit_timer_origin_profile(unsigned profile)
+{
+    return profile >= RIT_TIMER_ORIGIN_BASE && profile <= RIT_TIMER_ORIGIN_SHAM;
+}
+
 static bool rit_timer_profile(unsigned profile)
 {
-    return profile == RIT_TIMER_ACTIVE || profile == RIT_TIMER_SHAM;
+    return profile == RIT_TIMER_ACTIVE || profile == RIT_TIMER_SHAM || rit_timer_origin_profile(profile);
+}
+
+static bool rit_timer_sham(unsigned profile)
+{
+    return profile == RIT_TIMER_SHAM || profile == RIT_TIMER_ORIGIN_SHAM;
+}
+
+static unsigned rit_timer_idle(unsigned profile)
+{
+    if (profile == RIT_TIMER_ORIGIN_WORD)
+        return RIT_CADENCE_PERIOD;
+    return profile == RIT_TIMER_ORIGIN_FAR ? RIT_TIMER_ORIGIN_FAR_WORDS * RIT_CADENCE_PERIOD : 0;
 }
 
 static bool rit_grid_relocation_profile(unsigned profile)
 {
-    return profile == RIT_TAIL_GRID_CONTROL || rit_timer_profile(profile);
+    return profile == RIT_TAIL_GRID_CONTROL || profile == RIT_TIMER_ACTIVE || profile == RIT_TIMER_SHAM;
 }
 
 static bool rit_tail_grid_profile(unsigned profile)
@@ -695,12 +716,28 @@ static bool rit_prepare_cadence(unsigned profile)
 
 static bool rit_prepare_timer(unsigned profile, bool settled)
 {
-    const size_t bytes = sizeof(uint32_t) * (rit_timer_end - rit_timer_body);
+    const bool origin = rit_timer_origin_profile(profile) && !settled;
+    const bool settled_grid = rit_timer_origin_profile(profile) && settled && !rit_timer_sham(profile);
+    const uint32_t *const end = origin ? rit_timer_origin_end : settled_grid ? rit_timer_settled_end : rit_timer_end;
+    const size_t bytes = sizeof(uint32_t) * (end - rit_timer_body);
     if (bytes > RIT_CADENCE_HOT_BYTES)
         return false;
     accu_install_code((void *)RIT_CADENCE_HOT, rit_timer_body, bytes);
+    if (origin) {
+        uint32_t *const code = (void *)RIT_CADENCE_HOT;
+        const unsigned idle = rit_timer_idle(profile);
+        const uint32_t *const loops = !idle ? rit_timer_origin_count :
+                                      idle == RIT_CADENCE_PERIOD ? rit_timer_origin_word : rit_timer_origin_far;
+        accu_install_code(code + (rit_timer_fill_limit - rit_timer_body), rit_timer_origin_fill, sizeof *code);
+        accu_install_code(code + (rit_timer_first_port - rit_timer_body), rit_timer_origin_entry, sizeof *code);
+        accu_install_code(code + (rit_timer_origin_count - rit_timer_body), loops, sizeof *code);
+    } else if (settled_grid) {
+        uint32_t *const code = (void *)RIT_CADENCE_HOT;
+        accu_install_code(code + (rit_timer_fill_limit - rit_timer_body), rit_timer_settled_fill, sizeof *code);
+        accu_install_code(code + (rit_timer_divide - rit_timer_body), rit_timer_settled_entry, sizeof *code);
+    }
     RIT_TIMER_TRACE = (struct rit_timer_trace){0};
-    *(volatile uint32_t *)RIT_CADENCE_ACTIVE = profile == RIT_TIMER_ACTIVE;
+    *(volatile uint32_t *)RIT_CADENCE_ACTIVE = !rit_timer_sham(profile);
     *(volatile uint32_t *)RIT_TIMER_SETTLED = settled;
     return true;
 }
@@ -1116,7 +1153,7 @@ static void rit_read_timer(struct rit_packet *p)
     struct rit_timer_record *const r = &p->timer_train;
     const struct rit_reply_hit *const epoch = &r->grid.epoch;
     const uint32_t entry = epoch->trap[0], leave = epoch->leave;
-    const bool sham = p->profile == RIT_TIMER_SHAM;
+    const bool sham = rit_timer_sham(p->profile);
     r->warm = RIT_TIMER_TRACE;
     r->read_pc = RIT_CADENCE_HOT + sizeof(uint32_t) * (rit_timer_read - rit_timer_body);
     r->port = RIT_CADENCE_PORT;
@@ -1125,7 +1162,8 @@ static void rit_read_timer(struct rit_packet *p)
         p->count_before - p->ipl3_first >= p->budget ||
         !((r->warm.start - entry) < (r->warm.release - entry) &&
           (r->warm.release - entry) < (leave - entry)) ||
-        !rit_timer_trace_ok(&r->warm, RIT_CADENCE_STANDBY_FLOOR, sham)) {
+        !rit_timer_trace_ok(&r->warm, RIT_CADENCE_STANDBY_FLOOR, sham, false) ||
+        (rit_timer_origin_profile(p->profile) && !rit_timer_origin_ok(&r->warm, rit_timer_idle(p->profile)))) {
         p->failed |= RIT_BAD_ANCHOR;
         return;
     }
@@ -1141,7 +1179,9 @@ static void rit_read_timer(struct rit_packet *p)
         while (C0_COUNT() - settled < 32768) {}
         ((void (*)(void))RIT_CADENCE_HOT)();
         r->settled = RIT_TIMER_TRACE;
-        if (!rit_timer_trace_ok(&r->settled, RIT_CADENCE_SETTLED_FLOOR, sham))
+        const bool settled_grid = rit_timer_origin_profile(p->profile) && !sham;
+        r->settled_encoding = settled_grid;
+        if (!rit_timer_trace_ok(&r->settled, RIT_CADENCE_SETTLED_FLOOR, sham, settled_grid))
             p->failed |= RIT_BAD_ANCHOR;
     }
     C0_WRITE_STATUS(p->cpu_status);
@@ -1838,6 +1878,7 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_STORE_GRID_SI_BASE, RIT_STORE_GRID_SI_PERIOD, 1, "Warm early SW dwell with first natural SI_STATUS cut"},
     {RIT_BANK_REISSUE_FIRST, RIT_BANK_REISSUE_LAST, 1, "Short DPC reissue aperture across a BANK transition"},
     {RIT_TIMER_ACTIVE, RIT_TIMER_SHAM, 1, "96 post-exchange PIF loads at MODE clear and annulled control"},
+    {RIT_TIMER_ORIGIN_BASE, RIT_TIMER_ORIGIN_SHAM, 1, "Last-store Watch with warm MODE-clear launch shifts and sham"},
 };
 static const struct accu_parameters reset_parameters = {
     .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),
