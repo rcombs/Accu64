@@ -3676,6 +3676,53 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sml-cluster.z64 1457 136
 python3 -B tools/check_ifetch_sp_cluster.py --scored --compare forward/mailbox.bin reverse/mailbox.bin
 ```
 
+#### Alternating SP trips across horizontal opportunities
+
+SLP1 extends #1457 with selectors `0x142` and `0x143` for the short
+and equal-prefix cuts, `0x144` and `0x145` for the stock 3,093
+horizontal total, and `0x146` and `0x147` for the 3,101 total.
+Each pair runs the same schedule in opposite orders after normal
+boot. The short sweep with refresh-paused controls requires an
+explicit cold scope. The sustained sweeps keep refresh enabled.
+
+The VR4300 executes a synthetic short/long trip pair from uncached
+SP IMEM with the RSP halted. The guarded DMEM source and destination
+hold separate words. The three arms use a register-only control, an
+LW with an independent successor, or an LW immediately consumed by
+an XOR. The two mixed arms store and verify the loaded value, and
+the runner checks the trip count and accumulating register result.
+The equal-prefix visits place the first timestamp after the chosen
+instruction boundary in a separately launched image. The normal
+long train has no timestamp, poll or RDRAM access inside the trips.
+The terminal and drain reads bound the return shoulder. The outer
+Count triplets identify both Count halves. Each individual interior
+Count read bounds its position to two adjacent CPU clocks.
+See the [VR4300 User's Manual, §§4.3, 4.9, and 6.3.3](https://ftpmirror.your.org/pub/misc/bitsavers/components/nec/mips/1995_NEC_VR4300_MIPS_RISC_Microprocessor_Users_Manual.pdf).
+
+The shared DPC-relative sampler and independent RI response markers
+fit the local horizontal clock. The enabled markers before and after
+each visit narrow the opening and ending edge brackets. A fresh
+rising BANK bracket and separate SP status brackets record the
+guard and halted fixture. Ordinal parity is scheduled explicitly.
+The packet keeps the actual BANK readbacks and both Count halves.
+The short refresh-paused visits use the shared guarded disable,
+restore immediately after the call and allow 45 ms for recovery.
+Scanout is closed in every arm.
+
+The ROM grades edge-free timing and fetch-only trajectories that
+admit one duration from the qualified SPA1 exposure windows. Each
+lost opportunity shifts the next fetch aperture by three CPU clocks.
+The ROM applies that shift before evaluating each independently
+bracketed edge. A separate packet field records what the same model
+predicts if it resets the displacement every line. The wider
+trajectories and mixed-port timing near a load or store are retained
+as observations. Functional data, phase, fixture and restoration
+checks apply to all visits.
+
+```sh
+python3 -B tools/check_ifetch_sp_slip.py mailbox.bin --check --rows
+```
+
 #### SP instruction and data memory turnaround
 
 #1457 SIP1 reuses the ten-trip straight instruction layout from
