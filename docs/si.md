@@ -4033,6 +4033,52 @@ the same guard, offer and CPU phase checks.
 
 [Original-console qualification](qualification/si.md#single-shot-si_status-and-misi-apertures)
 
+
+### Direct PIF write slot and local MI.SI sample
+
+SSL1 selects #2871 parameters `4` and `5` for reciprocal
+ordinary post-boot visits. The guard is a dependent direct LW
+from word 1. It supplies the 48-Count serial reference and its
+Count half. The tested SW writes the unchanged word 0 in the
+neutral packet. The store gate walks every CPU clock of a
+serial period. A separate reader gate uses the same guard
+reference, so shifting the store leaves the requested sample
+age fixed. The opening triplet also records the CPU/RCP phase
+against the independent DPC origin.
+
+The first sweep uses early SI_STATUS reads and a subsequent
+SI-only wait for a busy-to-idle bracket at each store phase.
+The single-shot sweep independently selects SI_STATUS or raw
+MI_INTR, with the same immediate dependent use in cached RAM
+and halted IMEM. An SI_STATUS loop follows the closing Count
+triplet before the trace stores. The loop records the final
+busy and first idle apertures and then reads MI_INTR. Brackets
+that identify a unique completion slot on the qualified
+48-Count grid retain that slot. The wire register cadence
+bounds the observable completion and leaves the internal
+accept strobe unresolved.
+
+The primary reader also has same-PC sham and pre-drained
+controls. The pre-drained control completes and acknowledges
+an unchanged-word direct write before running the same
+sham store slot. Another control reads SI_STATUS before
+reaching the timed single-shot gate. The ROM scores a late
+sample when this earlier read already saw idle and SI IRQ
+with time for MI delivery. It scores an early sample when a
+later SI read still sees busy with the interrupt clear and
+the intervals are sufficiently separated. A Count bracket
+that can contain the transition remains observational
+for the primary register value. Code placement, return
+timing, guard and data checks apply throughout the sweep.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ssl-forward.z64 2871 4
+python3 -B tools/scope_mailbox.py select accu64.z64 ssl-reverse.z64 2871 5
+python3 -B tools/check_si_sample_late.py forward/mailbox.bin --check
+```
+
+[Original-console qualification](qualification/si.md#ssl1-direct-pif-write-and-local-mi-sample)
+
 ## SI completion during CPU polling
 
 IDs 586 and 587 queue the same empty Joybus transaction. The SDK's normal
