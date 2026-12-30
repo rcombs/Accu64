@@ -4504,3 +4504,46 @@ python3 -B tools/check_si_word_edges.py mailbox.bin --check
 ```
 
 [Console qualification](qualification/si.md#rsc1-cached-si-store-and-redirect-timing)
+
+#### Cached target supply after a posted SI store
+
+**#4059 SUL1** selectors `0x14` and `0x15` visit the same matrix in
+opposite orders. The first target instruction sits at word seven of a
+32-byte I-cache line. The next instruction opens the following line.
+The ROM warms both, invalidates at most one, and records both tags
+before launch and after return. The target address, instruction bytes,
+and warmed observer stay fixed. The two target Count reads can both
+be delayed by a miss on the second line, so their brackets measure
+execution delay in the pipeline.
+
+The fixture reuses the neutral PIF word, settled prior read, BANK
+bracket, and original SW PC from RSC1. It sweeps slots 86 through 114
+with SW in the cached JR delay slot or immediately before JR. Separate
+visits measure the SW replacement, no-store reply and registers,
+posted dependent reply, and SI_STATUS and MI.SI at +1907 and +1967 CPU
+clocks. Every visit checks its pre-store aperture, target supply, and
+drained state. It restores the original PIF word and acknowledges SI.
+Whole-period deferrals of the prior reply keep their recorded return
+class when the pre-SW aperture stays fixed.
+
+The warm targets have exact Count brackets for each Count half. A
+cold target must refill and delay both stamps. The SW replacement
+stays two projected CPU clocks after the pre-store Count with SW
+before JR, and takes longer in the delay slot when either line is
+cold. The reply floor is +3744 without SW and +5472 with SW. At slot
+114 in measured phases 0, 2 and 3, a sufficiently late cold target
+in the delay-slot route raises the reply floor to +5568 and requires
+IO_BUSY set and MI.SI clear at the independent +1907 taps. This guard
+uses the nominal and first deferred prior-return classes. Other
+interior and +1967 observations remain in the packet. Moving the
+reply by one serial period constrains the observed response, and
+the brackets leave the internal ordering unresolved.
+
+SUL1 runs on demand with the cold neutral fixture.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 si-target-supply.z64 4059 14
+python3 -B tools/check_si_word_edges.py mailbox.bin --check
+```
+
+[Console qualification](qualification/si.md#sul1-cached-target-supply-and-si-response)
