@@ -3910,6 +3910,45 @@ python3 -B tools/check_si_serial_sp_fetch.py CAPTURE --poll-turn --check
 
 [Original-console qualification](qualification/si.md#si_status-consumer-timing-and-posted-word-retirement)
 
+### DPC and MI reads after a posted PIF write
+
+#559 selectors `0x1e8` and `0x1ec` run SDT1 in reciprocal order.
+The settled guard and Count-half gate come from SPT1. The neutral
+PIF packet begins with a terminator, and the worker writes back the
+unchanged ordinary word at `0xbfc007c4`. The fixture checks the
+command byte and all 16 restored words. Halted IMEM and warmed
+cached code use the same store, read and dependent-copy slots.
+The idle and pre-drained controls keep their register-copy store
+slots. A register-copy control also replaces each DPC_STATUS,
+DPC_CLOCK or MI_VERSION load with the same dependent consumer.
+
+Three immediate placements and the reciprocal phase rotation
+cross all six CPU/RCP phases. The remaining gaps step through
+the observed serial retirement window. Independent Count stamps
+bracket the store instruction, first read and dependent use, and
+the following branch target. A fixed store to guarded SP DMEM
+has a same-length sham. The caller then bounds the SI_STATUS and
+raw MI samples before publishing the trace. A separate terminal
+poll observes idle SI with its interrupt asserted. The longer
+parked NTSC line gives the measured sequence BANK clearance
+with refresh running.
+
+The guest grades the fixed-PC timings, DPC/MI values and dependent
+copy, the next SP store and redirect, and the early IMEM busy
+state. Implied store delivery and serial retirement are separate
+measurements. The Count stamps bound CPU instruction execution,
+and the public status and interrupt samples bound the visible
+serial state. The packet retains the state near the retirement
+boundary without assigning one exact internal strobe cycle.
+[VR4300 User’s Manual §§4.6.5, 4.9, 6.3.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sdt.z64 559 0x1e8
+python3 -B tools/check_si_posted_dpc.py mailbox.bin --check --summary
+```
+
+[Original-console qualification](qualification/si.md#sdt1-dpc-and-mi-reads-after-a-posted-pif-write)
+
 ### Fixed-slot first and successive SI_STATUS returns
 
 On-demand #4017 SIQ1 runs the original idle SPT1 caller with
