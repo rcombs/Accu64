@@ -10022,6 +10022,39 @@ SP_STATUS holdout on its original ROM.
 
 [Exact ROMs, native replays, and raw packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-paired-store-release-52978312e397-scoped/README.md>)
 
+## SWC1 store-train read admission
+
+The [#4061 SWC1 selectors](../cpu.md#store-trains-and-cpu-read-admission)
+passed 2,688 DMEM and 2,718 RDRAM visits per reciprocal order
+on independent direct NTSC Expansion Pak boots. The guarded DPC
+opening stays at `0x801a6300`, with a successor at `0x801a647c`.
+Every comparison matched the rising BANK bracket. Opening brackets
+span 571–621 Count ticks and the latest closing stamp is +728 Count
+from the earliest possible BANK rise. The SWP1
+same-sink holdouts reproduce all 3,024 archived visits per order,
+and the compact SWR1 raw scope reproduces the original Count
+phases and all 810 results. Normal #4061 Default dispatch passes.
+
+At depth five, the store-only cut gains one or two CPU clocks
+in both sinks. At gap zero, the remaining MI_VERSION cost is 45
+clocks for DMEM and 75 for RDRAM, and SP_STATUS costs 42 and 72.
+The RDRAM-minus-DMEM cost increases by six clocks for each SW
+from depths one through five. Comparing whole endpoints at a
+fixed first-store phase gives alternating 10/11-clock additions
+for DMEM and 16/17 for RDRAM. This cadence extends across the
+fifth store. The independent cuts constrain CPU-visible time
+and leave the individual queue admission times unresolved.
+
+The first scout's malformed later-read instruction produced a
+captured address error. The corrected worker copies an assembled
+load and consumer for the later cut. Both corrected scouts pass,
+and the sealed a649/m648 SWP1 regrade reproduces 94/28 timing
+mismatches on the historical same-sink ROM.
+
+The addressed request SHA-256 is
+`9cadd8f80108afeaf4d4ef55bfddb4009a31ba09a7303a57971ae343503a19d6`.
+[Scoped ROMs, raw packets and first-zero timing](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-read-at-buffer-capacity-9cadd8f80108-scoped/README.md>)
+
 ## SRW1 local register returns after implicit writeback
 
 The [#4062 local-return scopes](../cpu.md#local-register-return-after-implicit-writeback)
