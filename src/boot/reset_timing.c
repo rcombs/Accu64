@@ -43,6 +43,8 @@ enum {
     RIT_BANK_MIDDLE_NEAR = 0xac, RIT_BANK_MIDDLE_FAR, RIT_BANK_TRAIN_HEAD,
     RIT_STORE_GRID_FIRST = 0xaf, RIT_STORE_GRID_LAST = 0xb6,
     RIT_STORE_GRID_SI_BASE, RIT_STORE_GRID_SI_HALF, RIT_STORE_GRID_SI_PERIOD,
+    RIT_BANK_REISSUE_FIRST = 0xc0, RIT_BANK_REISSUE_LAST = 0xc3,
+    RIT_BANK_REISSUE_AGE = 2472, RIT_BANK_REISSUE_STEP = 6,
     RIT_CADENCE_EARLY_DWELL = 360, RIT_CADENCE_STANDBY_FLOOR = 28, RIT_CADENCE_SETTLED_FLOOR = 31,
     /* The hot handler adds about 24 Count after this deadline. Its
        shortest body is about 324 Count, making the added dwell ~1200. */
@@ -542,10 +544,22 @@ static bool rit_pair_profile(unsigned profile)
     return profile >= RIT_PAIR_UNINTERRUPTED && profile <= RIT_PAIR_TAIL;
 }
 
+static bool rit_bank_reissue_profile(unsigned profile)
+{
+    return profile >= RIT_BANK_REISSUE_FIRST && profile <= RIT_BANK_REISSUE_LAST;
+}
+
+static unsigned rit_bank_age(unsigned profile)
+{
+    if (rit_bank_reissue_profile(profile))
+        return RIT_BANK_REISSUE_AGE + (profile - RIT_BANK_REISSUE_FIRST) * RIT_BANK_REISSUE_STEP;
+    return profile & 1 ? RIT_BANK_FAR : RIT_BANK_NEAR;
+}
+
 static bool rit_bank_train_profile(unsigned profile)
 {
     return (profile >= RIT_BANK_TRAIN_NEAR && profile <= RIT_BANK_TRAIN_FAR) ||
-           (profile >= RIT_BANK_MIDDLE_NEAR && profile <= RIT_BANK_TRAIN_HEAD);
+           (profile >= RIT_BANK_MIDDLE_NEAR && profile <= RIT_BANK_TRAIN_HEAD) || rit_bank_reissue_profile(profile);
 }
 
 static bool rit_bank_profile(unsigned profile)
@@ -580,6 +594,10 @@ static bool rit_split_profile(unsigned profile)
 
 static const struct rit_progress_cut *rit_split_cut(unsigned profile)
 {
+    /* Catch the same DPC load after its instruction fetch. The
+       second Watch disarms before the original access reissues. */
+    if (rit_bank_reissue_profile(profile))
+        return rit_progress(RIT_PROGRESS_DPC);
     switch (profile) {
     case RIT_SPLIT_HEAD:
     case RIT_BANK_HEAD_NEAR:
@@ -1275,7 +1293,7 @@ static void rit_read_split(struct rit_packet *p, const struct rit_early_record *
         const volatile uint16_t *const lines = (const void *)RIT_BANK_ORDINALS;
         r->lines[0] = lines[0];
         r->lines[1] = lines[1];
-        const unsigned age = (p->profile & 1) ? RIT_BANK_FAR : RIT_BANK_NEAR;
+        const unsigned age = rit_bank_age(p->profile);
         for (unsigned i = 0; i < 2; ++i) {
             const struct rit_reply_hit *const hit = &r->split.phase.hit[i];
             const struct rit_bank_cut *const c = &r->cut[i];
@@ -1520,7 +1538,7 @@ static void rit_wait_reset_watch(struct rit_packet *p)
             accu_install_code((void *)RIT_BANK_HOT, bank_code, bank_bytes);
             accu_install_code((void *)hook, rit_bank_jump, 2 * sizeof(uint32_t));
             *(volatile uint32_t *)RIT_BANK_RESUME = hook + 2 * sizeof(uint32_t);
-            *(volatile uint32_t *)RIT_BANK_AGE = p->profile & 1 ? RIT_BANK_FAR : RIT_BANK_NEAR;
+            *(volatile uint32_t *)RIT_BANK_AGE = rit_bank_age(p->profile);
             RIT_BANK_POST = (struct rit_bank_cut){0};
         }
     } else {
@@ -1722,6 +1740,7 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_BANK_TRAIN_HEAD, RIT_BANK_TRAIN_HEAD, 1, "Same-boot head Watch with two full BANK trains"},
     {RIT_STORE_GRID_FIRST, RIT_STORE_GRID_LAST, 1, "Warm early SW dwell sweep in six-Count steps"},
     {RIT_STORE_GRID_SI_BASE, RIT_STORE_GRID_SI_PERIOD, 1, "Warm early SW dwell with first natural SI_STATUS cut"},
+    {RIT_BANK_REISSUE_FIRST, RIT_BANK_REISSUE_LAST, 1, "Short DPC reissue aperture across a BANK transition"},
 };
 static const struct accu_parameters reset_parameters = {
     .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),

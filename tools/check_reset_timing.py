@@ -43,8 +43,10 @@ BANK_OBSERVATION = Struct(">24I")
 BANK_ORDINALS = Struct(">2H")
 BANK_TRAIN_HEADER = Struct(">3I")
 BANK_TRAIN_EDGE = Struct(">H4BH")
-BANK_TRAIN_CASES = (0xA6, 0xA7, 0xAC, 0xAD, 0xAE)
+BANK_REISSUE_CASES = range(0xC0, 0xC4)
+BANK_TRAIN_CASES = (0xA6, 0xA7, 0xAC, 0xAD, 0xAE, *BANK_REISSUE_CASES)
 BANK_CASES = {case: 1513 if case & 1 else 768 for case in (0xA2, 0xA3, 0xA4, 0xA5, *BANK_TRAIN_CASES)}
+BANK_CASES.update({case: 2472 + 6 * i for i, case in enumerate(BANK_REISSUE_CASES)})
 BANK_INTERVALS = 128
 BANK_TRAIN_SIZE = BANK_TRAIN_HEADER.size + (BANK_INTERVALS + 1) * BANK_TRAIN_EDGE.size
 BANK_DRAIN = 0xA0000
@@ -62,6 +64,7 @@ SPLIT_CASES = {
     0xAC: ("middle", 0x04000802, 0xA40011F8, False),
     0xAD: ("middle", 0x04000802, 0xA40011F8, False),
     0xAE: ("head", 0x04000042, 0xA40011AC, False),
+    **{case: ("dpc-reissue", 0x0410000A, 0xA40010C0, False) for case in BANK_REISSUE_CASES},
 }
 ENTRY_CASES = {
     0x90: (0, 0),
