@@ -2051,6 +2051,30 @@ python3 -B tools/check_reset_timing.py mailbox.bin --check
 python3 -B tools/analyze_reset_bank_phase.py mailbox.bin
 ```
 
+#### Frozen holdouts for the uninterrupted boot loop
+
+`analyze_boot_loop_holdout.py` replays the existing `ae`, `ac`, `ad`
+and `a7` scopes and `c0`–`c5` reissue sentinels. It freezes the launch
+BANK observations, then checks the independently bracketed terminal
+train. The console and native near head-to-middle and far middle-to-tail
+duration contrasts use the same observer endpoints and report both
+native clock settings. Neither the loop vector time nor the projected
+serial reply selects the clock fit. Real warm Reset uses `H_SYNC=3093`.
+The passive cold native `h38` and `h61` loop traces use `H_SYNC=2047`
+and keep the following SI offer and projected response as separate cuts.
+
+The closing Count stamp, fixed closing sequence and short Watch reissue
+bound the first resumed acquisition without dating the untrapped fetch
+in the uninterrupted loop. A matched SP probe before the DPC starter
+would date that probe. Its transfer across the closing sequence and
+warm release needs a calibrated observation on the natural path. The
+post-boot #4058 first-Count controls establish a BANK-sensitive return
+in their own context. The warm and cold absolute offsets remain separate.
+
+~~~sh
+python3 -B tools/analyze_boot_loop_holdout.py INTERIOR_ARCHIVE PHASE_ARCHIVE COLD_TRACES
+~~~
+
 ### PIF reply timing
 
 Selectors `0x12`–`0x18` use the same reset-tail Watch and the same
