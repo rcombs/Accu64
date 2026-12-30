@@ -2489,6 +2489,52 @@ python3 -B tools/scope_mailbox.py select accu64.z64 srw-posts.z64 4062 f
 python3 -B tools/check_sysad_demand_posts.py --check --json posts.json mailbox.bin
 ```
 
+#### Dirty-demand follower release
+
+#4062 selectors `0x17`–`0x1a` extend the zero-post SRW1 arm. Selectors
+`0x17` and `0x18` prime a sibling row in the victim's bank and run
+opposite orders. Selectors `0x19` and `0x1a` prime the victim's own
+row and run the same two orders. The cached demand still issues at
+`0x801a63c0`. The zero-gap follower issues at `0x801a63c8` and the
+closing triplet starts at `0x801a6430`. VI is quiet and stopped, the
+SP is halted, and automatic refresh stays enabled.
+
+The instruction after the demand consumes the LW result or runs the
+same ALU instruction after SW allocation. Warm ALU slots then delay
+the MI_VERSION or SP_STATUS follower. Each sweep includes gaps 0, 1
+and 3, one-clock samples through each crossover, and a 48-clock tail.
+The cut at the demand PC takes 80 CPU clocks in all six DPC opening
+phases. A separate demand-only run measures when the follower could
+issue. The no-demand controls measure isolated follower service at
+that realized phase. The ROM grades both the absolute Count spans and
+these matched residuals, with the fresh BANK bracket and the settled
+data, cache tags, guard words and store merge.
+
+Dirty LW and SW reach the same plateau for each port and opening
+phase even though SW recovers three clocks later. Relative to the opening
+triplet, the follower and its use complete at these CPU clock offsets.
+
+| Victim bank primer | MI_VERSION, phases 0–2 | SP_STATUS, phases 0–2 |
+| --- | --- | --- |
+| Sibling row | 156, 157, 157 | 164, 164, 165 |
+| Victim row | 149, 149, 150 | 156, 157, 157 |
+
+Phases 3–5 repeat the three-clock service pattern. The own-row primer
+advances the fitted release by eight clocks for both demands and both
+ports. The measured completion advances seven or eight clocks after
+the port's phase-dependent service. The same release rule holds through
+each crossover with a three-clock split between MI and SP. A clean
+victim and the 48-slot tail carry zero residual at the realized phase.
+The common plateau follows the dirty-victim path and is consistent
+with a release tied to the fill. The observable ends at the CPU
+follower use and cannot locate an internal fill or writeback edge.
+[Original-console qualification](qualification/cpu.md#srw1-dirty-demand-follower-release)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srw-release.z64 4062 17
+python3 -B tools/check_sysad_dirty_demand.py mailbox.bin --check --json release.json
+```
+
 #### Single-store turnaround to a cached demand
 
 #4062 SDT1 places one uncached SW or its ALU sham before a fixed
