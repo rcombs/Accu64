@@ -31,6 +31,11 @@
 #define SPS_REFERENCE    96
 #define SPS_FOLLOWUP     108
 #define SPS_FOLLOW_WORD  120
+#define SPS_PROBE_DELAY  124
+#define SPS_PROBE_RESUME 128
+#define SPS_PROBE_STAMP  132
+#define SPS_PROBE_CODE   0x801a6800
+#define SPS_PROBE_BYTES  0x200
 #define SPS_MARK         0x6f13
 
 #endif

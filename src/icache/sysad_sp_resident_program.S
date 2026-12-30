@@ -10,6 +10,9 @@
     .balign 32
     .globl sps_runner, sps_body, sps_end
     .globl sps_store, sps_sync, sps_early, sps_late, sps_return, sps_ops
+    .globl sps_prepare, sps_serial_reference
+    .globl sps_probe_image, sps_probe_enter, sps_probe_patch, sps_probe_jump
+    .globl sps_delay_loop, sps_issue_cut
 
     .macro count_three first,middle,last,gap=2
     mfc0   \first,$9
@@ -56,9 +59,11 @@ sps_runner:
 
     /* The live record stays in fixed cached lines. Between warming
        and the return cut there are no stack or other cached data reads. */
+sps_prepare:
     sync
     bne    $a1,$s5,.Lbank
      nop
+sps_serial_reference:
     /* The neutral serial reference completes before the fresh BANK
        edge. This keeps its slow reply outside the body aperture. */
     bal    .Lserial_read
@@ -240,4 +245,78 @@ sps_ops:
     lw     $v0,0($s4)
     or     $v0,$v0,$zero
     lw     $v1,0($s4)
+
+    /* Store-only visits divert the original warm runner before its
+       serial reference. Untapped visits use the original image. */
+sps_probe_patch:
+    j      SPS_PROBE_CODE
+     nop
+sps_probe_jump:
+    jr     $a0
+     nop
+sps_delay_loop:
+    addiu  $t4,$zero,0
+1:  addiu  $t4,$t4,-1
+    bnez   $t4,1b
+     nop
+sps_issue_cut:
+    mfc0   $v0,$9
+
+    .balign 32
+sps_probe_image:
+    /* The probe's fixed cache lines are disjoint from the original
+       runner. Warm this entire image before the serial reference. */
+    li     $t0,SPS_PROBE_CODE
+    addiu  $t1,$t0,SPS_PROBE_BYTES
+1:  cache  0x14,0($t0)
+    addiu  $t0,$t0,32
+    bne    $t0,$t1,1b
+     nop
+    li     $a0,SPS_PROBE_CODE
+    addiu  $a0,$a0,sps_probe_enter-sps_probe_image
+    lw     $t0,SPS_PROBE_RESUME($s0)
+    lw     $t2,SPS_PROBE_DELAY($s0)
+    lw     $t3,SPS_PROBE_STAMP+8($s0)
+    sync
+    jr     $t0
+     nop
+
+sps_probe_enter:
+    /* SW, SYNC/NOP and the return to the cached probe are the only
+       operations since the original opening. Run one observation
+       per visit. Keep the three opening stamps in registers. */
+    move   $a0,$ra
+    move   $k0,$t0
+    move   $k1,$t1
+    move   $a3,$t2
+    lw     $t3,SPS_PROBE_DELAY($s0)
+    subu   $t1,$t1,$t0
+    addiu  $t1,$t1,-1
+    addu   $t3,$t3,$t1
+    andi   $v1,$t3,1
+    srl    $v0,$t3,1
+    addu   $v0,$v0,$t2
+    bal    .Lprobe_gate
+     nop
+    count_three $t4,$t6,$t7
+    lw     $v0,0($s4)
+    or     $v0,$v0,$zero
+    record_three SPS_PROBE_STAMP,$t4,$t6,$t7
+    move   $t0,$k0
+    move   $t1,$k1
+    move   $t2,$a3
+    move   $v1,$zero
+    jr     $a0
+     ori   $t5,$zero,SPS_MARK
+.Lprobe_gate:
+    si_gate_count .Lprobe_missed
+.Lprobe_missed:
+    move   $v0,$zero
+    move   $v1,$zero
+    move   $t0,$k0
+    move   $t1,$k1
+    move   $t2,$a3
+    jr     $a0
+     move  $t5,$zero
+    .org sps_probe_image+SPS_PROBE_BYTES
     .set pop

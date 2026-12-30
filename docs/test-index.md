@@ -1940,7 +1940,7 @@ ID | Test | Run | Registration
 4063 | cpu.rdram-row-turn-to-read (CPU clocks) | [`sysad_row_turn`](../src/icache/sysad_row_turn.c#L337) | [`sysad_row_turn.c`](../src/icache/sysad_row_turn.c#L392)
 4064 | cpu.posted-store-sync-return (CPU clocks) | [`sysad_sync_return`](../src/dcache/sysad_sync_return.inc#L258) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L332)
 4065 | si.pif.cached-saved-word-turn | [`si_cached_turn`](../src/si/si_cached_turn.inc#L144) | [`si_loop_release.c`](../src/si/si_loop_release.c#L363)
-4066 | cpu.sp-resident-store-read (CPU clocks) | [`test`](../src/icache/sysad_sp_resident.c#L424) | [`sysad_sp_resident.c`](../src/icache/sysad_sp_resident.c#L518)
+4066 | cpu.sp-resident-store-read (CPU clocks) | [`test`](../src/icache/sysad_sp_resident.c#L612) | [`sysad_sp_resident.c`](../src/icache/sysad_sp_resident.c#L722)
 
 ## 65500–65599
 
