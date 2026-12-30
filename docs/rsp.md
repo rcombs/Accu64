@@ -5457,9 +5457,8 @@ reading RI only after the SP has halted and DMA has settled.
 [RSP Programmer's Guide, clock speed and Table 4-7](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=26) ·
 [VR4300 User's Manual, §§6.3.3 and 6.3.6](https://hack64.net/docs/VR43XX.pdf#page=164)
 
-The full sweep uses every delay from zero to eighteen RCP clocks.
-Default keeps delays 0, 6, 12 and 18 and the isolated length taps.
-Parameters 1 and 2 run the full sweep in forward and reverse order.
+Parameters 1 and 2 run the original coarse sweep in forward and
+reverse order, with every delay from zero to eighteen RCP clocks.
 The ROM checks settled cursors, payload and guards, and independently
 checks raw MI and acknowledgement. It grades stable old and new tap
 values and the change from each pad's untapped marker, in quarter
@@ -5476,6 +5475,54 @@ absolute RAM admission time remains unresolved.
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 sop1.z64 2856 1
 python3 -B tools/check_sp_word_offer_phase.py raw.bin --check --json offer-phase.json
+```
+
+### SOP1 fixed-PC phase sweep and Default
+
+Default and parameters `0x1a` through `0x1c` keep the SOP1
+`0x802160d0` release store, adjacent Count/SYNC/Count instructions,
+SP primer, and the RSP offer and probe PCs. A gate selects all
+six CPU issue phases from the guarded DPC origin on each BANK
+polarity. Count reads bracket the last new-BANK read's close
+and the release store. The original four-Count Cause grid
+keeps its polling cadence. A trailing timestamp after the
+first positive identifies the half-cycle of that sample,
+leaving an eight-CPU-clock aperture for the transition.
+
+`0x1a` and `0x1b` reverse the full matrix, including two
+CPU observers after the same release. The second uses the
+SOP2 register-only Cause train, with a two-CPU-clock aperture.
+Each visit taps one RSP register in its runway. Dry and
+untapped visits retain the compensated marker. The `+5`
+and `+11` gates move the deadline six CPU clocks earlier and
+later than `+8`, within a complete CPU/RCP phase cycle.
+The recorded last-BANK-to-release interval identifies the
+actual shift. Refresh stays enabled. BANK observations
+resume after the RSP halts and DMA settles.
+
+Each scored comparison uses a same-phase, same-polarity
+untapped marker and overlapping BANK-relative release
+brackets. The dense absolute marker grades depend on phase.
+The coarse marker aperture must intersect the corresponding
+absolute band. The ROM checks old RD_LEN through slot 23
+at the `+5` gate, old at slot 12 for each gate, and new at
+slot 32. At `+8`, slot 25 must be new. At `+10` with one
+runway instruction and `+11` with none, slots 22 and later
+must be new. The setup, settled cursors, payload, guards,
+and MI acknowledgement also carry through to the verdict.
+Slot 24 at `+8` retains both qualified length words in the raw
+packet. The markers and BANK read apertures leave its exact
+retirement edge unresolved.
+
+Default uses the original Cause grid at `+5`, `+8` and
+`+10`. It keeps the same phase, BANK and marker controls,
+the old and new flanks, and a `+8` slot-24 tap. `0x1c`
+reverses these Default visits. Both orders export the
+version 4 SOP1 packet.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sop1-fixed.z64 2856 1a
+python3 -B tools/check_sp_word_offer_phase.py raw.bin --check --json fixed-phase.json
 ```
 
 ### SOP2 exact CPU release phase
