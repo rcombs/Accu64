@@ -1039,6 +1039,48 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvr-local-width.z64 2680 2c
 python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin --json
 ```
 
+#### SP local release at odd and even beat counts
+
+#2680 selectors `0x2e` and `0x2f` cover 8, 16, 24 and 32 bytes.
+Selectors `0x30` and `0x31` cover 112, 120, 128, 136 and 144 bytes.
+Each pair runs forward and reverse over six phases at the same
+fixed load PC. Separate replays read SP_DMA_BUSY, read an untouched
+IMEM word, or replace the read with a Count-only issue tap. Each
+length has a gap-one cut, a consecutive window around the two
+release edges, and a settled cut at gap 160.
+
+The first source is physical `0x201000`. Additional 24-, 32- and
+120-byte arms start at `0x201008`, keeping the same row primer and
+DMEM destination of `0xe00`. The NOP controls use the same source
+alignment and every corresponding gap. The same-address store
+controls run at gaps one and 160. The fixture reseeds the working
+cursors with a completed DMA before the BANK gate and checks both
+final cursors, RD_LEN, idle HALT, the entire payload and guards.
+[RSP Programmer’s Guide, DMA length and skip](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=84)
+
+| Bytes | IMEM read clocks at gap 1 | First BUSY-clear cut | First dry IMEM cut |
+| --- | --- | --- | --- |
+| 8, 16 | 56 / 55 / 55 | 24 / 24 / 25 | 24 / 24 / 25 |
+| 24 | 59 / 58 / 58 | 26 / 25 / 26 | 27 / 27 / 28 |
+| 32 | 59 / 58 / 58 | 27 / 27 / 28 | 27 / 27 / 28 |
+| 112 | 74 / 73 / 73 | 42 / 42 / 43 | 42 / 42 / 43 |
+| 120 | 77 / 76 / 76 | 44 / 43 / 44 | 45 / 45 / 46 |
+| 128 | 77 / 76 / 76 | 45 / 45 / 46 | 45 / 45 / 46 |
+| 136, 144 | 84 / 83 / 84 | 53 / 52 / 53 | 53 / 52 / 53 |
+
+The CPU-clock triplets repeat in the second Count half. Each
+source-shifted arm reproduces the clocks and BUSY values at every
+matched cut. In this grid the four odd/even length pairs share
+their IMEM traces. BUSY clears one to two clocks before the
+paired local edge at 24 and 120 bytes, and coincides with it in
+the other widths. The guest grades each sampled width and phase
+against its measured response and BUSY value.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvr-beats.z64 2680 2e
+python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin --json
+```
+
 ## Hit Writeback D before a cold jump
 
 **#2533 HWJ1** uses the [PDF1 trampoline workspace](cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
