@@ -10337,3 +10337,38 @@ holdout matched all 1,860 archived absolute spans and data guards.
 
 [Fixture and run options](../cpu.md#uncached-successor-width-after-a-posted-word-store) ·
 [Exact cartridges, raw packets, and matched analysis](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-read-width-after-post-2e7bc899dd5f-scoped/README.md>)
+
+## SPS1 neutral PIF serial aperture
+
+[#4066 selectors 0x08 and 0x09](../cpu.md#serial-phase-of-the-neutral-pif-write)
+each passed 1,836 visits on the NTSC Expansion Pak console with
+direct SummerCart64 boot. Six DPC openings per serial window
+cover one full period. A fresh BANK bracket, the first dependent
+serial read and the two Count triplets record each realized
+opening and the timed close. The latest closing BANK ages were
+3,022 Count ticks forward and 3,011 reverse against a 3,456-tick
+limit. The shifted cases retain the raw one-RCP-cycle reference displacement when both reply cuts show
+the same offset. Both existing completion-observer selectors
+`0x06` and `0x07` passed their 1,248 visits. The existing compact
+Default path retained its 360 spans and functional witnesses. Its
+ordinary USB dispatch finished in 108.316 ms.
+
+The cached SW-PC bracket encloses +3 clocks and the halted IMEM
+brackets enclose +89, +88, and +90 clocks. The earliest projected
+cached close moves from 5,379 to 5,475 clocks. The IMEM floor
+moves from 5,561 to 5,657 clocks after applying its measured RCP
+phase correction. The cached step is between projected SW-PC
+phases 59 and 60 in forward order and 58 and 59 in reverse.
+The reverse IMEM sweep reaches the earlier floor at phase 57 and
+the later floor at phase 60 on its three-clock issue lattice.
+The extra warm instruction moves the cached opening edge one
+clock earlier and preserves the SW-PC phase of the step in each
+order. Individual observations can arrive a whole period later.
+
+The sealed regrade of the archived parent programs reproduces
+the 2,585-clock unposted IMEM floor in reverse order. The posted
+floor is 5,657 clocks on hardware and 5,561 on both emulators.
+The scoped archive on TAS-Mini is `sp-pif-serial-write-aperture-0ddd9f8f3f43-scoped`.
+It retains the exact request, both scopes, the original missed
+gates and reference-shift captures, ROMs, host checks and native
+regrade.
