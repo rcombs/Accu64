@@ -1081,6 +1081,51 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvr-beats.z64 2680 2e
 python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin --json
 ```
 
+#### SP local read through DMA launch
+
+#2680 selectors `0x32` and `0x33` use the same guarded DVR1 sampler
+for consecutive CPU gaps 1–19, cuts 24–28, references at 31 and 43,
+and a settled cut at 160. Both halted transfers start at physical
+`0x201000` and DMEM `0xe00`. They transfer 32 or 128 bytes. For
+each gap and each of six CPU read phases, independent visits read
+SP_DMA_BUSY, read the seeded IMEM word, or reconstruct the achieved
+gap from Count. NOP and same-value SP_DRAM_ADDR controls run at
+every coordinate. The reverse selector inverts the full visit order.
+
+The table gives the achieved gap plus the IMEM read span in CPU
+clocks, grouped by launch residue `(read phase - gap) mod 6`. The
+triplets shown repeat for residues 3–5. The later blocked values
+apply until the read reaches its idle latency of 30/31/30 CPU clocks
+by read phase. For example, 128-byte phase-0 IMEM takes 77 clocks at
+gap 1, 45 at gap 31 and 33 at gap 43. All IMEM reads return the same
+seeded word, `0x8b2da197`.
+
+| CPU gap | 32 bytes | 128 bytes |
+| --- | --- | --- |
+| 1–6 | 59 / 59 / 60 | 77 / 77 / 78 |
+| 7 | 60 / 59 / 60 | 78 / 77 / 78 |
+| 8 | 60 / 61 / 61 | 78 / 79 / 79 |
+| 9 | 57 / 58 / 61 | 75 / 76 / 79 |
+| 10 onward, while blocked | 57 / 58 / 58 | 75 / 76 / 76 |
+
+Both lengths reach the later blocked endpoint at gap 9 for launch
+residues 0 and 1 and at gap 10 for residue 2. The two lengths stay
+18 clocks apart throughout that crossing. The BUSY read span is
+the same at both lengths through the early cuts and is idle by
+gap 14, while the bit still reads one. The 32-byte bit clears
+at gaps 27/27/28 by read phase. The 128-byte bit still reads one
+at 43 and zero at 160. The address-only controls reach idle
+by gap 7 and leave BUSY clear.
+
+The guest scores every achieved gap, phase-specific read span and
+value. It checks the halted SP, terminal cursors and length, MI
+pending state, DMA payload and guards. The long sweep is on demand.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvr-crossing.z64 2680 32
+python3 -B tools/check_dvr_sp_publication.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin
+```
+
 ## Hit Writeback D before a cold jump
 
 **#2533 HWJ1** uses the [PDF1 trampoline workspace](cpu.md#posted-pair-across-two-instruction-refills-and-a-dirty-stack-allocation)
