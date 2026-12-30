@@ -3128,3 +3128,47 @@ the intermediate accesses untrapped.
 
 [Fixture and run options](../boot.md#early-warm-store-dwell-and-first-natural-status-poll) ·
 [Exact inputs, packets, and signed timing comparison](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-natural-store-release-593e50b9d799-scoped/README.md>)
+
+## RIT1 warm BANK phase transfer and DPC reissue
+
+Six independent direct-SC64 boots with one physical Reset each passed
+#4057 selectors `c0`–`c5`. The precise read Watch fired at the same
+DPC load, `0xa40010c0`, on both entries. The ROM verifies the Watch
+state, BANK trains and recovery to normal warm IPL3. Each capture uses
+a different deadline in the original warm handler. The two 129-edge
+trains are the physical phase reference for the closing stamp and the
+second vector. The independent #1457 short halted-IMEM and #4058
+post-boot Watch-return controls also pass their original checks.
+
+| Selector | Close stamp to second vector, Count | Closing instruction minus cutoff, Count | Second vector minus cutoff, Count |
+| --- | ---: | ---: | ---: |
+| `c0` | 47 | −65.917…−65.398 | −18.917…−18.398 |
+| `c1` | 47 | −58.991…−58.472 | −11.991…−11.472 |
+| `c2` | 48 | −52.694…−52.176 | −4.694…−4.176 |
+| `c3` | 48 | −48.074…−47.564 | −0.075…+0.436 |
+| `c4` | 85 | −3.704…−3.203 | +81.296…+81.797 |
+| `c5` | 88 | +4.027…+4.538 | +92.027…+92.538 |
+
+The signed intervals use the independently measured ROS1 read-response
+shape and include the unobserved Count half at each stamp. The fitted
+cutoff is the BANK transition nearest the closing stamp in these short
+visits. The original four head and middle captures and two older tail
+captures reuse their archived read pairs. The shaped cutoff uncertainty
+in those six captures is 0.011–0.188 Count relative to the whole Count
+stamp. One slope trained on the two inner edges predicts every
+held-out rank and adjacent interval. Comparing the launch and terminal
+slopes separately still admits zero change in all six captures.
+
+The precise Watch places the restarted instruction fetch before the
+second vector. With the fitted cutoff, `c0`–`c2` put that fetch on the
+early side, and `c5` puts it on the late side because even the closing
+instruction is late. The raw BANK-width-only fit leaves the closing
+instruction's side unresolved in `c4` and `c5`. The reissue interval
+includes Watch recognition and vector entry. Neither the exact
+acquisition tick nor the long path's first SP data acquisition is
+observed, and there is no grade on the fitted phase.
+
+The scope addresses
+`45ce56eef0b905fca608464ca8aaa387c60dbb556b910154be3ae2f9dbd2c417`.
+[Fixture](../boot.md#transfer-of-the-bank-cutoff-to-a-short-dpc-reissue) ·
+[Exact cartridges, packets and fits](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-bank-phase-transfer-45ce56eef0b9-scoped/README.md>)
