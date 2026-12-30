@@ -5272,6 +5272,37 @@ The addressed request SHA-256 is
 [Fixture](../memory-map.md#independent-bank-sp-fetch-and-pi-publication-cuts) ·
 [ROMs, raw observations and held-out fits](</Volumes/TAS-Mini External/Accu64Validation/runs/ri-bank-versus-local-service-1acde2b5e4ea-scoped/README.md>)
 
+### RBS1 live fetch and BANK grades
+
+The revised `0x134` and `0x135` passed all 512 visits per order
+on independent NTSC Expansion Pak direct-SC64 boots. The SPA1
+`0x7c` holdout passed 144 visits. The legacy parameter-zero #1457
+dispatch returned MATCH. The fitted RBS1 reference and core case
+remain on demand, outside the 200 ms Default budget.
+
+Each order has 32 live fetch visits. In phase 1, the matched
+no-edge lead 530 adds exactly three CPU clocks and crossing
+lead 414 loses the parked three-clock stall. The other 30 live
+fetch visits enforce the discrete set of zero or three clocks.
+The phase-1 BANK tap at crossing lead 414 opens at +425 CPU
+clocks, reads the old side in 16 Count with PI live, and reads
+the new side in 15 Count with PI parked. The grade allows the
+live read's 15- or 16-Count aperture. The other 223 live BANK
+and RAM timing apertures remain diagnostic. The 395-Count RAM
+marker still records its separate publication observation.
+
+At the neighboring leads, the phase-1 no-edge delay disappears
+when the measured offer moves earlier than the three-clock
+plateau. Phase 4 admits different fetch responses even with the
+same projected offer. Both a755 and m755 failed both candidate
+selectors. The guest distinguishes an incorrect sampled BANK
+bit from a fetch or aperture timing error. Isolated scorer replays
+reject a missing plateau stall, retention of the parked crossing
+stall, a partial service step, the parked BANK value substituted
+in the live case, and an overlong live BANK read.
+
+[Receipts, neighboring scouts, native packets and scorer replays](</Volumes/TAS-Mini External/Accu64Validation/runs/ri-pi-live-fetch-grade-ca585d4b1db8-scoped/README.md>)
+
 ## SIP1 SP instruction and data memory turnaround
 
 The eight #1457 selectors `12c–133` passed 3,424 visits on independent
