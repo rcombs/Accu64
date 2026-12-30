@@ -1,5 +1,8 @@
 #include "interleaved_dirty_walk_layout.h"
 #include "cpu/count_phase_gate.inc"
+#ifdef IPD_HISTORY_PHASE
+#include "rdram/sru_refresh_poll.inc"
+#endif
 
     .set push
     .set noreorder
@@ -48,6 +51,12 @@
     .endm
 
     .macro prepare_pair
+#ifdef IPD_HISTORY_PHASE
+    li      $t9,IPD_CODE
+    addiu   $t9,$t9,.Lfdh_condition-ipd_image
+    jalr    $a2,$t9
+     nop
+#endif
 #ifdef IPD_HISTORY
     mfc0    $t3,$9
     sw      $t3,FDH_PREP($s0)
@@ -124,6 +133,8 @@ ipd_image:
     move    $t0,$s0
 #ifdef IPD_HISTORY_ORIGIN
     addiu   $t1,$s0,(FDO_BYTES+15)&-16
+#elif defined(IPD_HISTORY_PHASE)
+    addiu   $t1,$s0,(FDH_PHASE_BYTES+15)&-16
 #elif defined(IPD_HISTORY)
     addiu   $t1,$s0,(FDH_BYTES+15)&-16
 #elif defined(IPD_LINE_CROSSING)
@@ -374,6 +385,20 @@ fdh_finish:
     cache   0x15,0($s2)
     cache   0x15,0($s3)
     sync
+#ifdef IPD_HISTORY_PHASE
+    /* The measured body and its cache witnesses are complete.
+       Take an independent rising BANK bracket with refresh enabled. */
+    lui     $t4,0xa470
+    lw      $t5,16($t4)
+    sw      $t5,FDH_RI_CLOSE($s0)
+    sru_refresh_poll
+    sw      $v0,FDH_BANK($s0)
+    sw      $t7,FDH_BANK+4($s0)
+    bnez    $v1,.Lleave
+     move   $v0,$zero
+    b       .Lleave
+     ori    $v0,$zero,2
+#endif
     move    $v0,$zero
 .Lleave:
     lw      $t3,IPD_TAG_SAVE($s0)
@@ -392,6 +417,36 @@ fdh_finish:
     ld      $gp,72($sp)
     jr      $ra
      addiu  $sp,$sp,80
+#ifdef IPD_HISTORY_PHASE
+    /* Use the same guarded origin for the independent preparation
+       gate. The link in a2 keeps the worker's return in ra intact.
+       Each of the two preparation sites returns through this path. */
+.Lfdh_condition:
+    lw      $a3,FDH_IN_PHASE($s0)
+    li      $t9,IPD_CODE
+    addiu   $t9,$t9,.Lfdh_runway-ipd_image+20
+    accu_count_phase_jump $s7
+.Lfdh_runway:
+    .rept 5
+    nop
+    .endr
+    b       .Lfdh_stamp
+     nop
+.Lfdh_stamp:
+    mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $t4,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t5,$9
+    sw      $t3,FDH_IN_STAMPS($s0)
+    sw      $t4,FDH_IN_STAMPS+4($s0)
+    jr      $a2
+     sw     $t5,FDH_IN_STAMPS+8($s0)
+#endif
     .balign 32
 ipd_end:
 

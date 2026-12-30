@@ -8,5 +8,10 @@
 #define FDH_PREP        (IPD_BYTES + 8)
 #define FDH_READ        (IPD_BYTES + 16)
 #define FDH_BYTES       (IPD_BYTES + 24)
+#define FDH_IN_PHASE    FDH_BYTES
+#define FDH_IN_STAMPS   (FDH_BYTES + 4)
+#define FDH_BANK        (FDH_BYTES + 16)
+#define FDH_RI_CLOSE    (FDH_BYTES + 24)
+#define FDH_PHASE_BYTES (FDH_BYTES + 28)
 
 #endif

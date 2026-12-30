@@ -485,7 +485,7 @@ ACCU_TEST_TABLE(accu_cross_dirty_store_tests) = {
     {IPD_ID, "cpu.interleaved-pointer-dirty-walk (CPU clocks)", interleaved_dirty_walk,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {FDH_ID, "cpu.first-dirty-pair-history (CPU clocks)", first_dirty_pair_history,
-     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_2446},
     {DWR_ID, "cpu.dirty-walk-recurrence (CPU clocks)", dirty_walk_recurrence,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {DLC_ID, "cpu.dirty-walk-line-crossing (CPU clocks)", dirty_walk_line,
