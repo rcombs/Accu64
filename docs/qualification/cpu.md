@@ -10004,6 +10004,42 @@ internal writeback clocks remain unresolved.
 
 [Exact ROMs, phase comparisons and negative verdicts](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-target-dependency-605899aa2a52-scoped/README.md>)
 
+### STS1 posted-store SP response shift
+
+#4069 selectors `0` and `1` passed all 240 visits per cold
+NTSC Expansion Pak direct-SC64 boot. The standalone `2` and `3`
+passed all 78 visits each. Compact Default passed in 91.690 ms
+and uses the same combined forward grade. The #4068 holdout
+passed all 144 visits.
+
+The independent scouts tried six store distances in both orders.
+With the DMEM store immediately before the warmed cached JR,
+the warm target tuple is unchanged at all six phases. The IMEM
+span grows by three CPU clocks at phases 0, 1, 3 and 4 and by
+six at phases 2 and 5. The third target stamp advances in every
+phase. The compensated DPC phase and BANK enclosure therefore
+support a supply contrast after the common prefix. A fixed
+extra prefix stall would also affect the warm target controls.
+
+At phase 2 the immediate copy moves from +16 to +18 Count,
+while the third target stamp moves from +75 to +78. At phase 5
+the immediate late word is one Count ahead of the independent
+late word without the store and matches it with the store.
+With the store that difference instead occurs at phases 0 and 1.
+The unposted XOR reproduces the original immediate OR tuple
+at all six phases. The ROM grades these words and the complete
+timestamp tuple independently.
+
+Both m778 and a780 fail the new guest checks in both orders.
+The posted phase-2 immediate OR spans 186 CPU clocks on both
+engines and 189 on hardware. Its normalized copy is +17 Count
+on both engines and +18 on hardware. Both also fail at least
+one XOR check. Isolated scorer replay rejects the early-response,
+prefix-stall, phase-locked operand and late-register, one-gap,
+XOR, dropped-store and third-stamp counterexamples.
+
+[ROMs, phase sweeps, native receipts and scorer challenges](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-target-response-shift-a8a11addb744-scoped/README.md>)
+
 ## SRW1 phase-matched CPU read-to-store handback
 
 [#4062 SRW1](../cpu.md#cpu-read-to-store-handback) passed all 1,800
