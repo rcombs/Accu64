@@ -1987,6 +1987,31 @@ The requested sealed a724 and m725 archive regrade reproduces
 their original BUSY and local-return disagreements in both orders.
 [Scoped ROMs, per-phase edges and native regrade](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-local-release-parity-6d4181d5ff9e-scoped/README.md>)
 
+## DVR1 SP local read through DMA launch
+
+Both [#2680 launch-crossing selectors](../memory.md#sp-local-read-through-dma-launch)
+passed all 1,944 visits on separate direct NTSC Expansion Pak cold
+boots with the four-port neutral controller setup. The descriptor
+primer, fixed warmed load and Count-only issue replay share the
+guarded DPC origin. All six opening phases matched. The rising BANK
+opening brackets span 416–434 Count ticks with the final closing
+stamp at most 574 Count ticks from the earliest possible rise. The
+reciprocal traversals agree at every cut. The `0x30` and `0x31`
+holdouts reproduce their archived clocks, returned values and
+terminal cursors.
+
+At 128 bytes and read phase 0 the gap-plus-IMEM span is 78 at
+gap 1 and 76 at gaps 31 and 43. The early blocked span crosses
+to the later one at gap 9 for launch residues 0 and 1 and at
+gap 10 for residue 2, with the same transition 18 clocks earlier
+in the 32-byte endpoint. The sealed `a728` and `m730` packet
+regrade gives 77 at both gap 1 and gap 43 in the original `0x2c`
+grid. The compact phase-1 scope and normal #2680 dispatch pass.
+
+The addressed request SHA-256 is
+`37da63dd70e5e219a8905db070b4ce22829505bf59a0e66848b94a193ad14933`.
+[Scoped ROMs, raw captures and comparison by launch residue](</Volumes/TAS-Mini External/Accu64Validation/runs/dvr-local-launch-crossing-37da63dd70e5-scoped/README.md>)
+
 ## HWP1 prior-page writeback and ordered read
 
 The #2508 parameter 2 matrix holds the final dirty writeback and
