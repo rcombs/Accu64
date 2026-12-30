@@ -3,11 +3,12 @@ enum {
     PUB_SPLIT = PUB_SHAPES, PUB_NEXT_PAGE, REGISTER_SHAPES,
     PUB_DMA_384 = REGISTER_SHAPES, CONT_SHAPES,
     PUB_DRAM = 0, PUB_MEM, PUB_BUSY, PUB_LEN, PUB_FIRST, PUB_LAST, PUB_CUT, PUB_TAPS,
-    PUB_STATUS = PUB_TAPS, PUB_IMEM, PUB_VI_WIDTH, PUB_MI_VERSION,
+    PUB_STATUS = PUB_TAPS, PUB_IMEM, PUB_VI_WIDTH, PUB_MI_VERSION, PUB_DPC_STATUS,
     PUB_PHASES = 6, PUB_MAX_BYTES = 256, PUB_GUARDS = 16, PUB_MAX_GAP = 160,
     PUB_LONG_BYTES = 3 * DVR_DMA_BYTES,
     PUB_IMEM_ADDR = 0xa4001200, PUB_IMEM_WORDS = 1 + 2 * PUB_GUARDS / 4,
-    PUB_LAUNCH_VERSION = 10, PUB_ADDR_ONLY = PUB_DRY_256,
+    PUB_LAUNCH_VERSION = 10, PUB_REPLY_VERSION = 11, PUB_ADDR_ONLY = PUB_DRY_256,
+    PUB_DPC_STATUS_ADDR = 0xa410000c,
     PUB_NOP = 0, PUB_WRITE_LENGTH = 0xaeb40008, PUB_WRITE_ADDR = 0xaeb40004,
 };
 static const uint8_t pub_gaps[] = {
@@ -101,7 +102,19 @@ static const struct pub_grid launch_grid[] = {
     [PUB_ADDR_ONLY] = {launch_gaps, sizeof launch_gaps},
     [PUB_DMA_128] = {launch_gaps, sizeof launch_gaps},
 };
+static const uint8_t reply_gaps[] = {
+    1, 6, 8, 9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, PUB_MAX_GAP,
+};
+static const uint8_t reply_taps[] = {PUB_DRAM, PUB_VI_WIDTH, PUB_DPC_STATUS, PUB_CUT};
+static const struct pub_grid reply_grid[] = {
+    [PUB_DRY_128] = {reply_gaps, sizeof reply_gaps},
+    [PUB_ADDR_ONLY] = {reply_gaps, sizeof reply_gaps},
+    [PUB_DMA_128] = {reply_gaps, sizeof reply_gaps},
+    [PUB_DMA_256] = {reply_gaps, sizeof reply_gaps},
+};
 _Static_assert(3 * PUB_PHASES * sizeof launch_gaps * sizeof launch_taps <= PUB_ROWS, "DVR1 launch sweep");
+enum { REPLY_ROWS = 4 * PUB_PHASES * sizeof reply_gaps * sizeof reply_taps };
+_Static_assert((unsigned)REPLY_ROWS <= PUB_ROWS, "DVR1 DPC reply sweep");
 ACCU_SCRATCH_CHECK(dvr_pub_source, ACCU_dvr_pub_source_BYTES, 16);
 ACCU_SCRATCH_CHECK(dvr_pub_prime, ACCU_dvr_pub_prime_BYTES, 16);
 ACCU_SCRATCH_BEFORE(dvr_pub_source, dvr_pub_prime);
@@ -122,7 +135,9 @@ struct pub_row {
 };
 struct pub_packet {
     uint32_t magic, version, stride, profile, count, expected, flags, elapsed;
-    uint32_t origin, read_pc, source, local, other_source, gate_pc, max_bytes, reserved;
+    uint32_t origin, read_pc, source, local;
+    union { uint32_t other_source, idle_dpc_status; };
+    uint32_t gate_pc, max_bytes, reserved;
     struct bus before, after;
     struct pub_row row[PUB_ROWS];
 };
@@ -142,6 +157,7 @@ extern const uint32_t dvr_pub_image[], dvr_pub_gate[], dvr_pub_head_end[], dvr_p
 extern const uint32_t dvr_pub_return[], dvr_pub_audit[];
 typedef void pub_worker(volatile struct pub_trace *, const struct pub_plan *);
 static volatile uint32_t *const pub_imem = (void *)PUB_IMEM_ADDR;
+static const volatile uint32_t *const pub_dpc_status = (void *)PUB_DPC_STATUS_ADDR;
 
 static unsigned pub_length(unsigned shape)
 {
@@ -156,7 +172,7 @@ static uint32_t pub_target(unsigned tap, unsigned length)
         [PUB_DRAM] = 0xa4040004, [PUB_MEM] = 0xa4040000, [PUB_BUSY] = 0xa4040018,
         [PUB_LEN] = 0xa4040008, [PUB_FIRST] = 0xa4000000 + DVR_DEST, [PUB_CUT] = 0xa4040004,
         [PUB_STATUS] = 0xa4040010, [PUB_IMEM] = PUB_IMEM_ADDR,
-        [PUB_VI_WIDTH] = 0xa4400008, [PUB_MI_VERSION] = 0xa4300004,
+        [PUB_VI_WIDTH] = 0xa4400008, [PUB_MI_VERSION] = 0xa4300004, [PUB_DPC_STATUS] = PUB_DPC_STATUS_ADDR,
     };
     return tap == PUB_LAST ? 0xa4000000 + DVR_DEST + length - 4 : targets[tap];
 }
@@ -236,11 +252,11 @@ static bool pub_launch_verify(uint32_t expected_status)
 static void pub_measure(volatile struct pub_packet *p, unsigned shape, unsigned gap, unsigned phase,
                         unsigned tap, uint32_t *image, size_t bytes)
 {
-    const bool launch = p->version == PUB_LAUNCH_VERSION;
+    const bool launch = p->version >= PUB_LAUNCH_VERSION;
     const bool registers = p->version >= 7;
     const bool dma = shape >= PUB_DMA_128;
     const bool address_only = launch && shape == PUB_ADDR_ONLY;
-    const unsigned length = launch ? DVR_DMA_BYTES : pub_length(shape);
+    const unsigned length = address_only ? DVR_DMA_BYTES : pub_length(shape);
     const unsigned words = (p->max_bytes + 2 * PUB_GUARDS) / 4;
     const unsigned skip = shape == PUB_NEXT_PAGE ? PUB_SKIP : 0;
     const uint32_t descriptor = shape == PUB_SPLIT || shape == PUB_NEXT_PAGE ?
@@ -441,10 +457,10 @@ static int32_t pub_expected_clocks(const volatile struct pub_row *r, unsigned ve
     return blocked > idle ? blocked : idle;
 }
 
-static int32_t pub_launch_clocks(const volatile struct pub_row *r)
+static int32_t pub_launch_clocks(const volatile struct pub_row *r, unsigned version)
 {
     if (r->shape != PUB_ADDR_ONLY)
-        return pub_expected_clocks(r, PUB_LAUNCH_VERSION);
+        return pub_expected_clocks(r, version == PUB_REPLY_VERSION ? 8 : PUB_LAUNCH_VERSION);
     const int32_t idle = pub_register_idle(r);
     const unsigned phase = r->phase % 3;
     if (r->tap == PUB_MI_VERSION)
@@ -459,9 +475,11 @@ static int32_t pub_launch_clocks(const volatile struct pub_row *r)
 static void pub_score(struct accu_result *result, volatile struct pub_packet *p)
 {
     struct pub_age { uint16_t lo, hi; } ages[PUB_PHASES][PUB_MAX_GAP + 1] = {0};
-    const bool launch = p->version == PUB_LAUNCH_VERSION;
+    const bool reply = p->version == PUB_REPLY_VERSION;
+    const bool launch = p->version >= PUB_LAUNCH_VERSION;
     const bool registers = p->version == 7 || p->version == 8;
-    const unsigned taps = launch ? sizeof launch_taps : p->version == 8 ? sizeof continuation_taps :
+    const unsigned taps = reply ? sizeof reply_taps : launch ? sizeof launch_taps :
+                          p->version == 8 ? sizeof continuation_taps :
                           registers ? sizeof register_taps : p->version == 6 ? sizeof release_taps : PUB_TAPS;
     const bool reverse = p->profile & 1;
     accu_exact(result, 0, 0);
@@ -493,11 +511,13 @@ static void pub_score(struct accu_result *result, volatile struct pub_packet *p)
             r->issue = issue;
             r->read_clocks = close - offer - issue;
             if (r->tap != PUB_CUT) {
-                if (t->value != pub_expected_value(r, p->version, p->reserved)) {
+                const uint32_t value = r->tap == PUB_DPC_STATUS ? p->idle_dpc_status :
+                                       pub_expected_value(r, p->version, p->reserved);
+                if (t->value != value) {
                     r->flags |= BAD_BACKING;
                     p->flags |= BAD_BACKING;
                 }
-                const int32_t expected = launch ? pub_launch_clocks(r) : pub_expected_clocks(r, p->version);
+                const int32_t expected = launch ? pub_launch_clocks(r, p->version) : pub_expected_clocks(r, p->version);
                 if (r->read_clocks != (uint32_t)expected)
                     r->flags |= BAD_TIMING;
                 dvr_score_clocks(result, r->read_clocks, expected);
@@ -532,6 +552,7 @@ static void pub_capture(struct accu_result *result)
 
 static void dvr_publication_run(struct accu_result *result, unsigned profile)
 {
+    const bool reply = profile == DVR_REPLY_FORWARD || profile == DVR_REPLY_REVERSE;
     const bool launch = profile == DVR_LAUNCH_FORWARD || profile == DVR_LAUNCH_REVERSE;
     const bool registers = profile >= DVR_REGISTER_FORWARD;
     const bool continuation = profile >= DVR_CONT_FORWARD && profile <= DVR_THIRD_REVERSE;
@@ -545,10 +566,11 @@ static void dvr_publication_run(struct accu_result *result, unsigned profile)
     volatile struct pub_packet *const p = &PUB_PACKET;
     memset((void *)p, 0, offsetof(struct pub_packet, row));
     p->magic = DVR_MAGIC;
-    p->version = launch ? PUB_LAUNCH_VERSION : continuation ? 8 : registers ? 7 : release ? 6 : 5;
+    p->version = reply ? PUB_REPLY_VERSION : launch ? PUB_LAUNCH_VERSION :
+                 continuation ? 8 : registers ? 7 : release ? 6 : 5;
     p->stride = sizeof *p->row;
     p->profile = profile;
-    p->expected = launch ? (sizeof launch_grid / sizeof *launch_grid) * sizeof launch_gaps *
+    p->expected = reply ? REPLY_ROWS : launch ? (sizeof launch_grid / sizeof *launch_grid) * sizeof launch_gaps *
                           PUB_PHASES * sizeof launch_taps :
                   third ? THIRD_ROWS : continuation ? SECOND_ROWS : registers ? REGISTER_ROWS :
                   release ? RELEASE_ROWS : PUB_ROWS;
@@ -573,6 +595,8 @@ static void dvr_publication_run(struct accu_result *result, unsigned profile)
         p->flags = BAD_SETUP;
         return;
     }
+    if (reply)
+        p->idle_dpc_status = *pub_dpc_status;
     const unsigned source_bytes = p->max_bytes + 2 * PUB_GUARDS;
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dvr_pub_source), source_bytes);
     volatile uint32_t *const source = UncachedAddr(ACCU_SCRATCH(dvr_pub_source));
@@ -595,14 +619,16 @@ static void dvr_publication_run(struct accu_result *result, unsigned profile)
             (pub_imem - PUB_GUARDS / 4)[i] = seed(PUB_IMEM_ADDR - PUB_GUARDS + 4 * i);
     }
     const bool reverse = profile & 1;
-    const struct pub_grid *const grid = launch ? launch_grid : third ? third_grid :
+    const struct pub_grid *const grid = reply ? reply_grid : launch ? launch_grid : third ? third_grid :
                                        continuation ? second_grid : registers ? register_grid :
                                        release ? release_grid : pub_grid;
-    const uint8_t *const tap_ids = launch ? launch_taps : continuation ? continuation_taps :
+    const uint8_t *const tap_ids = reply ? reply_taps : launch ? launch_taps : continuation ? continuation_taps :
                                    registers ? register_taps : release ? release_taps : NULL;
-    const unsigned taps = launch ? sizeof launch_taps : continuation ? sizeof continuation_taps :
+    const unsigned taps = reply ? sizeof reply_taps : launch ? sizeof launch_taps :
+                          continuation ? sizeof continuation_taps :
                           registers ? sizeof register_taps : release ? sizeof release_taps : PUB_TAPS;
-    const unsigned shapes = launch ? sizeof launch_grid / sizeof *launch_grid :
+    const unsigned shapes = reply ? sizeof reply_grid / sizeof *reply_grid :
+                            launch ? sizeof launch_grid / sizeof *launch_grid :
                             continuation ? CONT_SHAPES : registers ? REGISTER_SHAPES : PUB_SHAPES;
     uint32_t image[DVR_CODE_BYTES / sizeof(uint32_t)];
     for (unsigned i = 0; i < shapes && !(p->flags & BAD_SETUP); ++i) {
@@ -618,6 +644,8 @@ static void dvr_publication_run(struct accu_result *result, unsigned profile)
     p->after = snapshot();
     if (!quiet(&p->after) || ((p->before.ri ^ p->after.ri) & ~BANK))
         p->flags |= BAD_SETUP;
+    if (reply && *pub_dpc_status != p->idle_dpc_status)
+        p->flags |= BAD_BACKING;
     if (registers) {
         p->after.busy = *mwb_pending;
         if (p->after.busy != p->before.busy)
