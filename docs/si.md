@@ -4460,3 +4460,47 @@ order of the BUSY and IRQ edges remain diagnostic.
 python3 -B tools/scope_mailbox.py select accu64.z64 word-edges.z64 4059 10
 python3 -B tools/check_si_word_edges.py mailbox.bin --check
 ```
+
+#### Cached SI store before or in a redirect delay slot
+
+**#4059 RSC1** selectors `0x12` and `0x13` compare four routes in
+reciprocal order. The same warmed SW PC follows the pre-store
+Count stamp by two cached instruction slots. The route exchanges
+the preceding jump and following register-only slot, so the SW
+is either before the jump or in its delay slot. The jump targets
+are the same four instructions in cached memory and halted SP IMEM.
+Both lead to one delayed cached observer. A Count replacement at
+the SW PC is captured on a separate visit and can include the IMEM
+instruction supply delay. The projected write opportunity and
+the replacement bracket are both retained.
+
+The original PIF reference, guarded DPC origin and fresh RI BANK
+bracket establish the epoch. The additional dependent word-2 read
+has a settled or recent opening. The ROM records its observed
+return as well as the status, MI.SI or reply opening and close.
+One observation executes per visit. The worker leaves polling,
+packet readback, ACK and restoration outside the measured path.
+No-store visits use the same branches and are checked for quiet
+status, clear MI.SI and unchanged data.
+
+The ROM separately grades the SW replacement and the earliest
+allowed dependent reply. The qualified late delay-slot route to
+IMEM must still have IO_BUSY set and MI.SI clear at +1907 CPU
+clocks. Matching phase-2 SW-first routes on the late part of the
+sweep must already show MI.SI. The phase-2 recent-read controls
+have later reply and register guards. Whole-period deferrals,
+unresolved register transitions and the exact latch order remain
+in the packet. The measured reply separation does not timestamp
+internal SI acceptance. [VR4300 Count, branch delay slots, and uncached accesses, §§6.3.3, 3.2.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf)
+
+RSC1 uses a cold, command-free PIF seed and runs on demand. A
+deliberate second overlapping store can leave the SI error latch
+set after ACK and restoration. The existing SWS1 scope documents
+that collision separately.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 si-redirect.z64 4059 12
+python3 -B tools/check_si_word_edges.py mailbox.bin --check
+```
+
+[Console qualification](qualification/si.md#rsc1-cached-si-store-and-redirect-timing)
