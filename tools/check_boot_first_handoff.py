@@ -151,8 +151,17 @@ def condition(boots):
             windows = envelopes[p["pi_entry"][0]]
             copy = [min(w[0] for w in windows), max(w[1] for w in windows)]
             start = subtract(boot["first_cpu_clocks"], copy)
+            # The replay tap precedes the first setup instruction by one
+            # uncached DMEM fetch. Project the next slot separately using
+            # the short leaf's adjacent reads with an unchanged epoch.
+            fetches = [bounds for row in p["short"] if row["arm"] for bounds in row["return_spacing_cpu_clocks"]]
+            fetch = [min(w[0] for w in fetches), max(w[1] for w in fetches)]
+            prelude = [start[0] + fetch[0], start[1] + fetch[1]]
+            residues = boot["serial_old_cpu_residues"]
             p.update(measured_copy_cpu_clocks=copy, inferred_entry_cpu_clocks=start,
-                     inferred_entry_slots_and_ages=slots(range(start[0], start[1] + 1), boot["serial_old_cpu_residues"]))
+                     inferred_entry_slots_and_ages=slots(range(start[0], start[1] + 1), residues),
+                     observed_dmem_fetch_cpu_clocks=fetch, projected_first_prelude_cpu_clocks=prelude,
+                     projected_first_prelude_slots_and_ages=slots(range(prelude[0], prelude[1] + 1), residues))
     return boots
 
 

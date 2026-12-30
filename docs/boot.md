@@ -947,6 +947,9 @@ data. The replay uses the original transfer width, address sequence,
 startup loop, and branch-delay shape. The final target, surrounding
 machine state and the observer differ from cold handoff. Report the
 inferred earlier slot and subslot age as conditional on this replay.
+The synthetic tap immediately precedes the first setup instruction.
+The decoder also projects that instruction's slot and age using a
+one-fetch offset measured by the separate short leaf.
 
 The first stub slot alternates between a Count tap and an equal-size
 NOP. A second crossover independently replaces the exit `SYNC` with a
