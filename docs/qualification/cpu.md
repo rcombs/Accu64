@@ -10248,3 +10248,56 @@ replay manifest because the source payload is absent from the archived
 runtime directory.
 
 [ROMs, raw packets and comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-fill-operand-hazards-c55d21ec0f10-scoped/README.md>)
+
+## SRD1 uncached successor width after a posted word store
+
+#4067 selectors `1` and `2` passed 1,368 visits each on independent direct
+NTSC boots. All 1,368 absolute spans matched in reciprocal order.
+Each of the 480 width quartets per boot matched its BANK bracket
+and all 216 following-MI pairs matched theirs. The guarded DPC Count
+origin labels the six openings in both the full and Default paths.
+On the full RAM visits, the opening brackets span +567 through +621
+Count after the rising BANK edge. The last closing stamp falls by
++666 Count.
+
+| Successor | Isolated cost by its slot phase (CPU clocks) | First zero after DMEM SW | First zero after RDRAM SW |
+| --- | --- | --- | --- |
+| LB, LHU, LW, LWU | 32 / 33 / 33 | 5 / 6 / 5 | 11 / 12 / 11 |
+| LD | 34 / 34 / 35 | 5 / 6 / 5 | 11 / 12 / 11 |
+
+The first-zero columns use the store opening phase. Both Count halves
+agree at each RCP phase. Every LB, LHU and LWU span matches LW. LD takes
+one or two more CPU clocks, with the occupied pair's added cost
++2 / +1 / +1 by store phase. Subtracting the width-specific isolated
+service leaves at most a one-clock LD-versus-LW interaction difference.
+The unit-spaced cuts on either side of release agree on where the
+interaction reaches zero. The data supports the common outbound
+crossing model. The cycle of the address transfer remains unobserved.
+[VR4300 User's Manual §§12.6.2 and 12.7.2](https://hack64.net/docs/VR43XX.pdf#page=306)
+
+Across both RAM boots, all 288 MI_VERSION measurements behind LW or
+LD take the isolated 11–12 CPU clocks at the phase inferred from the
+paired primary-only delay. MI still sees the older SW in the
+ALU-plus-MI control at the early cuts. The residual after adjusting
+for the returned load's phase is zero for both widths.
+
+Selectors `3` and `4` passed all 192 visits per boot. The disjoint
+halted IMEM LW costs 28–29 clocks in isolation and preserves the
+same release gaps. All 192 spans agree in reciprocal order.
+The IMEM case uses LW because a canonical aligned IMEM LD can hold
+the CPU. [Separate IMEM LD observation](memory-map.md#canonical-sp-imem-doubleword-load)
+
+The retained a734 and m735 reference builds complete the exact SRD1
+forward ROM with every functional guard intact. The timing grade
+rejects 586 and 256 spans respectively. Both reproduce all LW spans
+and the phase-adjusted MI increment. The older reference builds'
+width failures separate the CPU read path from that subsequent MI
+response.
+
+The 576-visit Default profile passed in 118.099 ms of guest time.
+The unselected-ROM preflight passed in 173.024 ms from USB RUN to
+TEST END, including dispatch and cleanup. The unchanged #4061 /1
+holdout matched all 1,860 archived absolute spans and data guards.
+
+[Fixture and run options](../cpu.md#uncached-successor-width-after-a-posted-word-store) ·
+[Exact cartridges, raw packets, and matched analysis](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-read-width-after-post-2e7bc899dd5f-scoped/README.md>)
