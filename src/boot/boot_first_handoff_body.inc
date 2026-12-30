@@ -24,11 +24,11 @@ bfh_worker:
     addiu   $t2,$t2,4
     bne     $t2,$t3,1b
      addiu  $t1,$t1,4
+    move    $t7,$zero
     addiu   $t7,$zero,0x40
     addiu   $t8,$a1,0x28
     jr      $t8
      nop
-    nop
 bfh_worker_end:
 
     .globl bfh_exit, bfh_exit_end, bfh_tap, bfh_run, bfh_run_end
