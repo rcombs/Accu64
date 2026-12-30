@@ -46,6 +46,21 @@ WIDTH_ARMS = (*LAUNCH_ARMS, "dma-8", "dma-120", "dma-136")
 LOCAL_TAPS = (2, 5, 8, 6)
 LOCAL_ARMS = tuple(f"{arm}-{length}" for arm, length in
                    product(("dry", "write-addr", "dma"), LOCAL_LENGTHS))
+BEAT_TAPS = (2, 8, 6)
+BEAT_SHORT = (
+    ("dry", 128, 0, 20, 35), ("dry", 128, 8, 22, 35),
+    ("write-addr", 128, 0, 0, 0), ("write-addr", 128, 8, 0, 0),
+    ("dma", 8, 0, 20, 28), ("dma", 16, 0, 20, 31),
+    ("dma", 24, 0, 22, 33), ("dma", 24, 8, 22, 33),
+    ("dma", 32, 0, 22, 35), ("dma", 32, 8, 22, 35),
+)
+BEAT_LONG = (
+    ("dry", 128, 0, 37, 62), ("dry", 128, 8, 39, 49),
+    ("write-addr", 128, 0, 0, 0), ("write-addr", 128, 8, 0, 0),
+    ("dma", 112, 0, 37, 48), ("dma", 120, 0, 39, 49),
+    ("dma", 120, 8, 39, 49), ("dma", 128, 0, 41, 50),
+    ("dma", 136, 0, 48, 58), ("dma", 144, 0, 48, 62),
+)
 FIELDS = """shape gap phase tap flags edge_lo edge_hi ri gate0 gate1 gate2 offer0 offer1
             close0 close1 close2 value prime issue read_clocks before_len end_status end_dram
             end_mem end_len end_ri drain_lo drain_hi""".split()
@@ -67,7 +82,22 @@ def stamp_offsets(r):
     return offer, close
 
 
+def beat_plan(profile):
+    return BEAT_LONG if profile >= 0x30 else BEAT_SHORT
+
+
+def beat_gaps(first, last):
+    return (1, *range(first, last + 1), 160) if first else (1, 160)
+
+
+def beat_name(treatment, length, shift):
+    prefix = f"dma-{length}" if treatment == "dma" else treatment
+    return f"{prefix}+{shift}"
+
+
 def grid(version, profile=0):
+    if version == 14:
+        return tuple(beat_gaps(first, last) for _, _, _, first, last in beat_plan(profile)), BEAT_TAPS
     if version == 8:
         if profile in (0x24, 0x25):
             return (THIRD_GAPS, (), (), (), (), (), (), THIRD_GAPS), CONTINUATION_TAPS
@@ -88,7 +118,9 @@ def grid(version, profile=0):
     return (DRY, DRY, GAPS, LONG_GAPS if version == 5 else GAPS, OTHER), tuple(range(len(TAPS)))
 
 
-def shape_names(version):
+def shape_names(version, profile=0):
+    if version == 14:
+        return tuple(beat_name(t, n, shift) for t, n, shift, _, _ in beat_plan(profile))
     return {10: LAUNCH_ARMS, 11: REPLY_ARMS, 12: WIDTH_ARMS, 13: LOCAL_ARMS}.get(version, SHAPES)
 
 
@@ -102,7 +134,8 @@ def decode(data):
     (magic, version, stride, profile, count, expected, flags, ticks, origin, pc, source, local,
      other_source, gate_pc, max_bytes, _) = h[:16]
     profiles = {4: (8, 9), 5: (8, 9), 6: (12, 13), 7: (0x20, 0x21), 8: (0x22, 0x23, 0x24, 0x25),
-                10: (0x26, 0x27), 11: (0x28, 0x29), 12: (0x2a, 0x2b), 13: (0x2c, 0x2d)}
+                10: (0x26, 0x27), 11: (0x28, 0x29), 12: (0x2a, 0x2b), 13: (0x2c, 0x2d),
+                14: (0x2e, 0x2f, 0x30, 0x31)}
     size = 384 if profile in (0x24, 0x25) else 256
     if ((magic, stride, pc, max_bytes) != (0x44565231, ROW.size, 0x801a6380, size)
             or profile not in profiles.get(version, ())):
@@ -119,11 +152,14 @@ def decode(data):
         raise ValueError("DVR1 SP publication schedule size mismatch")
 
     rows = []
-    shapes = shape_names(version)
+    shapes = shape_names(version, profile)
     for i, words in enumerate(ROW.iter_unpack(data[HEADER.size:])):
         if words[:4] != schedule[i]:
             raise ValueError(f"unexpected DVR1 SP publication visit at row {i}")
         r = dict(zip(FIELDS, words, strict=True))
+        if version == 14:
+            treatment, length, shift, _, _ = beat_plan(profile)[r["shape"]]
+            r.update(source_shift=shift, transfer_bytes=length if treatment == "dma" else 0)
         if version >= 5:
             r["before_dram"], r["before_mem"] = r.pop("drain_lo"), r.pop("drain_hi")
         if version >= 7:
@@ -244,17 +280,24 @@ def local_release_edges(packet):
     """Pair same-gap, same-length visits and bracket sustained local release."""
     rows = {(r["shape"], r["gap"], r["phase"], r["tap"]): r for r in packet["rows"]}
     edges = []
-    windows = dict(zip(LOCAL_LENGTHS, LOCAL_ACTIVE_GAPS, strict=True))
-    for length, phase, tap in product(LOCAL_LENGTHS, range(6), (ALL_TAPS[t] for t in LOCAL_TAPS[:-1])):
-        dry = rows.get((f"dry-{length}", 1, phase, tap))
-        store = rows.get((f"write-addr-{length}", 1, phase, tap))
+    beat = packet["version"] == 14
+    active = [(n, shift, beat_name(t, n, shift), beat_name("dry", n, shift),
+               beat_name("write-addr", n, shift), beat_gaps(first, last))
+              for t, n, shift, first, last in beat_plan(packet["profile"]) if t == "dma"] if beat else [
+                  (n, 0, f"dma-{n}", f"dry-{n}", f"write-addr-{n}", gaps)
+                  for n, gaps in zip(LOCAL_LENGTHS, LOCAL_ACTIVE_GAPS, strict=True)]
+    tap_ids = BEAT_TAPS if beat else LOCAL_TAPS
+    for (length, shift, dma_name, dry_name, store_name, gaps), phase, tap in product(
+            active, range(6), (ALL_TAPS[t] for t in tap_ids[:-1])):
+        dry = rows.get((dry_name, 1, phase, tap))
+        store = rows.get((store_name, 1, phase, tap))
         if dry is None or store is None:
             continue
         floor = dry["read_clocks"]
         pairs = []
-        for gap in windows[length]:
-            dma = rows.get((f"dma-{length}", gap, phase, tap))
-            control = rows.get((f"dry-{length}", gap, phase, tap))
+        for gap in gaps:
+            dma = rows.get((dma_name, gap, phase, tap))
+            control = rows.get((dry_name, gap, phase, tap))
             if dma is None or control is None:
                 continue
             controls = (control, store, dma) if gap == 1 else (control, dma)
@@ -266,7 +309,7 @@ def local_release_edges(packet):
                               dry_clocks=control["read_clocks"], dry_value=control["value"],
                               dma_minus_nop=dma["read_clocks"] - control["read_clocks"] if matched else None,
                               matched=matched))
-        valid = len(pairs) == len(windows[length]) and all(r["matched"] for r in pairs)
+        valid = len(pairs) == len(gaps) and all(r["matched"] for r in pairs)
         bracket = None
         if valid:
             key = "value" if tap == "busy" else "dma_minus_nop"
@@ -281,6 +324,8 @@ def local_release_edges(packet):
                           store_minus_nop=store["read_clocks"] - floor if early else None,
                           dma_minus_store=early["clocks"] - store["read_clocks"] if early else None,
                           pairs=pairs))
+        if beat:
+            edges[-1]["source_shift"] = shift
     return edges
 
 
@@ -308,7 +353,8 @@ def continuation_edges(packet):
 def check_reciprocal(forward, reverse):
     profiles = forward["profile"], reverse["profile"]
     if profiles not in ((12, 13), (0x20, 0x21), (0x22, 0x23), (0x24, 0x25),
-                        (0x26, 0x27), (0x28, 0x29), (0x2a, 0x2b), (0x2c, 0x2d)):
+                        (0x26, 0x27), (0x28, 0x29), (0x2a, 0x2b), (0x2c, 0x2d),
+                        (0x2e, 0x2f), (0x30, 0x31)):
         raise ValueError("Expected reciprocal DVR1 selectors")
     if (forward["complete"], reverse["complete"]) != (forward["expected"], reverse["expected"]):
         raise ValueError("Incomplete DVR1 release traversal")
@@ -319,7 +365,7 @@ def check_reciprocal(forward, reverse):
             case = tuple(a[k] for k in fields[:4])
             raise ValueError(f"DVR1 reciprocal release mismatch at {case}")
         if ((forward["version"] in (8, 11) and not a["shape"].startswith("dry")) or
-                (forward["version"] in (12, 13) and a["shape"].startswith("dma-"))):
+                (forward["version"] in (12, 13, 14) and a["shape"].startswith("dma-"))):
             if any(a[k] != b[k] for k in ("end_dram", "end_mem", "end_len")):
                 raise ValueError("DVR1 reciprocal terminal cursor or length mismatch")
 
@@ -346,7 +392,7 @@ def summary(packet):
     cuts, taps = grid(packet["version"], packet["profile"])
     names = [ALL_TAPS[tap] for tap in taps[:-1]]
     print("shape             gap  issue   " + " ".join(f"{name + ' (clocks)':<21}" for name in names))
-    shapes = shape_names(packet["version"])
+    shapes = shape_names(packet["version"], packet["profile"])
     for shape, gaps in zip(shapes[:len(cuts)], cuts, strict=True):
         for gap in gaps:
             cut = grouped[shape, gap, "issue-cut"]
@@ -371,9 +417,10 @@ def summary(packet):
         for edge in packet["edges"]:
             print(edge["shape"], edge["phase"], edge["tap"], "cursor edges", edge["cursor"],
                   "latency edges", edge["latency"])
-    if packet["version"] == 13:
+    if packet["version"] in (13, 14):
         for edge in packet["edges"]:
-            print(edge["length"], edge["phase"], edge["tap"], "buffered-to-released bracket", edge["bracket"])
+            length = edge["length"] if packet["version"] == 13 else f'{edge["length"]} offset {edge["source_shift"]}'
+            print(length, edge["phase"], edge["tap"], "buffered-to-released bracket", edge["bracket"])
 
 
 def main():
@@ -389,7 +436,7 @@ def main():
             packet["edges"] = release_edges(packet)
         if packet["version"] == 8:
             packet["edges"] = continuation_edges(packet)
-        if packet["version"] == 13:
+        if packet["version"] in (13, 14):
             packet["edges"] = local_release_edges(packet)
         if packet["version"] in (10, 11, 12):
             packet["contrasts"] = launch_contrasts(packet)
@@ -402,7 +449,7 @@ def main():
         mailbox = packet["mailbox"]
         if args.check and (packet["flags"] or packet["expected"] != packet["complete"] or
                            (packet["version"] == 6 and any(not row["matched"] for row in packet["edges"])) or
-                           (packet["version"] == 13 and any(not row["bracketed"] for row in packet["edges"])) or
+                           (packet["version"] in (13, 14) and any(not row["bracketed"] for row in packet["edges"])) or
                            any(not row["matched"] for row in packet.get("contrasts", ())) or
                            (mailbox and not passing_result(mailbox["result"]))):
             raise ValueError("DVR1 SP publication did not pass")
