@@ -1871,7 +1871,7 @@ ID | Test | Run | Registration
 2867 | pi.outbound-source-chunks (CPU clocks) | [`pcc_default`](../src/pi/pi_read_chunks.inc#L566) | [`pi.c`](../src/pi/pi.c#L559)
 2868 | rsp.cpu-overlap.vi-bank-spacing | [`bbv_default`](../src/rsp/rsp_beam_scanout.inc#L173) | [`rsp.c`](../src/rsp/rsp.c#L6128)
 2869 | vi.cpu-read.parked-bank-prefix (CPU clocks) | [`bbr_default`](../src/rsp/rsp_beam_release.inc#L281) | [`rsp.c`](../src/rsp/rsp.c#L6130)
-2871 | si.serial-busy-refill | [`si_serial_refill`](../src/si/si_serial_refill.inc#L296) | [`si.c`](../src/si/si.c#L2104)
+2871 | si.serial-busy-refill | [`si_serial_refill`](../src/si/si_serial_refill.inc#L297) | [`si.c`](../src/si/si.c#L2104)
 2872 | cache.gpr-zero-load | [`zero_load_allocation`](../src/dcache/cache_zero_load.inc#L110) | [`cache_functional_ops.c`](../src/dcache/cache_functional_ops.c#L303)
 2873 | ri.disable-at-bank-edge (expected hang) | [`refresh_edge_hang`](../src/rdram/ri_refresh_hang.inc#L23) | [`ri_refresh_gate.c`](../src/rdram/ri_refresh_gate.c#L238)
 2875 | cpu.ip7.cached-entry | [`timer_test`](../src/vi/vi_idle_wakeup_timer.inc#L93) | [`vi_idle_wakeup.c`](../src/vi/vi_idle_wakeup.c#L271)
