@@ -2127,6 +2127,74 @@ python3 -B tools/check_sysad_paired_store.py --check --json swp1.json forward/ma
 
 [Original-console qualification](qualification/cpu.md#swp1-paired-store-read-admission)
 
+### Store trains and CPU read admission
+
+**#4061 SWC1** keeps the successor at `0x801a647c` and sweeps zero
+through five consecutive KSEG1 stores to guarded words in halted DMEM
+or one primed RDRAM row. Earlier pad slots are independent ALUs. Moving
+the train within the pad sets the gap after its last store. Four cold
+selectors cover both sinks in both orders. The gap grid includes zero,
+one and two clocks, adjacent cuts around each release boundary, and an
+80-clock control.
+
+Independent visits close their Count triplet just before the successor,
+after the successor, after its dependent consumer, or after a later
+common MI_VERSION load and use. The initial successor is ALU,
+MI_VERSION, SP_STATUS or a warmed D-cache hit. The timed image contains
+only the opening and closing stamps. At gap two, a separate arm replaces
+the two ALUs with `LUI` and `ORI` that form the successor address.
+
+The guarded DPC origin establishes all six opening phases. The worker
+warms the code and resident D line, crosses a rising BANK, primes both
+RDRAM rows, and checks the same quiet interval after closing. The ROM
+grades the settled payload and guards, returned values, phase and
+absolute spans. It also subtracts the matched store-only cut and looks
+up the isolated successor at the resulting CPU phase. The resident hit
+and ALU pay no additional delay after that subtraction. A later
+MI_VERSION read can still pay for the train after either of those arms.
+The same later read follows the isolated three-phase return pattern
+after a preceding uncached read and use.
+
+The store-only cut gains one or two CPU clocks at depth five. The
+table gives gap-zero read excess after subtracting that cost and the
+isolated successor, followed by the first zero gap across phases.
+The zero brackets retain the preceding positive clock for each
+rotation with the last nominal SW kept in phase.
+
+| Sink | Depth | MI_VERSION excess | SP_STATUS excess | First zero MI / SP |
+| --- | ---: | ---: | ---: | --- |
+| DMEM | 1 | 8–9 | 4–6 | 8–9 / 5–6 |
+| DMEM | 2 | 18 | 15 | 17–18 / 14–15 |
+| DMEM | 3 | 27–29 | 24–25 | 27–28 / 24–25 |
+| DMEM | 4 | 36–38 | 33–35 | 36–37 / 33–34 |
+| DMEM | 5 | 45 | 42 | 44–45 / 41–42 |
+| RDRAM | 1 | 14–15 | 10–12 | 14–15 / 11–12 |
+| RDRAM | 2 | 30 | 27 | 29–30 / 26–27 |
+| RDRAM | 3 | 45–47 | 42–43 | 45–46 / 42–43 |
+| RDRAM | 4 | 60–62 | 57–59 | 60–61 / 57–58 |
+| RDRAM | 5 | 75 | 72 | 74–75 / 71–72 |
+
+Two address-building instructions give the same read spans as two
+independent ALUs at the same cuts. Aligning the first SW and adding
+back the store-only cost gives a regular series of read endpoints
+through depth five. A serialized model with 10.5 clocks per DMEM word
+or 16.5 per RDRAM word fits those endpoints within half a CPU clock.
+The fifth-SW stall is compatible with a finite FIFO. The measured
+completion spans leave internal occupancy and the separate outgoing
+address and data edges unresolved. The processor specification
+describes four outgoing entries and one read reference. It guarantees
+an empty outgoing buffer at uncached read completion.
+[R4300 specification §5.7](https://ultra64.ca/files/documentation/silicon-graphics/SGI_R4300_RISC_Processor_Specification_REV2.2.pdf#page=35) · [R4300 specification §7.6.1](https://ultra64.ca/files/documentation/silicon-graphics/SGI_R4300_RISC_Processor_Specification_REV2.2.pdf#page=64)
+
+Selectors `0x0b` and `0x0c` cover DMEM, and `0x0d` and `0x0e`
+cover RDRAM. The compact Default row uses SWR1.
+[Original-console qualification](qualification/cpu.md#swc1-store-train-read-admission)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swc1.z64 4061 b
+python3 -B tools/check_sysad_store_capacity.py forward/mailbox.bin --check --reciprocal reverse/mailbox.bin --json swc1.json
+```
+
 ### CPU read-to-store handback
 
 **#4062 SRW1** times a cached straight-line caller that reads
