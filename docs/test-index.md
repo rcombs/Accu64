@@ -1933,7 +1933,7 @@ ID | Test | Run | Registration
 4055 | pi.odd-latency-sp-return (CPU clocks) | [`sor_test`](../src/icache/ifetch_sp_odd_return.inc#L192) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L735)
 4056 | cpu.sp-store-count-publication (CPU clocks) | [`scp_test`](../src/icache/ifetch_sp_count_publication.inc#L204) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L737)
 4057 | cpu.physical-reset-witness | [`reset_timing`](../src/boot/reset_timing.c#L1642) | [`reset_timing.c`](../src/boot/reset_timing.c#L1755)
-4058 | cpu.imem-watch-return-brackets (Count) | [`ipl_watch_return`](../src/boot/ipl_watch_return.c#L313) | [`ipl_watch_return.c`](../src/boot/ipl_watch_return.c#L410)
+4058 | cpu.imem-watch-return-brackets (Count) | [`ipl_watch_return`](../src/boot/ipl_watch_return.c#L316) | [`ipl_watch_return.c`](../src/boot/ipl_watch_return.c#L411)
 4059 | si.direct-word-loop-release (Count) | [`si_loop_release`](../src/si/si_loop_release.c#L337) | [`si_loop_release.c`](../src/si/si_loop_release.c#L419)
 4061 | cpu.store-width-to-read (CPU clocks) | [`sysad_width_read`](../src/icache/sysad_width_read.c#L421) | [`sysad_width_read.c`](../src/icache/sysad_width_read.c#L502)
 4062 | cpu.read-to-store-handback (CPU clocks) | [`sysad_read_write`](../src/icache/sysad_read_write.c#L955) | [`sysad_read_write.c`](../src/icache/sysad_read_write.c#L1106)
