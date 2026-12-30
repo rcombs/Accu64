@@ -3570,6 +3570,66 @@ scoped ROMs, matched failed captures, final receipts and native
 comparisons.
 [Fixture and decoder](../si.md#si_status-consumer-timing-and-posted-word-retirement)
 
+## SDT1 DPC and MI reads after a posted PIF write
+
+Original-console #559 selectors `0x1e8` and `0x1ec` each passed 528
+settled visits in reciprocal order on direct-SC64 NTSC Expansion
+Pak boots. Both cover both Count halves and all three CPU/RCP residues.
+The dependent PIF guard and warmed Count gate bound the worker
+opening independently of the later register value. SI_STATUS and
+MI.SI are separate observations after the worker returns. A terminal
+poll records the last nonterminal observation and the first idle
+and interrupt observation.
+
+At the same IMEM slots, DPC_STATUS and DPC_CLOCK each add 21 CPU
+clocks relative to the register copy. MI_VERSION adds 12. A pending
+PIF write leaves those increments unchanged. The post adds three
+clocks before the probe, and the return retains those three clocks
+through the dependent copy and SP redirect. The following DMEM store
+adds three clocks with each treatment. The pre-drained and idle paths
+agree. The cached immediate read has additional posted-write costs of
+3/4/3 for either DPC register and 6/8/6 for MI_VERSION across the
+three opening residues. Those costs disappear at the next sampled
+separation. The early post remains busy after the cached read and
+its successor have returned.
+
+Forward visit 32 and visits 323, 325 and 327 share an IMEM pre-store
+stamp of +743 to +744 CPU clocks from the guard. The short copy arm
+observes SI busy at +529 to +541 Count. The three longer arms preserve
+the same guard placement and observe SI busy again after their
+dependent results, DMEM stores and redirects. The reciprocal controls
+are visits 495, 204, 202 and 200. The exact SI interrupt edge remains
+between taps. At the 55-slot IMEM cut, some status samples still see
+busy and their later MI samples already see the interrupt. The later
+idle sample does not change the measured register service.
+
+The last-nonterminal and first-terminal taps from the early IMEM
+arms span 956–1027 and 1003–1074 Count respectively from the first
+worker stamp. The corresponding cached observations span 1000–1072
+and 1047–1119 Count. These are observed envelopes across visits and
+placements. The tested CPU timings and the status sampled after
+return distinguish the uncached read service from waiting for the
+whole serial operation. The internal store strobe remains unresolved.
+
+The ROM scorer replay accepts both captures. Each 528-visit order
+rejects a corrupted dependent value or guard half in all visits,
+a ten-clock reduction in register service in 396 cases, removal of
+the immediate cached delivery interval in 18, a displaced IMEM
+successor in 264, and an early false-idle observation in 48.
+
+Both pinned phase-61 native engines reproduce the isolated IMEM
+register increments. The ares build charges a two-clock IMEM post
+prefix and differs in the immediate cached reads. Its timing grade
+fails in 106 visits. The Mupen build preserves the three-clock IMEM prefix and
+cached DPC increments. It charges 3/4/2 clocks for the immediate
+cached MI_VERSION interaction and fails the six corresponding visits.
+The game trace's 44-clock loop-entry discrepancy remains open.
+
+Compact #559 finished with `TIMING_MATCH` in 252.094 ms over USB.
+The idle #559 `0x1c` and #2871 profile `3` holdouts passed. The
+source, exact ROMs, raw packets and verdict replays are archived in
+`Accu64Validation/runs/sp-serial-posted-dpc-turn-24d267e970fe-scoped`.
+
 ## Fixed-slot first and successive SI_STATUS returns
 
 On-demand #4017 SIQ1 passed all 324 visits on each of two direct NTSC
