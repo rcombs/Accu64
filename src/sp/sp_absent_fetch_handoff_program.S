@@ -19,7 +19,9 @@
     mfc0  \third,$9
     .endm
 
-mix_fetch_caller:
+    .macro fetch_caller entry,train=0
+    .balign 32
+\entry:
     /* a0 is the fixed live record, a1 the body entry, a2 the guarded
        DPC origin and a3 its requested CPU/RCP phase and Count half. */
     sw    $ra,MIX_FETCH_RA($a0)
@@ -58,18 +60,18 @@ mix_fetch_caller:
     bltz  $t7,1b
      nop
     lui   $t9,%hi(MIX_GATE_LAUNCH)
-    ori   $t9,$t9,.Lphase-mix_fetch_caller+20
+    ori   $t9,$t9,.Lphase\@-\entry+20
     accu_count_phase_jump $a2
     .balign 32
-.Lphase:
+.Lphase\@:
     .rept 5
     nop
     .endr
     nop
     nop
-    b     .Lopen
+    b     .Lopen\@
      nop
-.Lopen:
+.Lopen\@:
     stamp $t3,$t4,$t5
     jalr  $a1
      nop
@@ -99,10 +101,17 @@ mix_fetch_caller:
     sw    $a2,MIX_FETCH_LOADED($a0)
     sw    $v1,MIX_FETCH_RETURNED($a0)
     sw    $t1,MIX_FETCH_VALUE($a0)
+    .if \train
+    sw    $v0,MIX_TRAIN_READBACK($a0)
+    sw    $t2,MIX_TRAIN_ALU_RESULT($a0)
+    .endif
 9:  lw    $ra,MIX_FETCH_RA($a0)
     jr    $ra
      nop
-    .org mix_fetch_caller+MIX_FETCH_CALLER_BYTES
+    .org \entry+MIX_FETCH_CALLER_BYTES
+    .endm
+
+    fetch_caller mix_fetch_caller
 
     .balign 32
 mix_fetch_body:
@@ -137,3 +146,30 @@ mix_fetch_end:
 
 mix_fetch_sham:
     or    $zero,$v1,$zero
+
+    .globl mix_train_caller, mix_train_body, mix_train_branch
+    .globl mix_train_seq, mix_train_jump, mix_train_ops
+    fetch_caller mix_train_caller,1
+
+    .balign 32
+mix_train_body:
+    mfc0 $t8,$9
+    lui  $t0,0xa400
+mix_train_branch:
+    b    mix_train_jump
+     nop
+mix_train_seq:
+    .org mix_train_body+0x50
+mix_train_jump:
+    .org mix_train_body+MIX_GATE_CODE_BYTES
+
+mix_train_ops:
+    sw   $v1,MIX_TRAIN_SEED($t0)
+    lw   $v0,0($v0)
+    sw   $v1,MIX_TRAIN_FIRST($t0)
+    sw   $v1,MIX_TRAIN_SECOND($t0)
+    xor  $t2,$t1,$v1
+    xor  $t2,$v0,$v1
+    mfc0 $t9,$9
+    jr   $ra
+     nop

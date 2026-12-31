@@ -2151,6 +2151,35 @@ python3 -B tools/check_sp_absent_fetch_handoff.py capture.bin --check
 
 [Original-console qualification](qualification/memory-map.md#sfh1-continuing-sp-fetch)
 
+#### Store train during SP fetch
+
+STL1 (#1494 selectors `0x0d` and `0x0e`) uses SFH1's guarded
+DPC origin and rising RI BANK opening. The halted SP DMEM issuer
+runs one fixed-width group. The leading and two final SW slots use
+disjoint guarded DMEM words, with NOP shams for the absent stores.
+The intervening LW reads DMEM, an installed uncached RDRAM canary,
+or the qualified SAM1 absent address. The fixture checks selector
+readbacks before and after each visit. Only the LW may address
+absent memory.
+
+The group follows straight-line fetch or the matched destination of
+a resolved branch. The two later store slots are adjacent to the LW
+or preceded by an ALU slot, which can consume the LW result or use an
+independent register holding the same value. Every cut is timed in
+its own visit with the same executed prefix. The five cuts include
+the first point after the LW, the first point after each later SW,
+and downstream closure. The outer Count halves resolve the exact
+CPU-clock difference. A separate dependent DMEM read follows the
+ordered tap. The ROM grades the phase, each complete timing tuple,
+read and ALU values, stores, code image, and restored state.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 stl1.z64 1494 0d
+python3 -B tools/check_sp_absent_store_train.py capture.bin --check
+```
+
+[Original-console qualification](qualification/memory-map.md#stl1-store-train-during-sp-fetch)
+
 ### MI repeat commands and active memory transfers
 
 MIC1 (#2679) is the installed-map companion to SAM1 (#1494 parameter

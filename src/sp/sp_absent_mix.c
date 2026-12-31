@@ -795,6 +795,7 @@ export:
 
 
 #include "sp_absent_fetch_handoff.inc"
+#include "sp_absent_store_train.inc"
 
 __attribute__((section(".rodata.accu64.after_scopes.final.sp_absent_spacing")))
 
@@ -803,7 +804,9 @@ extern void (*const accu_sp_absent_spacing_legacy)(struct accu_result *);
 MIX_CODE void accu_sp_absent_spacing_profile(struct accu_result *result)
 {
     const unsigned profile = accu_test_argument();
-    if (profile == MIX_FETCH_FORWARD || profile == MIX_FETCH_REVERSE)
+    if (profile == MIX_TRAIN_FORWARD || profile == MIX_TRAIN_REVERSE)
+        sp_store_train(result, profile);
+    else if (profile == MIX_FETCH_FORWARD || profile == MIX_FETCH_REVERSE)
         sp_fetch_handoff(result, profile);
     else if (profile == MIX_ORDER_PROFILE)
         sp_local_order(result);

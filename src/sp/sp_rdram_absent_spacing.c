@@ -19,6 +19,7 @@ static const struct accu_parameter_range ranges_1494[] = {
     {MIX_GATE_PROFILE, MIX_GATE_PROFILE, 1, "MI gate vs DMEM and no-store"},
     {MIX_ORDER_PROFILE, MIX_ORDER_PROFILE, 1, "SP-local store and load order"},
     {MIX_FETCH_FORWARD, MIX_FETCH_REVERSE, 1, "Posted write with sequential and redirected SP fetch"},
+    {MIX_TRAIN_FORWARD, MIX_TRAIN_REVERSE, 1, "Posted store train with local and RDRAM reads"},
 };
 
 static const struct accu_parameters parameters_1494 = {
