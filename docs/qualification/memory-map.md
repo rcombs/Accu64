@@ -6155,6 +6155,59 @@ independently observes CPU-visible IP2 publication. The internal
 time at which a no-action write leaves a particular buffer remains
 outside these observations.
 
+### Independent MI drain and instruction supply rows
+
+On NTSC Expansion Pak hardware with SummerCart64 direct boot, all six
+[Default rows](../memory-map.md#mi-writes-and-instruction-demand) passed
+cold mailbox capture and normal menu dispatch. Menu times include the
+USB command and full test through its end marker.
+
+| Default row | Visits | Menu time (ms) |
+| --- | ---: | ---: |
+| #2504 Installed register access | 40 MRD1, 28 MRG1, 96 MRP1 | 112.246 |
+| #4078 MI write train and drain | 64 MLW1, 72 MWD1 | 118.936 |
+| #4079 Warm cached instruction supply | 14 and 52 MOP1, 144 MFD1 | 142.150 |
+| #4080 SP instruction contention | 14 and 60 MOP1, 144 MFD1 | 143.631 |
+| #4081 Uncached RDRAM instruction supply | 144 MFD1 | 122.931 |
+| #4082 Cold instruction refills | 24 MFD1 | 88.105 |
+
+The two full MFD1 orders match all 1,488 original visits each.
+The 12-visit selector `13` retains its original clocks and contrasts.
+All 456 MFD1 visits distributed across the new Default rows match their
+full-sweep counterparts, including those 12 former compact visits.
+The relocated MOP1, MLW1 and MWD1 cases agree with the previous
+console captures. Each sweep calibrates its own DPC origin, verifies
+the Count release and close, and witnesses a fresh rising RI BANK
+opening. The cold refill row also verifies the selected line's pre-run
+and post-run tags.
+
+The ROM scorer replay rejected the following independent timing errors.
+Blank cells indicate components outside that replay.
+
+| Error | Visits with a rejecting check |
+| --- | --- |
+| Drop the MLW1 train cost | 20 of 64 |
+| Treat a split MWD1 train as joined | 2 of 8 split-train visits |
+| Drop the MWD1 train cost | 26 of 72 |
+| Remove the MOP1 command excess | Cached 3 of 14 paired and 13 of 52 single-load visits. SP 3 of 14 paired and 5 of 60 single-load visits. |
+| Remove the MFD1 MASK excess | Cached 7 of 72 and DMEM 12 of 72 contrast checks |
+| Shift both MFD1 arms by two clocks | All 72 absolute anchors in each of the warm cached, SP and uncached rows |
+| Add three clocks to uncached MASK only | All 72 uncached contrast checks |
+| Use warm elapsed timing for a cold line | All 6 cold anchors, across both placements and all three launch residues |
+
+Each injection reached the owning row verdict. Other components of
+the same row retained their passing verdicts. The relocated scores use
+exact elapsed clocks or exact contrasts. The retained register cohort
+keeps its established ranges. The setup checks bound BANK age and
+validate state and data. Interior Count taps still span two CPU clocks
+and leave individual bus grants and write publication observational.
+
+In the pinned native captures, m909 matches all 216 warm cached absolutes
+and contrasts, compared with 108 absolutes and 106 contrasts in m910.
+Both match 192 of 216 DMEM contrasts. None of the four archived builds
+matches any of the 216 uncached ALU durations. The separate rows expose
+these independent behaviors in the guest results.
+
 ## SPO1 halted SP opcode fetch with idle VI and DPC state
 
 Both [#1457 reciprocal selectors](../memory-map.md#halted-sp-opcode-fetch-with-idle-vi-and-dpc-state)
