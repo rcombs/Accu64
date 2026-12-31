@@ -10,7 +10,7 @@ enum {
     MI_ACK_DP = 0x800, MI_SET_RDRAM = 0x2000, MI_CLEAR_RDRAM = 0x1000,
     MI_CLEAR_INIT = 0x80, MI_UNSAFE = 0x280,
     BAD_SETUP = 1, BAD_DP = 2, BAD_KERNEL = 4, BAD_PREARM = 8, BAD_RESTORE = 16,
-    BAD_READBACK = 32, BAD_DEVICE_STATE = 64,
+    BAD_READBACK = 32, BAD_DEVICE_STATE = 64, BAD_LENGTH_MATRIX = 128,
 };
 #define CANARY UINT32_C(0x8ddc615a)
 
@@ -141,6 +141,8 @@ static uint32_t close_mode(void)
     return mode;
 }
 
+static bool mi_length_default(void);
+
 static void test(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -191,6 +193,8 @@ static void test(struct accu_result *result)
 
     if (!idle(report.after) || report.after.mode != LENGTH || report.after.sp_pc != report.before.sp_pc)
         report.failed |= BAD_RESTORE;
+    else if (!mi_length_default())
+        report.failed |= BAD_LENGTH_MATRIX;
     data_cache_hit_writeback(&report, sizeof report);
     report.ready = 1;
     data_cache_hit_writeback(&report, 16);

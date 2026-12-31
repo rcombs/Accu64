@@ -1094,7 +1094,7 @@ ID | Test | Run | Registration
 1435 | rdp.dma-start-relocated | [`test`](../src/rdp/rdp_dma_start.inc#L479) | [`rdp_dma_start_relocated.c`](../src/rdp/rdp_dma_start_relocated.c#L11)
 1436 | rdp.dma-start-no-successor | [`test`](../src/rdp/rdp_dma_start.inc#L479) | [`rdp_dma_start_no_successor.c`](../src/rdp/rdp_dma_start_no_successor.c#L12)
 1437 | rdp.vi-wrap | [`span_cost_profile`](../src/rdp/rdp_vi_wrap.c#L79) | [`rdp_vi_wrap.c`](../src/rdp/rdp_vi_wrap.c#L103)
-1438 | mi.init-mode | [`mi_init_mode`](../src/contention/mi_init_mode.c#L11) | [`mi_init_mode.c`](../src/contention/mi_init_mode.c#L35)
+1438 | mi.init-mode | [`mi_init_mode`](../src/contention/mi_init_mode.c#L12) | [`mi_init_mode.c`](../src/contention/mi_init_mode.c#L39)
 1439 | si.joybus-short-reply | [`test`](../src/si/joybus_short_reply.c#L241) | [`joybus_short_reply.c`](../src/si/joybus_short_reply.c#L288)
 1440 | sp.dma-row-geometry | [`test`](../src/sp/sp_dma_rows.c#L280) | [`sp_dma_rows.c`](../src/sp/sp_dma_rows.c#L366)
 1441 | mi.branch-exl | [`test`](../src/contention/mi_branch_exl.c#L205) | [`mi_branch_exl.c`](../src/contention/mi_branch_exl.c#L282)

@@ -7,6 +7,7 @@
 #include "mi_init_mode.inc"
 #include "mi_init_consume.inc"
 #include "mi_init_delay.inc"
+#include "mi_length.inc"
 
 static void mi_init_mode(struct accu_result *result)
 {
@@ -17,6 +18,8 @@ static void mi_init_mode(struct accu_result *result)
         mi_init_consume(result, parameter);
     else if (parameter == DELAY_TRANSITION || parameter == DELAY_REPRESENTATION)
         mi_init_delay(result, parameter);
+    else if (parameter == MI_LENGTH_FORWARD || parameter == MI_LENGTH_REVERSE)
+        mi_length(result, parameter == MI_LENGTH_REVERSE);
     else
         accu_skip(result, ACCU_SKIP_TARGETED);
 }
@@ -25,6 +28,7 @@ static const struct accu_parameter_range init_ranges[] = {
     {1, 2, 1, "INIT-consuming stores"},
     {DELAY_TRANSITION, DELAY_TRANSITION, 1, "Broadcast DELAY INIT consumption"},
     {DELAY_REPRESENTATION, DELAY_REPRESENTATION, 1, "Broadcast DELAY register value"},
+    {MI_LENGTH_FORWARD, MI_LENGTH_REVERSE, 1, "INIT-clear length latch, reciprocal orders"},
 };
 static const struct accu_parameters init_parameters = {
     .ranges = init_ranges, .range_count = sizeof init_ranges / sizeof *init_ranges,
