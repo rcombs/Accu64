@@ -803,6 +803,39 @@ python3 -B tools/check_sp_posted_store_distance.py forward.bin reverse.bin --rec
 [JR](https://hack64.net/docs/VR43XX.pdf#page=438) ·
 [Original-console qualification](qualification/memory-map.md#halted-sp-posted-store-distance)
 
+### CPU store lanes in halted SP memory
+
+**#4071 (SLL1)** runs one store at a fixed cached instruction address
+against halted DMEM, halted IMEM, or matched uncached RDRAM. The
+compact Default row checks SB, SH, SW and SD at all three destinations.
+Selectors `1` and `2` traverse the full matrix in reciprocal order.
+They cover every byte offset, both aligned halfword offsets in each
+word, aligned SW and SD, all masks of SWL/SWR and SDL/SDR, and an
+aligned FPU SDC1. Two distinct payloads keep all source lanes visible.
+
+The reciprocal scopes also write through a temporary uncached TLB
+mapping of each physical page. Reads always use the canonical uncached
+addresses. With the SP halted and DMA idle, two independent LW
+snapshots after synchronization check every seeded word, including
+the other SP bank and the guards on both sides of the destination
+doubleword. The fixture then restores and verifies the original
+contents and TLB state. The result scores exact data values.
+
+Both SP banks latch a whole shifted 32-bit word from SB and SH. SWL
+shifts the full register before the port takes its word, so high-word
+source bits can enter the result. SDR offsets 4–6 and SDL offsets 1–3
+update both words with a partial doubleword mask. SD, SDC1, and the
+full-mask cases SDL at offset 0 and SDR at offset 7 leave the trailing
+word intact. RDRAM obeys the ordinary byte masks and writes both words
+for a full doubleword store. The mapped and direct addresses give
+the same data results for each physical destination.
+[VR4300 User's Manual Chapter 16](https://hack64.net/docs/VR43XX.pdf#page=495)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lanes.z64 4071 1
+python3 -B tools/check_sp_local_store_lanes.py --check lanes/mailbox.bin
+```
+
 ### Cross-bank SP store timing
 
 Selectors `8` and `9` use the same #1491 sampler and run identical
