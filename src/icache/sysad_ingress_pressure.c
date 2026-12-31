@@ -49,6 +49,7 @@ struct live {
     uint32_t origin, phase, runway, length;
     uint32_t bank[4], offer[2], stamp[6], value, drain, bad_tags, peer_addr, peer_data;
     uint32_t prime_lo, prime_hi, prime_word;
+    uint32_t launch, release_lo, release_hi;
 };
 
 struct row {
@@ -377,6 +378,7 @@ static void test_ram(struct accu_result *r) { run(r, accu_test_argument(), RAM);
 #include "sysad_sp_post_lanes.inc"
 #include "sysad_sp_post_reverse_dma.inc"
 #include "sysad_sp_post_interleaved.inc"
+#include "sysad_sp_post_witness.inc"
 
 static const struct accu_parameter_range ranges[] = {
     {FORWARD, REVERSE, 1, "Full stalled ingress and reciprocal order"},
@@ -402,5 +404,7 @@ ACCU_TEST_TABLE(accu_sysad_ingress_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4106},
     {SIG_TEST_ID, "cpu.sp-post-interleaved-grant", test_sp_post_interleaved,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4107},
+    {AOW_TEST_ID, "sp.dma-busy-during-posted-stores", test_sp_post_witness,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4109},
     {0},
 };

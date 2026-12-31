@@ -63,9 +63,8 @@ static uint32_t sig_jump(uint32_t address)
     return 0x08000000u | ((address >> 2) & 0x03ffffffu);
 }
 
-static void sig_install(bool dma, bool reverse_banks, unsigned form, unsigned bytes)
+static void sig_init_image(uint32_t *image, bool dma, unsigned bytes)
 {
-    uint32_t image[ACCU_grant_release_code_BYTES / 4];
     memcpy(image, accu_sip_start, bytes);
     if (!dma)
         image[accu_sip_offer - accu_sip_start] = 0;
@@ -74,22 +73,34 @@ static void sig_install(bool dma, bool reverse_banks, unsigned form, unsigned by
     uint32_t *const setup = image + (accu_spp_peer_setup - accu_sip_start);
     memset(setup, 0, 4 * (accu_spp_peer_setup_end - accu_spp_peer_setup));
     memcpy(setup, accu_spp_peer_load, 2 * sizeof *setup);
+}
 
+static void sig_patch_prime(uint32_t *image, const uint32_t *prefix, unsigned prefix_words)
+{
+    uint32_t *const slots = image + (accu_sip_first - accu_sip_start);
+    uint32_t *const helper = slots + SIG_HELPER_SLOT;
+    const unsigned prime_words = accu_sig_prime_end - accu_sig_prime;
+    if (prefix_words)
+        memcpy(helper, prefix, 4 * prefix_words);
+    memcpy(helper + prefix_words, accu_sig_prime, 4 * prime_words);
+    uint32_t *const gate = image + (accu_sig_gate_setup - accu_sip_start);
+    const unsigned gate_words = accu_sig_gate - accu_sig_gate_setup;
+    memcpy(helper + prefix_words + prime_words, gate, 4 * gate_words);
+    helper[prefix_words + prime_words + gate_words] = sig_jump(pc(accu_sig_gate));
+    helper[prefix_words + prime_words + gate_words + 1] = 0;
+    gate[0] = sig_jump(pc(accu_sip_first) + 4 * SIG_HELPER_SLOT);
+    for (unsigned i = 1; i < gate_words; ++i)
+        gate[i] = 0;
+}
+
+static void sig_install(bool dma, bool reverse_banks, unsigned form, unsigned bytes)
+{
+    uint32_t image[ACCU_grant_release_code_BYTES / 4];
+    sig_init_image(image, dma, bytes);
     uint32_t *const slots = image + (accu_sip_first - accu_sip_start);
     const enum sig_peer peer = sig_peer(form);
-    if (peer >= SIG_SAME) {
-        uint32_t *const helper = slots + SIG_HELPER_SLOT;
-        const unsigned prime_words = accu_sig_prime_end - accu_sig_prime;
-        memcpy(helper, accu_sig_prime, 4 * prime_words);
-        uint32_t *const gate = image + (accu_sig_gate_setup - accu_sip_start);
-        const unsigned gate_words = accu_sig_gate - accu_sig_gate_setup;
-        memcpy(helper + prime_words, gate, 4 * gate_words);
-        helper[prime_words + gate_words] = sig_jump(pc(accu_sig_gate));
-        helper[prime_words + gate_words + 1] = 0;
-        gate[0] = sig_jump(pc(accu_sip_first) + 4 * SIG_HELPER_SLOT);
-        for (unsigned i = 1; i < gate_words; ++i)
-            gate[i] = 0;
-    }
+    if (peer >= SIG_SAME)
+        sig_patch_prime(image, NULL, 0);
 
     if (form != SIG_B_ONLY)
         slots[0] = accu_sdp_ops[2] | (reverse_banks ? SDP_IMEM : 0);
@@ -152,6 +163,34 @@ static void sig_readback(struct sig_row *r, unsigned form, bool dma)
         s->flags |= SIG_BAD_PEER;
 }
 
+static void sig_check_open(struct sig_row *r, unsigned origin, bool primed)
+{
+    struct sdp_sample *const s = &r->post.sample;
+    const unsigned runway = s->lead == SDP_NO_DMA ? 0 : s->lead;
+    const uint32_t *const t = s->stamp, *const b = s->bank;
+    const unsigned half = t[1] - t[0] - 1;
+    /* The last opening tap has the same half as the first. For an odd
+       runway, an opening on the first half has one extra Count tick. */
+    const unsigned age = 6 + runway / 2 + ((runway & 1u) && !half);
+    if (!accu_count_phase_cycles(t, &s->clocks) ||
+        b[1] - b[0] > 96 || b[2] != (RI_CONFIG | RI_BANK) || b[3] != b[2] ||
+        s->offer[0] - b[1] < SIP_RI_AGE || s->offer[1] - s->offer[0] != 2 ||
+        t[2] - s->offer[1] != age || t[5] - b[0] > 800)
+        s->flags |= BAD_OPEN;
+    else
+        s->phase = accu_count_phase_unwrap(2 * ((t[2] - origin) % 3) + half,
+                                           t[2], origin) % PHASES;
+    if (s->phase != accu_count_phase_unwrap(s->requested_phase + runway + 2, t[2], origin) % PHASES)
+        s->flags |= BAD_OPEN;
+    if (LIVE.bad_tags)
+        s->flags |= BAD_CACHE;
+    if (primed && (r->prime[2] != seed(0x680) ||
+                   r->prime[1] - r->prime[0] > 40 ||
+                   s->offer[0] - r->prime[1] > 80 ||
+                   r->prime[0] - b[1] < SIP_RI_AGE))
+        s->flags |= SIG_BAD_PRIME;
+}
+
 static void sig_visit(struct sig_packet *p, unsigned lead, unsigned f, unsigned phase)
 {
     const bool dma = lead != SDP_NO_DMA;
@@ -180,31 +219,10 @@ static void sig_visit(struct sig_packet *p, unsigned lead, unsigned f, unsigned 
         s->bank[3] = *ri;
         sig_readback(r, f, dma);
     }
-    const uint32_t *const t = s->stamp, *const b = s->bank;
-    const unsigned half = t[1] - t[0] - 1;
-    /* The last opening tap has the same half as the first. For an odd
-       runway, an opening on the first half has one extra Count tick. */
-    const unsigned age = 6 + runway / 2 + ((runway & 1u) && !half);
-    if (!accu_count_phase_cycles(t, &s->clocks) ||
-        b[1] - b[0] > 96 || b[2] != (RI_CONFIG | RI_BANK) || b[3] != b[2] ||
-        s->offer[0] - b[1] < SIP_RI_AGE || s->offer[1] - s->offer[0] != 2 ||
-        t[2] - s->offer[1] != age || t[5] - b[0] > 800)
-        s->flags |= BAD_OPEN;
-    else
-        s->phase = accu_count_phase_unwrap(2 * ((t[2] - p->origin) % 3) + half,
-                                           t[2], p->origin) % PHASES;
-    if (s->phase != accu_count_phase_unwrap(phase + runway + 2, t[2], p->origin) % PHASES)
-        s->flags |= BAD_OPEN;
-    if (LIVE.bad_tags)
-        s->flags |= BAD_CACHE;
+    sig_check_open(r, p->origin, peer >= SIG_SAME);
     if (s->end_status != p->halted || s->end_mem != (dma ? DMA_DEST + DMA_MAX : begin_mem) ||
         s->end_dram != (dma ? (DMA_SOURCE & PHYS_MASK) + DMA_MAX : begin_dram))
         s->flags |= BAD_DMA;
-    if (peer >= SIG_SAME && (r->prime[2] != seed(0x680) ||
-                            r->prime[1] - r->prime[0] > 40 ||
-                            s->offer[0] - r->prime[1] > 80 ||
-                            r->prime[0] - b[1] < SIP_RI_AGE))
-        s->flags |= SIG_BAD_PRIME;
 }
 
 /* BEGIN SIG1 SCORE */

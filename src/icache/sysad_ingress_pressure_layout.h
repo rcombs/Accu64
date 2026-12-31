@@ -22,6 +22,13 @@
 #define SIG_PRIME_LO   84
 #define SIG_PRIME_HI   88
 #define SIG_PRIME_WORD 92
+#define AOW_LAUNCH     96
+#define AOW_RELEASE_LO 100
+#define AOW_RELEASE_HI 104
+#define AOW_REPORT     0x0200
+#define AOW_TOKEN      0x3749
+#define AOW_BITS       32
+#define AOW_STRIDE     4
 #define SIG_PRIME      0xa01b0a10
 
 #define SIP_DMEM       0xa4000a00

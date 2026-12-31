@@ -229,3 +229,61 @@ accu_spln_data:
     .globl accu_sdr_write_offer
 accu_sdr_write_offer:
     sw      $a1,12($a0)           /* SDP follow-up: SP_WR_LEN. */
+
+    .globl accu_aow_release, accu_aow_release_end
+accu_aow_release:
+    lw      $t1,AOW_LAUNCH($s0)
+    lw      $zero,AOW_RELEASE_LO($s0)
+    mfc0    $t0,$9
+    nop
+    nop
+    sw      $t1,16($a0)
+    mfc0    $t2,$9
+    sw      $t0,AOW_RELEASE_LO($s0)
+    sw      $t2,AOW_RELEASE_HI($s0)
+accu_aow_release_end:
+
+    /* RSP Programmer's Guide pp. 43, 82 and 96. Leave two scalar slots
+       between MFC0 and use. Samples stay in scalar registers. */
+    .balign 8
+    .globl accu_aow_worker, accu_aow_samples, accu_aow_samples_end
+    .globl accu_aow_worker_end, accu_aow_dry
+accu_aow_worker:
+    or      $10,$0,$0
+    or      $11,$0,$0
+accu_aow_samples:
+    .irp history,10,11
+    .rept AOW_BITS
+    mfc0    $8,$6                 /* SP_DMA_BUSY */
+    sll     $\history,$\history,1
+    nop
+    or      $\history,$\history,$8
+    .endr
+    .endr
+accu_aow_samples_end:
+    /* Give the CPU time to finish the shared post sampler and take
+       a negative MI cut before BREAK, without moving a BUSY sample. */
+    ori     $9,$0,160
+2:  addiu   $9,$9,-1
+    bnez    $9,2b
+     nop
+    .rept 352
+    nop
+    .endr
+    mfc0    $8,$6
+    nop
+1:  mfc0    $9,$6
+    nop
+    nop
+    bnez    $9,1b
+     nop
+    sw      $10,AOW_REPORT($0)
+    sw      $11,AOW_REPORT+4($0)
+    sw      $8,AOW_REPORT+8($0)
+    ori     $9,$0,AOW_TOKEN
+    sw      $9,AOW_REPORT+12($0)
+    break   0
+     nop
+accu_aow_worker_end:
+accu_aow_dry:
+    or      $8,$0,$0
