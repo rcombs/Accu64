@@ -11392,3 +11392,54 @@ corresponding status-only visits. The archive records exact counts,
 valid replay controls, guard checks, ROMs, and raw packets.
 
 [Scoped qualification](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-post-packet-boundary-675b26ffe09b-scoped/README.md>)
+
+## GSW1 incoming SP DMA source witness
+
+The original NTSC Expansion Pak console passed GSW1 #4111 Default in
+167.883 ms through the menu dispatch. The compact mailbox scope passed
+306 visits, and each of the 12 expanded selectors passed 480 visits.
+The six target pairs matched in reciprocal order at all six guarded
+opening phases. Parked and observing SP runs agreed in every matched
+payload and publication visit. AOW1 #4109 /0, /1 and /2 retained their
+scored outcomes across 2,508 holdout visits.
+
+The fixed CPU train writes a sentinel at the original independent
+gap address, the adjacent same-page nonalias at DMA source +320,
+the packet-two offset +152, or the packet-three offsets +256, +280
+and +312 individually. The 320-byte transfer, DMEM destination,
+source setup sequence, warm cache, DPC phase origin and pre-offer
+`0x1b0a10` primer stay fixed. The signal is the exact full landed
+payload after DMA, with the CPU's changed source word verified
+independently. The active RSP records simultaneous BUSY samples.
+Its first normalized sample ranged from −1 to +2 Count and the
+last from 43 to 55 across the two qualified timing bands.
+
+| Gap target | First tested runway that copies old data with CPU posts | First tested runway that copies old data with gap alone |
+| --- | --- | --- |
+| Packet two +152 | 32 | 32 |
+| Packet three +256 | 40/39/40 | 49/50/49 |
+| Packet three +280 | 40/39/40 | 49/50/49 |
+| Packet three +312 | 40/39/40 | 49/50/49 |
+
+Runways are CPU clocks in realized opening residues 0, 1 and 2.
+The packet-two witness brackets its earlier transition at 0 and 32.
+Both nonaliases have the same BUSY thresholds as the aliases. At
+32 and 38 with the gap alone, the packet-three word can sample new
+CPU data while the packet-two control already copies old data and
+the local BUSY history is still prolonged. A begins surviving at
+the packet-three data crossover in the post-pair visits. The measured
+data separates source sampling from the local BUSY tail. The selected
+offsets give no finer timing for individual packet grants or beats.
+
+For each packet-three offset, the production scorer replay rejects
+an offer-time whole-transfer snapshot in 168 of 456 loaded alias
+visits per traversal. Treating source sampling as independent of
+posts fails 112 of 456 visits. Treating prolonged BUSY as a new-word
+prediction fails in 24 of 90 long-BUSY alias visits in Default.
+The compact replay rejects an offer-time snapshot in 78 of 210
+loaded alias visits and an ordinary BUSY history in all 126
+prolonged visits. The score also catches a lost CPU write, a wrong
+untouched destination word, post-map changes and an extra CPU clock
+in the issue window.
+
+[Scoped ROMs, receipts and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-source-witness-9dc826f988ee-scoped/README.md>)
