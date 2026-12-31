@@ -4021,6 +4021,74 @@ retains the exact ROMs, raw packets, and scoped receipts.
 
 [Fixture and decoder](../memory.md#ptm1-isolated-pi-completion-samples)
 
+### MIE1 MI interrupt sample edges
+
+[#4095–#4097 MIE1](../memory.md#mie1-mi-interrupt-samples-with-independent-source-controls)
+use ordinary direct boot on the original NTSC console. The
+reciprocal traversals cover 288 PI value visits, 264 MI return
+timing visits, and 288 SP value visits in each order. The
+Default selections retain 108, 120, and 108 visits.
+The compact guest captures took 50.393 ms, 53.318 ms, and
+51.111 ms respectively. The three Default menu preflights
+passed in 94.517 ms, 109.811 ms, and 107.584 ms.
+
+The copied PTM1 worker uses the quiet DPC Count origin and
+an independently matched RI BANK bracket at the offer. The
+quiet VI, opening, closing, both Count halves, payload,
+pending, and ACK checks apply to the compact paths as well.
+All offers occur 385–388 Count after the closing BANK stamp.
+Even the latest PI sample closes at least 1,299 Count before
+the earliest projected next edge.
+The SP control uses the same CPU offer and observer PCs
+with a separate RSP program that runs 128 NOPs and BREAK.
+
+| CPU offer residue | PI_STATUS first set | MI.PI first set | SP_STATUS first set | MI.SP first set |
+| --- | ---: | ---: | ---: | ---: |
+| 0 and 3 | 2492 | 2499 | 195 | 203 |
+| 1 and 4 | 2492 | 2500 | 196 | 203 |
+| 2 and 5 | 2491 | 2499 | 195 | 202 |
+
+The preceding CPU-clock opening is clear at every cut.
+These values give the opening relative to the Count stamp
+before the offer. The status and MI samples are obtained
+on different transfers or RSP launches. Both MI registers
+take 14 / 14 / 13 clocks by read issue residue with the
+independent instruction, and one more with the immediate
+consumer. The timings repeat before and after the PI
+completion change, including the two clear/set neighbors.
+The BANK-age reference is bounded. The read spans and
+first-visible cuts are exact for the qualified fixtures.
+The individual SysAD data and handback clocks remain
+outside these observations.
+
+The C-scorer replay rejects a one-clock shift in either
+direction in six of six boundary visits for each value
+observer and both sweep sizes. The full timing row rejects
+an extra MI_INTR clock in 132 of 132 MI_INTR visits and
+a missing use delay in 132 of 132 dependent
+visits. The compact row rejects the same timing changes
+in 60 of 60 visits each. Shifting the MI.PI value alone
+leaves the independent timing verdict passing.
+
+On the same PI ROM, ares a962 takes the sampled PI_STATUS
+cut one or two clocks early and MI.PI three clocks late.
+All 264 paired MI timing observations still agree with hardware.
+Replay of the a962 PI mismatch rejects 18 late MI values and
+eight early PI_STATUS values per full traversal. Default
+retains 12 and eight of those rejecting visits. The wider
+SP scout locates the native HALT/BROKE cut three clocks late
+and the MI.SP cut six clocks late at every phase. The final
+SP ROM rejects 18 and 36 corresponding late values per full
+traversal.
+
+The existing #2862, #2864, #2683, and #2866 controls passed
+on the same console build. The 104 overlapping archived #2862
+results match all scored values and payload guards. One unscored
+late PI_STATUS span near the next BANK edge differs by three
+clocks between the archived menu capture and this cold scope.
+Exact ROMs, raw packets and scorer replays are in
+`Accu64Validation/runs/mi-intr-sample-edge-e063de1a4ed7-scoped/`.
+
 ### PTM1 cartridge page and buffer coincidence
 
 Both original NTSC Expansion Pak cold boots passed all 648 visits in
