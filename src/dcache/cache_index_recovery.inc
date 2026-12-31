@@ -26,6 +26,10 @@ ACCU_SCRATCH_BEFORE(cir_row_same, cir_row_edge);
 ACCU_SCRATCH_BEFORE(cir_row_edge, probe_packet);
 _Static_assert(((ACCU_SCRATCH_BASE + CIR_ROW_EDGE_OFFSET + CIR_FIRST_PC) & 0xfff) == 0,
                "First successor crosses the RDRAM page boundary");
+_Static_assert((CIR_ROW_SAME_OFFSET & 0x7ff) >= 4 &&
+               (CIR_ROW_SAME_OFFSET & 0x7ff) + CIR_BODY_BYTES <= 0x800 &&
+               ((CIR_ROW_SAME_OFFSET | CIR_BODY_OFFSET | CST_DMEM | CIR_IMEM) & 31) == 0,
+               "The port sweep has aligned bodies and keeps the uncached control in one row");
 _Static_assert(((ACCU_SCRATCH_BASE + CIR_RUN_OFFSET) & 0x3fff) + CIR_RUN_BYTES <= CST_I_INDEX - 32,
                "Runner I-cache indices precede the tested tag and guards");
 
@@ -35,6 +39,7 @@ enum { CIR_SPACED = 4, CIR_MIXED };
 enum { CIR_SAME_ROW = 1, CIR_CROSS_ROW };
 enum { CIR_SPACING_FORWARD = 4, CIR_SPACING_REVERSE };
 enum { CIR_TRAIN_FORWARD = 6, CIR_TRAIN_REVERSE };
+enum { CIR_PORT_FORWARD = 8, CIR_PORT_REVERSE };
 struct cir_group {
     uint8_t issuer, fill, slots, operation;
     bool alias;
@@ -107,35 +112,62 @@ static const struct cir_group cir_spacing[] CIR_DATA = {
 #undef CIR_POST
 
 /* D writes occupy set bits from the lowest instruction address.
-   A nonzero I slot is one-based and replaces an empty D slot. */
-struct cir_train_pattern { uint8_t d_slots, i_slot, compact_issuers; };
+   A nonzero I slot is one-based and replaces an empty D slot.
+   A nonzero index period wraps the D destination sequence. */
+struct cir_train_pattern { uint8_t d_slots, i_slot, compact_issuers, index_period; };
 enum { CIR_TRAIN_SP_COMPACT = 1, CIR_TRAIN_CACHED_COMPACT = 2 };
 #define CIR_ENDING(n) (((1u << (n)) - 1) << (CIR_TRAIN_SLOTS - (n)))
 static const struct cir_train_pattern cir_trains[] CIR_DATA = {
-    {CIR_ENDING(1), 0, CIR_TRAIN_SP_COMPACT},
-    {CIR_ENDING(2), 0, CIR_TRAIN_SP_COMPACT},
-    {CIR_ENDING(3), 0, CIR_TRAIN_SP_COMPACT | CIR_TRAIN_CACHED_COMPACT},
-    {CIR_ENDING(4), 0, CIR_TRAIN_SP_COMPACT},
-    {CIR_ENDING(5), 0, 0},
-    {CIR_ENDING(6), 0, CIR_TRAIN_SP_COMPACT},
-    {CIR_ENDING(7), 0, CIR_TRAIN_SP_COMPACT | CIR_TRAIN_CACHED_COMPACT},
-    {0x58, 0, CIR_TRAIN_SP_COMPACT}, /* DD.D */
-    {0x6c, 0, CIR_TRAIN_SP_COMPACT | CIR_TRAIN_CACHED_COMPACT}, /* DD.DD */
-    {0x77, 0, CIR_TRAIN_SP_COMPACT}, /* DDD.DDD */
-    {0x6c, 5, CIR_TRAIN_SP_COMPACT | CIR_TRAIN_CACHED_COMPACT}, /* DDIDD */
+    {CIR_ENDING(1), 0, CIR_TRAIN_SP_COMPACT, 0},
+    {CIR_ENDING(2), 0, CIR_TRAIN_SP_COMPACT, 0},
+    {CIR_ENDING(3), 0, CIR_TRAIN_SP_COMPACT | CIR_TRAIN_CACHED_COMPACT, 0},
+    {CIR_ENDING(4), 0, CIR_TRAIN_SP_COMPACT, 0},
+    {CIR_ENDING(5), 0, 0, 0},
+    {CIR_ENDING(6), 0, CIR_TRAIN_SP_COMPACT, 0},
+    {CIR_ENDING(7), 0, CIR_TRAIN_SP_COMPACT | CIR_TRAIN_CACHED_COMPACT, 0},
+    {0x58, 0, CIR_TRAIN_SP_COMPACT, 0}, /* DD.D */
+    {0x6c, 0, CIR_TRAIN_SP_COMPACT | CIR_TRAIN_CACHED_COMPACT, 0}, /* DD.DD */
+    {0x77, 0, CIR_TRAIN_SP_COMPACT, 0}, /* DDD.DDD */
+    {0x6c, 5, CIR_TRAIN_SP_COMPACT | CIR_TRAIN_CACHED_COMPACT, 0}, /* DDIDD */
 };
 #undef CIR_ENDING
+enum {
+    CIR_PORT_DMEM = 1u << CIR_DMEM, CIR_PORT_IMEM = 1u << CIR_IMEM_ISSUER,
+    CIR_PORT_RAM = 1u << CIR_KSEG1, CIR_PORT_CACHE = 1u << CIR_CACHED,
+    CIR_PORT_ISSUERS = CIR_CACHED + 1,
+};
+#define CIR_SLIDE(n, shift, compact) {((1u << (n)) - 1) << (shift), 0, compact, 0}
+static const struct cir_train_pattern cir_ports[] CIR_DATA = {
+    CIR_SLIDE(2, 0, CIR_PORT_DMEM | CIR_PORT_IMEM),
+    CIR_SLIDE(2, 1, 0), CIR_SLIDE(2, 2, 0),
+    CIR_SLIDE(2, 3, CIR_PORT_DMEM | CIR_PORT_RAM),
+    CIR_SLIDE(3, 0, CIR_PORT_DMEM | CIR_PORT_IMEM | CIR_PORT_CACHE),
+    CIR_SLIDE(3, 1, 0), CIR_SLIDE(3, 2, 0),
+    CIR_SLIDE(3, 3, CIR_PORT_DMEM | CIR_PORT_RAM),
+    CIR_SLIDE(4, 0, CIR_PORT_DMEM),
+    CIR_SLIDE(4, 1, 0), CIR_SLIDE(4, 2, 0),
+    CIR_SLIDE(4, 3, CIR_PORT_DMEM | CIR_PORT_IMEM | CIR_PORT_RAM | CIR_PORT_CACHE),
+    {0x17, 0, CIR_PORT_DMEM | CIR_PORT_RAM, 0}, /* DDD.D at offsets 0 through 4. */
+    {0x5c, 0, CIR_PORT_DMEM | CIR_PORT_IMEM, 0}, /* Same split two instructions later. */
+    {0x78, 0, CIR_PORT_DMEM, 1}, /* Four writes to one index. */
+    {0x78, 0, CIR_PORT_DMEM, 2}, /* Four writes alternating between two indexes. */
+};
+#undef CIR_SLIDE
 enum {
     CIR_GROUPS = sizeof cir_groups / sizeof *cir_groups,
     CIR_SPACING_GROUPS = sizeof cir_spacing / sizeof *cir_spacing,
     CIR_TRAIN_PATTERNS = sizeof cir_trains / sizeof *cir_trains,
     CIR_TRAIN_FIRST = CIR_GROUPS + CIR_SPACING_GROUPS,
-    CIR_TOTAL_GROUPS = CIR_TRAIN_FIRST + 2 * CIR_TRAIN_PATTERNS,
-    CIR_ROWS = CIR_SPACING_GROUPS * CACHES * CIR_PHASES * 2,
+    CIR_PORT_FIRST = CIR_TRAIN_FIRST + 2 * CIR_TRAIN_PATTERNS,
+    CIR_PORT_PATTERNS = sizeof cir_ports / sizeof *cir_ports,
+    CIR_PORT_GROUPS = CIR_PORT_PATTERNS * CIR_PORT_ISSUERS,
+    CIR_TOTAL_GROUPS = CIR_PORT_FIRST + CIR_PORT_GROUPS,
+    CIR_ROWS = CIR_PORT_GROUPS * CIR_PHASES * 2,
 };
-_Static_assert(CIR_GROUPS <= CIR_SPACING_GROUPS &&
+_Static_assert(CIR_GROUPS * CACHES * CIR_PHASES * 2 <= CIR_ROWS &&
+               CIR_SPACING_GROUPS * CACHES * CIR_PHASES * 2 <= CIR_ROWS &&
                CIR_TRAIN_PATTERNS * 2 * CIR_PHASES * 2 <= CIR_ROWS &&
-               (CIR_TRAIN_FIRST * CACHES + 2 * CIR_TRAIN_PATTERNS) * 2 * 2 <= CIR_ROWS,
+               (CIR_TRAIN_FIRST * CACHES + 2 * CIR_TRAIN_PATTERNS + CIR_PORT_GROUPS) * 2 * 2 <= CIR_ROWS,
                "The capture fits all full and compact selections");
 _Static_assert(CIR_LAST_PC + CIR_TRAIN_SLOTS * 4 == 0x38, "Train ends before the closing body tap");
 
@@ -188,6 +220,8 @@ static CIR_CODE void cir_restore(void)
 
 static inline const struct cir_train_pattern *cir_train_configuration(unsigned group)
 {
+    if (group >= CIR_PORT_FIRST)
+        return &cir_ports[(group - CIR_PORT_FIRST) % CIR_PORT_PATTERNS];
     return group < CIR_TRAIN_FIRST ? NULL : &cir_trains[(group - CIR_TRAIN_FIRST) % CIR_TRAIN_PATTERNS];
 }
 
@@ -196,6 +230,16 @@ static inline struct cir_group cir_configuration(unsigned group)
     const struct cir_train_pattern *const train = cir_train_configuration(group);
     if (!train)
         return group < CIR_GROUPS ? cir_groups[group] : cir_spacing[group - CIR_GROUPS];
+    if (group >= CIR_PORT_FIRST) {
+        const unsigned issuer = (group - CIR_PORT_FIRST) / CIR_PORT_PATTERNS;
+        return (struct cir_group){
+            .issuer = issuer,
+            .slots = train->index_period ? train->index_period : __builtin_popcount(train->d_slots),
+            .operation = STORE,
+            .compact = (train->compact_issuers & (1u << issuer)) != 0,
+            .row = issuer == CIR_KSEG1 ? CIR_SAME_ROW : 0,
+        };
+    }
     const bool cached = group >= CIR_TRAIN_FIRST + CIR_TRAIN_PATTERNS;
     return (struct cir_group){
         .issuer = cached ? CIR_CACHED : CIR_DMEM,
@@ -209,8 +253,11 @@ static void cir_patch_train(uint32_t *ops, const struct cir_train_pattern *patte
 {
     unsigned tag = 0;
     for (unsigned slot = 0; slot < CIR_TRAIN_SLOTS; ++slot)
-        if (pattern->d_slots & (1u << slot))
+        if (pattern->d_slots & (1u << slot)) {
             ops[slot] = cir_train_ops[tag++];
+            if (tag == pattern->index_period)
+                tag = 0;
+        }
     if (pattern->i_slot)
         ops[pattern->i_slot - 1] = cir_mixed[1];
 }
@@ -396,8 +443,11 @@ static unsigned cir_spacing_excess(struct cir_group g, bool data)
 static unsigned cir_train_excess(struct cir_group g, const struct cir_train_pattern *train)
 {
     const unsigned i_excess = train->i_slot ? 6 : 0;
+    const unsigned writes = __builtin_popcount(train->d_slots);
+    if (g.issuer == CIR_KSEG1)
+        return 6 * writes;
     if (g.issuer == CIR_CACHED)
-        return 5 * g.slots + i_excess;
+        return 5 * writes + i_excess;
 
     /* Each disjoint adjacent D pair within a run adds three clocks
        over the isolated D costs. An ALU or I slot splits the run. */
@@ -407,7 +457,7 @@ static unsigned cir_train_excess(struct cir_group g, const struct cir_train_patt
             ++pairs;
             slots >>= 1;
         }
-    return 3 * (g.slots + pairs) + i_excess;
+    return 3 * (writes + pairs) + i_excess;
 }
 
 static CIR_CODE void cir_grade(volatile struct cir_packet *p, struct accu_result *result)
@@ -480,7 +530,8 @@ static CIR_CODE void cir_test(struct accu_result *result)
     const bool compact = p->selector == 0 || p->selector == ACCU_RECIPROCAL_COMPACT;
     const bool spacing = p->selector == CIR_SPACING_FORWARD || p->selector == CIR_SPACING_REVERSE;
     const bool train = p->selector == CIR_TRAIN_FORWARD || p->selector == CIR_TRAIN_REVERSE;
-    p->version = compact || train ? 3 : spacing ? 2 : 1;
+    const bool port = p->selector == CIR_PORT_FORWARD || p->selector == CIR_PORT_REVERSE;
+    p->version = compact || port ? 4 : train ? 3 : spacing ? 2 : 1;
     p->runner = (uintptr_t)ACCU_SCRATCH(cir_runner);
     if ((sp[4] & 0xd) != 1 || sp[5] || sp[6]) {
         p->flags = BAD_DEVICE;
@@ -505,9 +556,11 @@ static CIR_CODE void cir_test(struct accu_result *result)
                 data_cache_hit_writeback_invalidate(ACCU_SCRATCH(cir_guard), 16);
                 accu_install_code(ACCU_SCRATCH(cir_runner), cir_runner, CIR_RUN_BYTES);
                 const bool reverse = p->selector == ACCU_RECIPROCAL_REVERSE ||
-                                     p->selector == CIR_SPACING_REVERSE || p->selector == CIR_TRAIN_REVERSE;
-                const unsigned first = train ? CIR_TRAIN_FIRST : spacing ? CIR_GROUPS : 0;
-                const unsigned last = train || compact ? CIR_TOTAL_GROUPS : spacing ? CIR_TRAIN_FIRST : CIR_GROUPS;
+                                     p->selector == CIR_SPACING_REVERSE || p->selector == CIR_TRAIN_REVERSE ||
+                                     p->selector == CIR_PORT_REVERSE;
+                const unsigned first = port ? CIR_PORT_FIRST : train ? CIR_TRAIN_FIRST : spacing ? CIR_GROUPS : 0;
+                const unsigned last = port || compact ? CIR_TOTAL_GROUPS : train ? CIR_PORT_FIRST :
+                                      spacing ? CIR_TRAIN_FIRST : CIR_GROUPS;
                 for (unsigned g = first; g < last; ++g) {
                     const unsigned group = reverse ? last - 1 - (g - first) : g;
                     const struct cir_group config = cir_configuration(group);
@@ -551,6 +604,7 @@ static const struct accu_parameter_range cir_ranges[] = {
     {ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_COMPACT, 1, "Recovery matrix, reverse and compact"},
     {CIR_SPACING_FORWARD, CIR_SPACING_REVERSE, 1, "Grant spacing, forward and reverse"},
     {CIR_TRAIN_FORWARD, CIR_TRAIN_REVERSE, 1, "D-tag trains, forward and reverse"},
+    {CIR_PORT_FORWARD, CIR_PORT_REVERSE, 1, "D-tag position and index sequences, forward and reverse"},
 };
 static const struct accu_parameters cir_parameters = {
     .ranges = cir_ranges, .range_count = sizeof cir_ranges / sizeof *cir_ranges,

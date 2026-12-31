@@ -31,6 +31,10 @@ TRAIN_PATTERNS = tuple(f"consecutive-{n}" for n in range(1, 8)) + (
     "split-2-1", "split-2-2", "split-3-3", "mixed-2-i-2",
 )
 TRAINS = tuple(f"{issuer}-train-{pattern}" for issuer in ("dmem", "cached") for pattern in TRAIN_PATTERNS)
+PORT_PATTERNS = tuple(f"{'d' * length}-{shift}" for length in (2, 3, 4) for shift in range(4)) + (
+    "split-0", "split-2", "same-index", "alternating-index",
+)
+PORTS = tuple(f"{issuer}-port-{pattern}" for issuer in ("dmem", "imem", "kseg1", "cached") for pattern in PORT_PATTERNS)
 BUS = (
     "control", "h_start", "v_start", "current", "sp_status", "sp_full", "sp_busy",
     "ai_status", "ai_len", "dp_status", "pi_status", "si_status", "ri",
@@ -51,11 +55,11 @@ def capture(path):
         if mailbox["id"] != 4074:
             raise ValueError("expected a #4074 mailbox")
     head = HEADER.unpack_from(raw)
-    wire = TRAIN_ROW if head[1] == 3 else ROW
-    if (head[0] != b"CIR1" or head[1] not in (1, 2, 3) or head[2] != wire.size
+    wire = TRAIN_ROW if head[1] in (3, 4) else ROW
+    if (head[0] != b"CIR1" or head[1] not in (1, 2, 3, 4) or head[2] != wire.size
             or len(raw) != HEADER.size + head[3] * wire.size):
         raise ValueError("invalid CIR1 header or size")
-    groups = (GROUPS, GROUPS + SPACING, GROUPS + SPACING + TRAINS)[head[1] - 1]
+    groups = (GROUPS, GROUPS + SPACING, GROUPS + SPACING + TRAINS, GROUPS + SPACING + TRAINS + PORTS)[head[1] - 1]
     rows = []
     pairs = {}
     for row in wire.iter_unpack(raw[HEADER.size:]):
