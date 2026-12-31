@@ -1984,7 +1984,7 @@ ID | Test | Run | Registration
 4101 | cpu.index-writeback-follower (CPU clocks) | [`ivw_single`](../src/icache/sysad_indexed_writeback.inc#L256) → [`ivw_run`](../src/icache/sysad_indexed_writeback.inc#L186) | [`sysad_read_write.c`](../src/icache/sysad_read_write.c#L1124)
 4102 | cpu.index-writeback-after-posted-store (CPU clocks) | [`ivw_posted`](../src/icache/sysad_indexed_writeback.inc#L257) → [`ivw_run`](../src/icache/sysad_indexed_writeback.inc#L186) | [`sysad_read_write.c`](../src/icache/sysad_read_write.c#L1126)
 4103 | cpu.sp-dma-post-survivor | [`test_sp_post_survivor`](../src/icache/sysad_sp_post_survivor.inc#L321) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L380)
-4104 | cpu.sp-dma-post-peer-isolation | [`test_sp_post_peer`](../src/icache/sysad_sp_post_peer.inc#L196) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L382)
+4104 | cpu.sp-dma-post-peer-isolation | [`test_sp_post_peer`](../src/icache/sysad_sp_post_peer.inc#L197) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L382)
 4105 | cpu.sp-dma-post-lanes | [`test_sp_post_lanes`](../src/icache/sysad_sp_post_lanes.inc#L202) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L384)
 4106 | cpu.sp-posts-across-bidirectional-dma | [`sdr_run`](../src/icache/sysad_sp_post_reverse_dma.inc#L298) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L386)
 

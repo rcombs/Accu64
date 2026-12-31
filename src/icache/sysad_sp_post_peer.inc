@@ -118,6 +118,7 @@ static void spp_visit(struct spp_packet *p, unsigned lead, unsigned f, unsigned 
     (void)sp[7];              /* Reads set the semaphore before the timed clear. */
     sdp_prepare(p->local);
     struct spp_row *const r = &p->rows[p->count++];
+    memset(r, 0, sizeof *r);
     sdp_acquire(&r->post.sample, p->local, p->origin, lead, phase, f, DMA_MAX, false,
                 spp_targets[peer]);
     r->mi_mask = *mask;
