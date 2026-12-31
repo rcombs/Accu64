@@ -2629,6 +2629,53 @@ python3 -B tools/scope_mailbox.py select accu64.z64 cp0-control.z64 1457 166
 python3 -B tools/check_ifetch_count_epoch_edge.py --check --rows mailbox.bin
 ```
 
+#### Posted store placement in an uncached instruction stream
+
+#1457 SOA1 uses the fixed SCE1 caller and the same RDRAM body
+through uncached and warmed aliases. One independent SW moves
+through slots 0–8. The control slot contains a register copy, MFC0
+Count, MFC0 PRId, or NOP. Slot 2 remains the control for the main
+sweep. The complementary store at slot 2 puts its control at slot
+1 in both the store and sham arms. All full bodies execute the
+same number of instructions.
+
+| Selectors | Scope |
+| --- | --- |
+| `16e/16f` | Nine store positions and four control instructions, executed uncached |
+| `170/171` | The same grid in the warmed alias |
+| `172/173` | Guarded DMEM, IMEM, same-row uncached RDRAM and halted SP PC destinations |
+| `174/175` | Separate equal-prefix returns before and after selected DMEM stores |
+
+Each scope visits all six DPC-relative opening phases in reciprocal
+orders. The guarded rising BANK bracket and final same-row prime
+keep the instruction train within a quiet enabled-refresh interval.
+Same-PC DPC_CLOCK reads and read service resolve independent elapsed
+time. Continuous Count checks the same interval. The Count arm also
+grades the interior sample before the late register copy.
+
+At the uncached alias, a single SW adds six CPU clocks for DMEM,
+IMEM and SP PC, or twelve for same-row uncached RDRAM. Two stores
+add twice that cost at the tested positions. An aligned SD takes
+the same time as SW at each tested memory sink. SD writes both
+words to RDRAM and the leading word to SP memory. The halted SP PC
+arm uses only word stores, with distinct first and second values,
+and restores the original PC. Guard and payload checks apply to
+both stores and the register-only shams.
+
+The full DMEM cost stays fixed from slot 0 through slot 8 for all
+four control instructions. At the warmed alias each visit takes
+23 clocks through the closing triplet. A separate prefix cut
+changes only its return instruction and delay slot. Its first
+surviving instruction after the store exposes five extra clocks,
+and a second exposes six. The cut ending directly after the store
+has a visible data write and the same duration as its sham. These
+checks locate where the delay appears in the prefix and return.
+Bus grant placement within that interval remains observational.
+
+```sh
+python3 -B tools/check_ifetch_posted_opcode.py --check --rows mailbox.bin
+```
+
 #### Free-running Count branch interval
 
 Cold #1457 selectors `0x2c` and `0x30` run CBI1 in forward and
