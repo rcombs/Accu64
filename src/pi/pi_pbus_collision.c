@@ -528,8 +528,12 @@ static void pi_pbus_collision(struct accu_result *result)
         p->flags |= BAD_CLOCK;
 }
 
+#include "pi_dma_count.inc"
+
 ACCU_TEST_TABLE(accu_pi_pbus_collision_tests) = {
     {ID, "pi.pbus-pio-dma", pi_pbus_collision, .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI,
      .meta = &accu_meta_4034},
+    {PCD_ID, "pi.dma-across-count-change", pi_dma_count,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
     {0},
 };
