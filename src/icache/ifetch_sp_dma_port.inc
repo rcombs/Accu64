@@ -92,6 +92,11 @@ static bool sdp_drain(void)
     return true;
 }
 
+static bool sdp_busy_expected(struct sdp_case c)
+{
+    return c.armed && c.code == SDP_HOT && (c.age == 0 || (c.age == 1 && c.bytes == SDP_LONG));
+}
+
 static void sdp_grade(struct accu_result *result, const struct sdp_row *r, struct sdp_case c)
 {
     /* Idle timings repeat on the three CPU/RCP phases. The other three
@@ -126,11 +131,11 @@ static void sdp_grade(struct accu_result *result, const struct sdp_row *r, struc
     const unsigned first_cycles = fetch ? clocks - extra_code - first_tail : 3;
     const unsigned first = (first_cycles + half) / 2;
     const unsigned opening = ((c.delay ? 11 : 15) + 3 * sdp_lead[c.age] + 1 - half) / 2;
-    const unsigned busy = overlap && c.code == SDP_HOT;
-    accu_timing_check(result, s->open[2] - s->anchor[2], opening, opening);
+    /* Keep the result in CPU clocks. The single Count taps still have
+       only two-clock resolution, with the opening half pinned above. */
+    accu_timing_check(result, 2 * (s->open[2] - s->anchor[2]), 2 * opening, 2 * opening);
     accu_timing_check(result, r->clocks, clocks, clocks);
-    accu_timing_check(result, s->first - s->open[2], first, first);
-    accu_timing_check(result, s->busy[1], busy, busy);
+    accu_timing_check(result, 2 * (s->first - s->open[2]), 2 * first, 2 * first);
 }
 
 static void sdp_restore(void)
@@ -161,6 +166,9 @@ static void sdp_capture(struct accu_result *result)
     if (p->count != p->expected || p->status[0] != p->status[1])
         p->restored |= SCR_BAD_RESTORE;
     p->flags |= p->restored;
+    for (unsigned i = 0; !p->flags && i < p->count; ++i)
+        if (p->rows[i].s.busy[1] != sdp_busy_expected(sdp_case(p->rows[i].cell)))
+            p->flags |= SCR_BAD_SETUP;
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->flags, 0);
         if (!p->flags)
