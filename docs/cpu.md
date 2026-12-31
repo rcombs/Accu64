@@ -3218,6 +3218,46 @@ python3 -B tools/scope_mailbox.py select accu64.z64 gsw1.z64 4111 7
 python3 -B tools/decode_sp_gap_source.py --check mailbox.bin
 ```
 
+### Packet-two source sampling and the ordered third-slot return
+
+P2W1 (#4112) keeps the GSW1 CPU slots, parked RSP, fixed primer at
+`0x1b0a10` and 320-byte transfer from `0x246010` to DMEM `0x0400`.
+It sweeps each CPU-clock runway from zero through 32 at the packet-two
+offsets +152 and +248, with and without A/B. The first old word arrives
+at 11/11/12 with both posts issued and 20/21/21 with the gap store alone, in
+opening residues 0/1/2. The packet-one +24 control already copies the
+old word at zero. Packet three at +280 repeats the GSW1 edges. The +320
+nonalias leaves the full DMA data unchanged. The test checks the source
+store, every copied word and guard, the A/B map, and five issue clocks.
+
+GRT1 (#4113) keeps SBB1's A and RAM write and puts a dependent SP_STATUS,
+MI_INTR or stopped VI_V_INTR read in the B slot. Same-page and conflicting
+RAM stores share the same pre-offer primer. Each live read is compared
+with its no-DMA read at the same placement, receiver and realized phase.
+The ROM also grades the quiet and settled clocks, returned register word,
+the independent SP BUSY bit, A publication and DMA and RAM guards.
+
+All three receivers move to a later return at runways 11/11/12 and
+40/39/40. The first transition occurs with SP_STATUS still busy. SP and
+stopped VI have identical cut durations. Adding the runway to the cut
+duration and matching launch phase identifies a 28–29 CPU-clock jump
+at the first transition on all receivers. At
+the second it shifts by 13–14 for SP/VI and 16–17 for MI with the
+same-page write, and by 18 for all three with a conflicting write.
+The observable ends at the dependent return. The captures leave the
+individual write-service, read-preparation, and RI grant times unresolved.
+
+P2W1 selector pairs 1/2, 3/4 and 5/6 give reciprocal +152, +248 and
+control sweeps. GRT1 selector pairs 1/2 and 3/4 give reciprocal same-page
+and conflicting-page sweeps. See the
+[qualification record](qualification/cpu.md#p2w1-packet-two-source-and-grt1-ordered-return).
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 p2w1.z64 4112 1
+python3 -B tools/scope_mailbox.py select accu64.z64 grt1.z64 4113 3
+python3 -B tools/decode_sp_gap_followup.py --check mailbox.bin
+```
+
 ### Which SP write survives a DMA overlap
 
 **SDP1 #4103** uses SIP1's cached offer and 320-byte DMA into
