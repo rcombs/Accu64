@@ -15,11 +15,19 @@
 #define MOP_MI 68
 #define MOP_STORE_ADDR 84
 #define MOP_DONE 88
+#define MFD_LINE 92
+#define MFD_COLD 96
+#define MFD_TAG_BEFORE 100
+#define MFD_TAG_AFTER 104
 #define MOP_DONE_VALUE 0x4d50
 #define MOP_TAIL 0x801a3000
 #define MOP_TAIL_BYTES 0x80
 #define MOP_IMAGE_BYTES 0x100
 #define MOP_BANK_RELEASE 896
 #define MOP_PHASE_LIVE_BYTES 0x178
+#define MFD_PHASE_CODE 0x801a0800
+#define MFD_PHASE_BYTES 0x200
+#define MFD_TAIL 0x801a0a00
+#define MFD_TAIL_BYTES 0xc0
 
 #endif

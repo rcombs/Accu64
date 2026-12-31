@@ -73,7 +73,7 @@ mop_ops:
     lw      $v0,0($a1)
     jr      $t8
 
-    .macro mop_close consumer=0
+    .macro mop_close consumer=0,demand=0
     mfc0    $a1,$9
     nop
     nop
@@ -84,6 +84,19 @@ mop_ops:
     sw      $a1,MOP_CLOSE($a0)
     sw      $a2,MOP_CLOSE+4($a0)
     sw      $t0,MOP_CLOSE+8($a0)
+    .if \demand
+    lw      $t7,MFD_LINE($a0)
+    beqz    $t7,.Lmfd_tail\@
+     nop
+    cache   0x04,0($t7)
+    nop
+    nop
+    mfc0    $t7,$28
+    nop
+    nop
+    sw      $t7,MFD_TAG_AFTER($a0)
+.Lmfd_tail\@:
+    .endif
     .if \consumer
     sw      $t9,MOP_MI($a0)
     .else
@@ -167,23 +180,39 @@ mop_user_tail:
     .org mop_user_tail + MOP_TAIL_BYTES
 
     .balign 32
-    .globl mop_phase_launch
-mop_phase_launch:
+    .globl mfd_tail
+mfd_tail:
+    mop_close 1,1
+    .org mfd_tail + MFD_TAIL_BYTES
+
+    .macro mop_phase name,address,tail,demand=0
+    .balign 32
+\name:
     /* The common MIX launcher has bracketed BANK. Warm the whole
        landing, including the return path, before choosing the phase. */
-    lui     $t0,%hi(MRG_PHASE_CODE)
-    cache   0x14,%lo(MRG_PHASE_CODE+0x100)($t0)
-    cache   0x14,%lo(MRG_PHASE_CODE+0x120)($t0)
-    cache   0x14,%lo(MRG_PHASE_CODE+0x140)($t0)
-    cache   0x14,%lo(MRG_PHASE_CODE+0x160)($t0)
-    .if (MOP_TAIL >> 16) != (MRG_PHASE_CODE >> 16)
+    lui     $t0,%hi(\address)
+    cache   0x14,%lo(\address+0x100)($t0)
+    cache   0x14,%lo(\address+0x120)($t0)
+    cache   0x14,%lo(\address+0x140)($t0)
+    cache   0x14,%lo(\address+0x160)($t0)
+    .if \demand
+    cache   0x14,%lo(\address+0x180)($t0)
+    cache   0x14,%lo(\address+0x1a0)($t0)
+    cache   0x14,%lo(\address+0x1c0)($t0)
+    cache   0x14,%lo(\address+0x1e0)($t0)
+    .endif
+    .if (\tail >> 16) != (\address >> 16)
     .error "MOP timing tail and launcher must share the address high half"
     .endif
-    addiu   $t8,$t0,%lo(MOP_TAIL)
+    addiu   $t8,$t0,%lo(\tail)
     cache   0x14,0($t8)
     cache   0x14,0x20($t8)
     cache   0x14,0x40($t8)
     cache   0x14,0x60($t8)
+    .if \demand
+    cache   0x14,0x80($t8)
+    cache   0x14,0xa0($t8)
+    .endif
     lw      $t2,MIX_GATE_EDGE_HI($a3)
     lw      $a2,MRG_LAUNCH_ENTRY($a3)
     lw      $a1,MRG_LAUNCH_ORIGIN($a3)
@@ -197,6 +226,24 @@ mop_phase_launch:
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
      nop
+    .if \demand
+    lw      $t5,MFD_LINE($a0)
+    beqz    $t5,2f
+     lw     $t6,MFD_COLD($a0)
+    beqz    $t6,.Lmfd_probe\@
+     nop
+    cache   0x10,0($t5)
+    nop
+    nop
+.Lmfd_probe\@:
+    cache   0x04,0($t5)
+    nop
+    nop
+    mfc0    $t5,$28
+    nop
+    nop
+    sw      $t5,MFD_TAG_BEFORE($a0)
+    .endif
 2:  addiu   $t2,$t2,MOP_BANK_RELEASE
 6:  mfc0    $t0,$9
     subu    $t0,$t0,$t2
@@ -220,7 +267,13 @@ mop_phase_launch:
     mfc0    $a3,$9
     jr      $a2
      lui    $t6,0xa430
+    .endm
+
+    .globl mop_phase_launch, mfd_phase_launch
+    mop_phase mop_phase_launch,MRG_PHASE_CODE,MOP_TAIL
     /* The extended drain image shares only the padded end of this slot. */
     .org mop_phase_launch + MOP_PHASE_LIVE_BYTES
     .org mop_phase_launch + MRG_PHASE_CODE_BYTES
+    mop_phase mfd_phase_launch,MFD_PHASE_CODE,MFD_TAIL,1
+    .org mfd_phase_launch + MFD_PHASE_BYTES
     .set pop

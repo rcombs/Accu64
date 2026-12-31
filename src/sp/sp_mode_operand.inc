@@ -26,6 +26,7 @@ struct mop_plan {
     uint32_t target, sham, store_value, clear;
     struct mop_stamp stamp;
     uint32_t lower_guard, local, upper_guard, store_address, done;
+    uint32_t probe_line, probe_cold, tag_before, tag_after;
 };
 struct mop_case { uint32_t issuer, phase, gap, command, observer, consume, cut; };
 struct mop_row {
@@ -229,8 +230,8 @@ static unsigned mop_check(const struct mop_report *p, struct mop_row *r, uint32_
     return flags;
 }
 
-static void mop_visit_image(const struct mop_report *p, struct mop_row *r, uint32_t active_mi,
-                            const uint32_t *image)
+static void mop_visit_on(const struct mop_report *p, struct mop_row *r, uint32_t active_mi,
+                         const uint32_t *image, uintptr_t landing, unsigned lead)
 {
     static const uintptr_t stores[] = {0xa4300000u, 0xa4300000u, 0xa430000cu, MOP_SINK, 0xa4300000u};
     const uintptr_t entry = p->entry[r->q.issuer];
@@ -246,14 +247,13 @@ static void mop_visit_image(const struct mop_report *p, struct mop_row *r, uint3
     mop_plan->local = r->q.consume >= MOP_ADDRESS_0 ? (uintptr_t)&mop_plan->upper_guard : LOCAL_WORD;
     mop_plan->lower_guard = mop_plan->upper_guard = WORD_GUARD;
     mop_plan->done = 0;
-    const unsigned lead = 384;
     *(volatile struct mrg_edge *)edge = (struct mrg_edge){.bank.lead = lead, .entry = entry,
                                                          .origin = p->origin, .phase = r->q.phase};
     r->mi_before = mi[0];
     r->mask_before = mi[3];
     typedef void (*mop_launch)(volatile struct mop_plan *, unsigned, uintptr_t, volatile struct edge *);
     const uint32_t start = TICKS_READ();
-    ((mop_launch)MIX_GATE_LAUNCH)(mop_plan, 1, MRG_PHASE_CODE, edge);
+    ((mop_launch)MIX_GATE_LAUNCH)(mop_plan, 1, landing, edge);
     r->outer = TICKS_READ() - start;
     r->edge = *edge;
     r->mi_after = mi[0];
@@ -275,6 +275,12 @@ static void mop_visit_image(const struct mop_report *p, struct mop_row *r, uint3
         if (code[i] != image[i])
             r->flags |= BAD_GUARD;
     r->flags |= mop_check(p, r, active_mi);
+}
+
+static void mop_visit_image(const struct mop_report *p, struct mop_row *r, uint32_t active_mi,
+                            const uint32_t *image)
+{
+    mop_visit_on(p, r, active_mi, image, MRG_PHASE_CODE, 384);
 }
 
 static void mop_visit(const struct mop_report *p, struct mop_row *r, uint32_t active_mi)
