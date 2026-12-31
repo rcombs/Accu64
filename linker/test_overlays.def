@@ -232,3 +232,4 @@ eeprom_timing accu_eeprom_timing_tests
 si_write_window accu_si_write_window_tests
 count_redirect_forward accu_count_redirect_forward_tests
 si_completion accu_si_completion_tests
+si_dma_count accu_si_dma_count_tests

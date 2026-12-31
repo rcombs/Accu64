@@ -1947,6 +1947,7 @@ ID | Test | Run | Registration
 4068 | cpu.count-redirect-forwarding (CPU clocks) | [`count_redirect_forward`](../src/cpu/count_redirect_forward.c#L100) | [`count_redirect_forward.c`](../src/cpu/count_redirect_forward.c#L151)
 4069 | cpu.sp-target-dependency (CPU clocks) | [`sp_target_dependency`](../src/cpu/sp_target_dependency.inc#L54) | [`count_redirect_forward.c`](../src/cpu/count_redirect_forward.c#L153)
 4071 | sp.local-store-lanes | [`sll_test`](../src/sp/sp_local_store_lanes.c#L246) | [`sp_local_store_lanes.c`](../src/sp/sp_local_store_lanes.c#L309)
+4072 | si.dma-across-count-change | [`si_dma_count`](../src/si/si_dma_count.c#L310) | [`si_dma_count.c`](../src/si/si_dma_count.c#L389)
 
 ## 65500–65599
 

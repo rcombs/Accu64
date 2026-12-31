@@ -1,0 +1,46 @@
+#ifndef ACCU_SI_DMA_COUNT_LAYOUT_H
+#define ACCU_SI_DMA_COUNT_LAYOUT_H
+
+#define SDC_BEFORE 0
+#define SDC_EARLY 1
+#define SDC_PICKUP 2
+#define SDC_TRANSFER 3
+#define SDC_LATE 4
+#define SDC_AFTER 5
+
+#define SDC_DELTA 0
+#define SDC_ORIGIN 4
+#define SDC_PHASE 8
+#define SDC_PLACE 12
+#define SDC_DELAY 16
+#define SDC_COMMAND 20
+#define SDC_WORD 24
+#define SDC_BANK_LO 28
+#define SDC_BANK_HI 32
+#define SDC_BANK 36
+#define SDC_OPEN 40
+#define SDC_OPEN_CLOCK 52
+#define SDC_LAUNCH_CLOCK 56
+#define SDC_LAUNCH_COUNT 60
+#define SDC_BEFORE_CLOCK 64
+#define SDC_BEFORE_COUNT 68
+#define SDC_SEED 72
+#define SDC_AFTER_COUNT 76
+#define SDC_CURSOR 80
+#define SDC_DATA 84
+#define SDC_AFTER_CLOCK 88
+#define SDC_STATUS 92
+#define SDC_AFTER_CAUSE 96
+#define SDC_IRQ_LO 100
+#define SDC_IRQ_HI 104
+#define SDC_IRQ_CLOCK 108
+#define SDC_IRQ_SEEN 112
+#define SDC_BEFORE_CAUSE 116
+#define SDC_REPAIR_COUNT 120
+#define SDC_FINAL_CLOCK 124
+#define SDC_FINAL_COUNT 128
+#define SDC_DONE 132
+#define SDC_DATA_CLOCK 136
+#define SDC_LIVE_BYTES 144
+
+#endif
