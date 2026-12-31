@@ -9554,3 +9554,35 @@ python3 -B tools/scope_mailbox.py select accu64.z64 cir-forward.z64 4074 1
 python3 -B tools/scope_mailbox.py select accu64.z64 cir-reverse.z64 4074 2
 python3 -B tools/check_cache_index_recovery.py forward/mailbox.bin reverse/mailbox.bin
 ```
+
+### Fetch position and preceding store spacing
+
+CIR1 selectors `4` and `5` run the grant-spacing matrix in reciprocal
+order. The fixture keeps the same 96-byte instruction image and tests
+one I or D tag update at offsets `0x1c`, `0x20`, `0x24` and `0x28`
+in uncached RDRAM, DMEM and warm cached RDRAM. Adjacent and spaced
+D pairs start at `0x1c` and update two independent tag indices.
+Their register-only shams preserve the instruction addresses and
+the index operand.
+
+The uncached row controls read a guarded word in the entry row before
+the DPC phase gate. One body stays in that row. The other starts at
+`0xa01cdfe0`, with the operation at `0xa01cdffc` and its sequential
+successor at `0xa01ce000`. The cached wrapper stays hot. In both SP
+banks a second set fixes the CACHE PC at offset `0x2c` and moves a
+guarded uncached `SW` zero, one, two or four intervening instructions
+earlier. The sham keeps the same SW. A store-free pair replaces each
+candidate store slot with its register-only instruction.
+
+The ROM grades exact arm clocks by the checked DPC-relative phase
+and rising RI BANK bracket. It also checks both tags in the pair,
+the store word and its neighbors, and the row anchor. Default adds
+136 grant-spacing visits to the original 128-visit recovery subset.
+The body taps retain the coarser Count resolution.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cir-spacing.z64 4074 4
+python3 -B tools/check_cache_index_recovery.py mailbox.bin
+```
+
+[Console and pinned native qualification](qualification/cpu.md#cir1-fetch-position-and-store-spacing)
