@@ -2960,6 +2960,61 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sip1.z64 4099 1
 python3 -B tools/decode_sysad_ingress_pressure.py mailbox.bin
 ```
 
+### Single indexed writeback and the next MI read
+
+**IVW1 #4101** places one `CACHE 0x01` or matching
+`CACHE 0x19` in the warmed SRW1 layout. The victim at
+`0x404a40` is clean or dirty. An independent uncached
+primer selects its row or a sibling row in the same bank.
+Both cases start with the same cached address, code,
+Count phase and instruction positions. The issue-only
+visit closes immediately after CACHE. In separate visits
+a NOP runway places an MI_VERSION read or an ALU sham
+after the CACHE. No timer tap or SYNC splits the sequence.
+
+The ROM checks the issue cut, the matching ALU cut, the
+absolute MI closing time, and the signed residual against
+the phase-matched no-CACHE read. Both Count halves are
+observed. In this layout the clean indexed operation adds
+six CPU clocks to the issue span, and clean hit writeback
+adds four. With a dirty line both add ten. The dirty
+operations then share a region of early MI completions
+that stay at the same absolute close as the gap increases.
+Priming the victim row advances that close by seven or
+eight clocks. At later gaps MI_VERSION takes its isolated,
+phase-dependent service time.
+
+**#4102** adds a preceding uncached SW to halted SP DMEM
+at the instruction immediately before CACHE. The matching
+no-store arms keep the same positions. The store leaves
+the issue span unchanged and moves the dirty follower
+plateau three or four clocks later. The clean and no-CACHE
+arms retain the shorter store-only delay.
+
+The measured path stays within a checked rising BANK
+aperture, with VI stopped after an empty field and refresh
+enabled. Tags distinguish retained and invalidated lines.
+Four distinct payload words and guarded backing distinguish
+a real writeback from a clean or sham arm. The DMEM word
+and its neighbors are also checked in #4102. The payload
+readback follows the closing timer and does not set the
+release verdict. The observations measure CPU-visible
+issue and successor timing.
+[VR4300 User's Manual §4.6.8](https://hack64.net/docs/VR43XX.pdf#page=112) · [CACHE](https://hack64.net/docs/VR43XX.pdf#page=404)
+
+Default retains the early, boundary and settled checks in
+both row preparations. Selectors 1 and 2 run the sibling-row
+sweep in reciprocal orders. Selectors 3 and 4 use the
+victim row in those orders. These scopes use the Expansion
+Pak scratch placement from SRW1.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ivw1.z64 4101 1
+python3 -B tools/check_sysad_indexed_writeback.py --check forward/mailbox.bin
+```
+
+[Original-console qualification](qualification/cpu.md#ivw1-single-indexed-writeback-and-follower-release)
+
 ### RDRAM row turns and the next CPU read
 
 **#4063 SRT1** uses the SWR1 cache-warmed sampler, including the same
