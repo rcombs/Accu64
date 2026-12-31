@@ -10492,6 +10492,64 @@ ports. The scoped archive
 `sysad-dirty-demand-release-4436139e3a71-scoped` retains the exact request,
 ROMs, raw packets, native regrade and compact Default holdouts.
 
+## IVW1 single indexed writeback and follower release
+
+[#4101 and #4102](../cpu.md#single-indexed-writeback-and-the-next-mi-read)
+use the original NTSC Expansion Pak console with ordinary
+SummerCart64 direct boot. The warmed stub runs at `0x801a5f00`,
+opens at `0x801a6280`, and places the CACHE at `0x801a63c0`.
+The guarded DPC Count origin identifies six launch phases.
+Each visit independently brackets rising RI BANK and checks
+both Count halves, the closing BANK state, the row primer,
+cache tags, and all four words of the writeback. The quiet
+window and those exact checks also apply to Default.
+
+The issue cut from the opening takes 81 CPU clocks with the
+sham, 87 with clean indexed writeback, and 85 with clean hit
+writeback. Both dirty operations take 91 clocks. The two
+primers give the same issue timings. A dirty line writes all
+four changed words. A clean indexed or hit operation leaves
+the distinct backing marker intact. The indexed operation
+invalidates its tag, and hit writeback retains the line.
+
+| Dirty line placement | First MI close without older SW | First MI close with older SW |
+| --- | --- | --- |
+| Sibling row primed | 128 / 127 / 127 | 131 / 131 / 130 |
+| Victim row primed | 120 / 119 / 120 | 123 / 124 / 123 |
+
+The table gives CPU clocks by opening residues 0, 1, and 2.
+Residues 3 through 5 repeat. The early MI close stays fixed
+across multiple one-clock increments in the gap. With the
+victim row open it advances by seven or eight clocks. The
+older SW moves the plateau three or four clocks later, and
+the CACHE issue cut stays fixed. In the posted-store sham
+and clean-indexed arms, the early MI close is 102 / 103 / 102.
+The later close follows the isolated phase-dependent service.
+
+The ROM scores exact issue and follower spans and matched
+residuals. The opening BANK age was bracketed at 1088–1197
+CPU clocks across all visits. The latest closes were 676 and
+678 Count ticks from the lower BANK bracket. The final backing
+read is outside the scored interval. The external address pins
+and internal ownership transfer remain unmeasured.
+
+The reciprocal sweeps matched by case in both row histories,
+with 1950 visits per traversal for #4101 and 2340 for #4102.
+The matching Default subsets passed at 187.201 ms and 186.365 ms
+from USB dispatch to result. C scorer replay rejected all 24
+Default cases with the dirty issue span shortened to the clean
+span for each test. Deleting the follower hold failed 60 of 120
+relevant #4101 cases and 54 of 96 #4102 cases. Extending it through
+the settled cut failed all 24 relevant cases for each test.
+
+On the same Default ROMs, pinned ares a962 matched all 660
+#4101 visits and the payload, tags, and guards for #4102. For
+#4102 it returned the dirty indexed MI follower one to five
+CPU clocks early in 30 of 48 older-store visits, matching the
+corresponding no-store arm. The ROM scorer replay rejected those
+same 30 visits. The scoped receipts are archived under
+`sysad-indexed-victim-ingress-f86a25aa276d-scoped`.
+
 ## SRW1 dirty-demand release to a first cold instruction fetch
 
 [#4062 selectors 0x1b–0x22](../cpu.md#dirty-demand-release-to-a-first-cold-instruction-fetch)
