@@ -1351,6 +1351,8 @@
     {"id": 2129, "name": "rsp.memory.sfv", "flags": 3, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2130, "name": "rsp.memory.swv", "flags": 3, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2131, "name": "rsp.memory.stv", "flags": 3, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2132, "name": "rsp.memory.load-signed-offsets", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2133, "name": "rsp.memory.store-signed-offsets", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2140, "name": "rsp.vector.vmov.element-and-accumulator", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2141, "name": "rsp.divider.vrcp.all-16-bit-values", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2142, "name": "rsp.divider.vrsq.all-16-bit-values", "flags": 1, "on_demand": false, "expansion": false, "observation": false},

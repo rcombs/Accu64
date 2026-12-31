@@ -1,10 +1,16 @@
 #include "rsp_semantic.h"
+#include "rsp_memory_layout.h"
 #include <string.h>
 
 enum { FIRST = 2100, STORE_FIRST = 2120, ROWS = 32 };
 static struct semantic_log logs[ROWS];
-#define memory (*(uint8_t (*)[4096])(accu_scratch + 0x10000))
-#define vectors (*(uint8_t (*)[32][16])(accu_scratch + 0x11000))
+#define memory ACCU_SCRATCH_ARRAY(rsp_memory_image, uint8_t)
+#define vectors (*(uint8_t (*)[32][16])ACCU_SCRATCH(rsp_memory_vectors))
+ACCU_SCRATCH_CHECK(rsp_memory_image, 4096, 16);
+ACCU_SCRATCH_CHECK(rsp_memory_vectors, 512, 16);
+ACCU_SCRATCH_BEFORE(semantic_rsp_code, rsp_memory_image);
+ACCU_SCRATCH_BEFORE(rsp_memory_image, rsp_memory_vectors);
+ACCU_SCRATCH_BEFORE(rsp_memory_vectors, probe_packet);
 static uint16_t lane(unsigned v, unsigned n)
 {
     return (uint16_t)vectors[v][n * 2] << 8 | vectors[v][n * 2 + 1];
@@ -168,6 +174,8 @@ static void test(struct accu_result *r, unsigned kind, bool store)
     semantic_finish(r, l);
 }
 
+#include "rsp_memory_offsets.inc"
+
 void accu_rsp_memory_semantic_emit(unsigned id, const struct accu_result *r, struct text_chunk *c,
                                    accu_text_line emit)
 {
@@ -196,4 +204,11 @@ OPS(WRAP)
     {FIRST + kind, "rsp.memory.l" #name, l##name, .emit = accu_rsp_memory_semantic_emit, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
 #define STORE(kind, name)                                                                          \
     {STORE_FIRST + kind, "rsp.memory.s" #name, s##name, .emit = accu_rsp_memory_semantic_emit, .flags = ACCU_TEST_QUIET | ACCU_TEST_SLOW},
-ACCU_TEST_TABLE(accu_rsp_memory_semantic_tests) = {OPS(LOAD) OPS(STORE){0}};
+ACCU_TEST_TABLE(accu_rsp_memory_semantic_tests) = {
+    OPS(LOAD) OPS(STORE)
+    {2132, "rsp.memory.load-signed-offsets", offset_loads,
+     .emit = accu_rsp_offset_emit, .flags = ACCU_TEST_QUIET},
+    {2133, "rsp.memory.store-signed-offsets", offset_stores,
+     .emit = accu_rsp_offset_emit, .flags = ACCU_TEST_QUIET},
+    {0},
+};
