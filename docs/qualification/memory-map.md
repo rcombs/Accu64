@@ -5458,6 +5458,40 @@ in 15,807.095 ms from the USB command to test completion.
 
 [Scoped ROMs, exact tuples, and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/uncached-control-dependent-return-2f7058968892-scoped/README.md>)
 
+## SIL1 uncached instruction-word replacement
+
+[#1457 selectors `0x180/0x181`](../memory-map.md#uncached-instruction-word-replacement)
+passed 720 visits across reciprocal cold boots on the original NTSC
+Expansion Pak console. At distances one and two the patched ORI
+executed its old immediate. At distances three through five it
+executed the replacement. The backing instruction word held the
+replacement after the return in every patch visit. Both immediate
+directions and both placements within an 8-byte pair reproduced
+the cutover at all six opening residues.
+
+The disjoint-store and preinstalled-tag controls give the two
+expected immediate values in 480 exact visits. The ROM checked
+the full body and disjoint data image. The DPC reconstruction
+and Count triplet independently measured 645, 644 or 643 CPU
+clocks according to the opening phase. The rising BANK bracket
+was 30–33 Count wide, and the opening was 416–420 Count after
+its upper endpoint, with the guarded quiet RI state at closure.
+
+On the same two ROMs, the source-pinned ares and Mupen rebuilds
+each executed the replacement in all 96 early patch visits.
+Both runs failed the exact guest tag check. Elapsed clocks,
+memory readback and all other tags agreed with the console.
+C replay independently rejects all 96 unconditional-new and
+144 unconditional-old patch counterexamples. All 720 visits
+reject a missing SW, a modified neighbor, an inconsistent
+closure witness and an extra three clocks.
+
+The two SOA1 return-cut holdouts passed 1,200 visits on the
+same candidate. Compact Default reported MATCH for #1457 in
+15,809.332 ms.
+
+[Scoped ROMs, pinned comparisons, and C scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/uncached-store-instruction-latch-eaebbd635fde-scoped/README.md>)
+
 ## SLT1 mixed SP return cuts
 
 [#1457 selectors `0x160`–`0x165`](../memory-map.md#mixed-sp-return-cuts-and-quiet-continuations)
