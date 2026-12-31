@@ -3634,6 +3634,41 @@ python3 -B tools/scope_mailbox.py select accu64.z64 slw1-imem.z64 4085 02
 python3 -B tools/check_ifetch_sp_local_walk.py --check dmem/mailbox.bin imem/mailbox.bin
 ```
 
+#### Immediate SP-local store slot and Count tap
+
+**#4086 SLI1** installs the DCC2 five-instruction loop in halted DMEM
+after ordinary boot. It keeps the three configuration loads, LW PC
+at `0xa4000840`, branch and delay-slot destination increment, and
+terminal Count, SYNC, and return instructions. The SW trades places
+with the source-pointer increment in slots two and three. Either slot
+can hold an SW of the loaded register, an SW of zero, or the DCC2
+register sham. The first slot holds a local LW or a register operation.
+All data operands are in DMEM.
+
+The opening Count read sits directly before the first slot or moves
+two instructions back into the existing padding. The warm SCR caller
+uses the DPC origin and a fresh rising RI BANK bracket to verify the
+opening phase. VI stays stopped and refresh stays enabled. The
+enclosing Count triplets resolve CPU clocks. The fixed interior entry,
+run, drain, and return intervals are checked at Count precision.
+The individual inner timestamp halves and local transfer grants are
+unresolved. The caller retains both final pointers after the closing
+triplet. The final register value, destination, guards, source, and
+installed code are checked.
+
+Selectors `01` and `02` run 576 visits in opposite orders across all
+six phases and 1, 2, 4, and 8 trips. Default and `03` retain both
+Count halves at one DPC residue and 1, 2, and 4 trips. The earlier
+Count tap moves 30 Count in both SW placements. Every trip adds
+27 CPU clocks for the LW and 3 for either store over the 150-clock
+register control. See the [VR4300 User's Manual §§4.3 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=95).
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sli-forward.z64 4086 01
+python3 -B tools/scope_mailbox.py select accu64.z64 sli-reverse.z64 4086 02
+python3 -B tools/check_ifetch_sp_immediate.py --contrasts forward/mailbox.bin reverse/mailbox.bin
+```
+
 #### Fitted refresh slots near the end of the IMEM loop
 
 Cold #1457 selectors `0x6c` and `0x70` run SLE1 in reciprocal order.

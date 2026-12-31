@@ -4522,6 +4522,44 @@ cartridge steps. SLW1 isolates a local branch-delay interaction
 with a distinct timing control for each arm. The archive comparison
 uses the original DCC2 and CPD1 ROMs. [Fixture and decoder](../memory-map.md#local-sp-walk-across-a-taken-branch)
 
+## SLI1 immediate SP-local store
+
+[#4086 SLI1](../memory-map.md#immediate-sp-local-store-slot-and-count-tap)
+passed all 576 visits on each of two reciprocal direct SummerCart64
+boots. The fixture preserves the DCC2 local and register controls
+for 72 matched visits. The unselected ROM also passed the 144-visit
+Default row before and after both Default SLW1 rows. The running
+Count phase comes from the shared DPC origin. A fresh rising RI BANK
+bracket and the fitted following turn bound each quiet DMEM call.
+
+The console steps are 150 CPU clocks for the register body, 177
+with a local LW, 153 with an SW, and 180 with both. Both placements
+and both store operands agree at every tested length and phase.
+Moving the inner opening tap two SP instruction slots earlier
+changes the entry interval by −30 Count and the run interval by
++30 Count. Enclosing, drain, and return intervals
+agree across tap locations. The drain is 30 Count, and the return
+is 2 Count minus the closing half.
+
+The same scoped ROMs on a934 pass 384 of 576 timings per order.
+All 192 misses use an SW in slot two, with or without a preceding
+LW and with either store operand. The signed errors for 1, 2, 4,
+and 8 trips are −2, −3, −6, and −12 CPU clocks. Entry and drain
+agree with the console. Slot three and the register control agree.
+The saved m934 DCC2 packets show +1 clock at 1, 2, and 4 trips in
+the original immediate local-copy arm. The m934 archive lacks its
+executable core for a same-ROM SLI1 comparison.
+
+The enclosing scores are exact in CPU clocks, and all four interior
+interval scores are exact in Count. The replay rejects a missing LW
+cost in 288 visits, a missing SW cost in 384, and a false penalty for
+the later local store following an LW in 96. The corresponding
+Default checks reject 72, 96, and 24 visits per dispatch. The old a934
+and m934 DCC2 residuals each fail 36 applicable visits per expanded
+order or 12 per Default dispatch. Individual inner timestamp halves
+and transfer grant times remain observational. The evidence archive
+is indexed by `sp-local-immediate-store-26e9a4656ba1-scoped`.
+
 ## DCC3 odd LAT and queued store
 
 Both #1457 DCC3 orders passed all 576 visits on direct SummerCart64
