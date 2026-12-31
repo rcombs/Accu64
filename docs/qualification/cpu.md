@@ -10807,3 +10807,47 @@ are rejected in 14, 8, 8, and 16 visits. Legacy CIR1 and CST1
 selectors retain their prior grades.
 
 [Scoped evidence, native receipts and production scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/tag-recovery-grant-spacing-04dcae3d2945-scoped/README.md>)
+
+### CIR1 D-tag train length and splits
+
+Original NTSC Expansion Pak hardware passed all 264 exact timings
+in each reciprocal sweep of selectors `6` and `7`. Every matched arm
+had the same total at every DPC-relative phase. The opening was
+228–231 Count after the upper rising RI BANK bracket, and the
+latest close was 565 Count after the lower bracket. The unselected
+320-visit row passed in 124.416 ms and again in 112.887 ms after CST1,
+within the 200 ms budget. Default adds 56 train visits.
+
+| D updates or schedule | SP DMEM excess | Warm cached excess | Native SP DMEM excess |
+| --- | ---: | ---: | ---: |
+| 1 | 3 | 5 | 3 |
+| 2 | 9 | 10 | 8 |
+| 3 | 12 | 15 | 13 |
+| 4 | 18 | 20 | 18 |
+| 5 | 21 | 25 | 23 |
+| 6 | 27 | 30 | 28 |
+| 7 | 30 | 35 | 33 |
+| `DD.D` | 12 | 15 | 11 |
+| `DD.DD` | 18 | 20 | 16 |
+| `DDD.DDD` | 24 | 30 | 26 |
+| `DDIDD` | 24 | 26 | 22 |
+
+The physical DMEM totals fit three clocks per D update plus three
+per complete adjacent pair within each uninterrupted run. The two
+triples lose one pair's excess compared with six consecutive stores.
+Replacing the separation between two pairs with an I update adds
+six clocks to the split-pair case. The graded spans are exact whole
+calls. The two body taps retain Count quantization, and the internal
+instruction-grant and tag-recovery events remain observational.
+
+The requested a901 and m901 baseline reruns reproduced both earlier
+packets byte for byte. On the new exact ROMs, both pinned engines
+passed the functional guards and missed 54 train timings per order.
+The ROM scorer replay rejects 54 native-like active timings, 30
+estimates that round only at the body exit, 30 estimates rounded once
+per chain, 6 split trains priced as contiguous, and 12 mixed controls
+with the I cost erased. Default rejects 16, 8, 8, 2, and 4 such cases
+respectively. Cached controls and the original CIR1 and CST1 grades
+remain covered.
+
+[Scoped evidence, native receipts and production scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/tag-train-return-edge-13fe0253db1d-scoped/README.md>)
