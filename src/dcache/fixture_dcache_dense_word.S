@@ -81,6 +81,8 @@ dpt_hold_warm_limit:
 dpx_warm_limit:
     .endif
     addiu   $t1,$t0,DPX_IMAGE_BYTES
+    .elseif \fine == 2
+    addiu   $t1,$t0,DCP_IMAGE_BYTES
     .elseif \fine
     addiu   $t1,$t0,DCF_IMAGE_BYTES
     .elseif \gap
@@ -698,8 +700,10 @@ dsv_next_slots:
     sw      $t9,DCF_EDGE_CHECK($s2)
     sw      $v1,DCF_RISE_CAUSE($s2)
     sw      $t8,DCF_POLLS_LEFT($s2)
+    .if \fine == 1
     lw      $a2,16($a3)
     sw      $a2,DCF_UNTOUCHED($s2)
+    .endif
     lui     $a0,0xa470
     mfc0    $v0,$9
     lw      $a2,16($a0)
@@ -767,7 +771,10 @@ dsv_next_slots:
     sw      $t3,DSV_SINK_DATA+12($s2)
 6:
     .endif
-    .if \sweep || \fine
+    .if \fine == 2
+    /* A wrapping stream retains its last 512 dirty target lines. */
+    subu    $a0,$a1,$s4
+    .elseif \sweep || \fine
     move    $a0,$s0
     move    $s4,$s3
     .elseif \crossing == 2
@@ -846,6 +853,63 @@ dpx_failure:
     /* Finish the RI and beam reads before the fixed VI Cause loop. The
        refresh transfer remains enabled throughout the timed store train. */
     lui     $t2,0xa470
+    .if \fine == 2
+    /* Survey the lines before the compare. Keep the last BANK transition
+       and stop polling well before the COMPARE edge. The warm image and
+       uncached trace keep the dirty victims resident throughout. */
+    mfc0    $t4,$9
+    lui     $t5,0x0020
+    addu    $t4,$t4,$t5
+1:  lw      $t0,16($s5)
+    mfc0    $t1,$9
+    andi    $t0,$t0,0x3ff
+    addiu   $t3,$zero,186
+    beq     $t0,$t3,2f
+     subu   $t1,$t1,$t4
+    bltz    $t1,1b
+     nop
+    b       .Lfailure\@
+     nop
+2:  sw      $zero,16($s5)
+    sync
+    move    $t6,$zero
+    mfc0    $s7,$9
+    addiu   $s7,$s7,16000
+    mfc0    $t4,$9
+    lw      $t5,16($t2)
+3:  mfc0    $t0,$9
+    lw      $t1,16($t2)
+    mfc0    $t3,$9
+    xor     $t7,$t1,$t5
+    srl     $t7,$t7,16
+    andi    $t7,$t7,1
+    beqz    $t7,4f
+     nop
+    sw      $t4,DCP_BANK_LO($s2)
+    sw      $t3,DCP_BANK_HI($s2)
+    sw      $t5,DCP_BANK_OLD($s2)
+    sw      $t1,DCP_BANK_NEW($s2)
+4:  move    $t4,$t0
+    move    $t5,$t1
+    bnez    $t6,5f
+     nop
+    lw      $t7,16($s5)
+    andi    $t7,$t7,0x3ff
+    addiu   $t0,$zero,190
+    beq     $t7,$t0,6f
+     subu   $t7,$t3,$s7
+    bltz    $t7,3b
+     nop
+    b       .Lfailure\@
+     nop
+6:
+    addiu   $t6,$t3,2200
+5:
+    subu    $t7,$t3,$t6
+    bltz    $t7,3b
+     nop
+    lw      $s1,DCP_DELAY($s2)
+    .endif
     mfc0    $t0,$9
     lw      $t1,16($t2)
     mfc0    $t3,$9
@@ -893,13 +957,23 @@ dpx_failure:
     mfc0    $t9,$9
     addiu   $s6,$s7,-3
     move    $a3,$v1
+    .if \fine == 2
+    /* Three clocks per turn, plus the branch and its delay slot.
+       The following NOP runway chooses the individual CPU clock. */
+    beqz    $s1,2f
+     nop
+1:  addiu   $s1,$s1,-1
+    bnez    $s1,1b
+     nop
+2:
+    .endif
     jr      $v0
      move   $v1,$t3
     .rept DCF_PAD_CLOCKS
     nop
     .endr
-    .globl dcf_pad_end
-dcf_pad_end:
+    .globl \image\()_pad_end
+\image\()_pad_end:
     mfc0    $k0,$9
     nop
     nop
@@ -1263,6 +1337,8 @@ dpt_hold_fresh_rise:
 dpt_hold_fresh_warm:
     addiu   $t1,$t0,DPR_IMAGE_BYTES
     .endif
+    .elseif \fine == 2
+    .org \image + DCP_IMAGE_BYTES
     .elseif \fine
     .org \image + DCF_IMAGE_BYTES
     .else
@@ -1294,6 +1370,14 @@ dpt_wait_branch:
     .balign 32
     .globl dcf_image,dcf_loop
     DWS_PROGRAM dcf_image,dcf_loop,0,0,0,0,0,0,0,0,0,0,0,1
+    .globl dcf_pad_end
+    .set dcf_pad_end,dcf_image_pad_end
+    .popsection
+
+    .pushsection .rodata.dcp_image,"a",@progbits
+    .balign 32
+    .globl dcp_image,dcp_loop
+    DWS_PROGRAM dcp_image,dcp_loop,0,0,0,0,0,0,0,0,0,0,0,2
     .popsection
 
     .pushsection .rodata.accu64.after_scopes.final.108.dense_word_phase,"a",@progbits

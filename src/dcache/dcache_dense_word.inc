@@ -339,6 +339,7 @@ static DWS_CODE void dws_score(struct accu_result *result, const struct dws_repo
 #include "dcache_dense_word_phase.inc"
 #include "dcache_dense_word_translation.inc"
 #include "dcache_dense_word_fine.inc"
+#include "dcache_dense_word_pair.inc"
 
 static DWS_CODE void dws_test(struct accu_result *result)
 {
@@ -361,6 +362,10 @@ static DWS_CODE void dws_test(struct accu_result *result)
     }
     if (argument == DCF_FORWARD || argument == DCF_REVERSE) {
         dcf_test(result, argument);
+        return;
+    }
+    if (argument == DCP_FORWARD || argument == DCP_REVERSE) {
+        dcp_test(result, argument);
         return;
     }
 
@@ -438,6 +443,7 @@ static const struct accu_parameter_range dws_ranges[] = {
     {DWT_REVERSE, DWT_REVERSE, 1, "Late beam reverse"},
     {DTX_PROFILE, DTX_PROFILE, 1, "Horizontal phase and refresh translation"},
     {DCF_FORWARD, DCF_REVERSE, 1, "512-line phase cuts"},
+    {DCP_FORWARD, DCP_REVERSE, 1, "Closed early and late phase pairs"},
 };
 static const struct accu_parameters dws_parameters = {
     .ranges = dws_ranges, .range_count = sizeof dws_ranges / sizeof *dws_ranges,

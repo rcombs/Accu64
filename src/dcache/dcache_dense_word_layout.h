@@ -134,4 +134,12 @@
 #define DCF_UNTOUCHED 160
 #define DCF_WORK_BYTES 164
 
+#define DCP_IMAGE_BYTES 0xb00
+#define DCP_DELAY 164
+#define DCP_BANK_LO 168
+#define DCP_BANK_HI 172
+#define DCP_BANK_OLD 176
+#define DCP_BANK_NEW 180
+#define DCP_WORK_BYTES 184
+
 #endif
