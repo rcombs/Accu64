@@ -295,7 +295,7 @@ static void mop_visit(const struct mop_report *p, struct mop_row *r, uint32_t ac
     mop_visit_image(p, r, active_mi, image);
 }
 
-static void mop_sweep(struct mop_report *p, unsigned profile, uint32_t active_mi)
+static void mop_sweep_issuers(struct mop_report *p, unsigned profile, uint32_t active_mi, unsigned issuers)
 {
     const bool reverse = profile == MOP_REVERSE || profile == MOP_USER_REVERSE;
     const bool single = profile >= MOP_USER_FORWARD;
@@ -315,8 +315,11 @@ static void mop_sweep(struct mop_report *p, unsigned profile, uint32_t active_mi
         .targets = {(uintptr_t)&mop_plan->local, 0xa4300004u, (uintptr_t)pi},
         .words = {LOCAL_WORD, mi[1], *pi},
     };
-    for (unsigned i = 0; i < count; ++i)
-        p->expected += mop_count(&blocks[i]);
+    for (unsigned i = 0; i < count; ++i) {
+        struct mop_block b = blocks[i];
+        b.issuer &= issuers;
+        p->expected += mop_count(&b);
+    }
     uint32_t origin;
     if (p->expected > MOP_MAX_ROWS || !accu_rdp_entry_phase(&origin)) {
         p->flags = BAD_SETUP;
@@ -326,10 +329,11 @@ static void mop_sweep(struct mop_report *p, unsigned profile, uint32_t active_mi
     accu_install_code((void *)MRG_PHASE_CODE, mop_phase_launch, MRG_PHASE_CODE_BYTES);
     accu_install_code((void *)MOP_TAIL, single ? mop_user_tail : mop_tail, MOP_TAIL_BYTES);
     for (unsigned i = 0; i < count; ++i) {
-        const struct mop_block *const b = &blocks[reverse ? count - 1 - i : i];
-        const unsigned cells = mop_count(b);
+        struct mop_block b = blocks[reverse ? count - 1 - i : i];
+        b.issuer &= issuers;
+        const unsigned cells = mop_count(&b);
         for (unsigned j = 0; j < cells; ++j) {
-            const struct mop_case q = mop_case(b, reverse ? cells - 1 - j : j);
+            const struct mop_case q = mop_case(&b, reverse ? cells - 1 - j : j);
             struct mop_row *const r = &p->rows[p->visits++];
             *r = (struct mop_row){.q = q};
             mop_visit(p, r, active_mi);
@@ -340,6 +344,11 @@ static void mop_sweep(struct mop_report *p, unsigned profile, uint32_t active_mi
     }
     if (p->visits != p->expected)
         p->flags |= BAD_SETUP;
+}
+
+static void mop_sweep(struct mop_report *p, unsigned profile, uint32_t active_mi)
+{
+    mop_sweep_issuers(p, profile, active_mi, (1u << MOP_ISSUERS) - 1);
 }
 
 static bool mop_same_group(struct mop_case a, struct mop_case b)

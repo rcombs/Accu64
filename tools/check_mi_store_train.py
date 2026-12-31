@@ -22,10 +22,15 @@ def read(path):
         mailbox, raw = decode(raw)
         if mailbox["id"] != 2504:
             raise ValueError("expected a #2504 mailbox")
+    return dict(path=str(path), mailbox=mailbox, **decode_packet(raw))
+
+
+def decode_packet(raw):
     h = HEADER.unpack_from(raw)
     drain = h[0] == b"MWD1"
     layout = DRAIN_ROW if drain else ROW
-    if h[0] not in (b"MLW1", b"MWD1") or h[1] != 1 or len(raw) != HEADER.size + h[5] * layout.size:
+    if (h[0] not in (b"MLW1", b"MWD1") or h[1] != 1 or h[5] > h[4] or
+            len(raw) != HEADER.size + h[5] * layout.size):
         raise ValueError("invalid MI store-train packet layout")
     rows = []
     controls = {}
@@ -50,7 +55,7 @@ def read(path):
         if ref and row["clocks"] and ref["clocks"] and not ((row["flags"] | ref["flags"]) & ~16):
             row["alu"] = ref["clocks"]
             row["excess"] = row["clocks"] - ref["clocks"]
-    return dict(path=str(path), mailbox=mailbox, selector=h[2], flags=h[3], expected=h[4], visits=h[5],
+    return dict(selector=h[2], flags=h[3], expected=h[4], visits=h[5],
                 origin=h[6], ri=h[7], entry=f"{h[8]:08x}", load=f"{h[9]:08x}", open_pc=f"{h[10]:08x}",
                 tail=f"{h[11]:08x}", targets=h[12:14], values=h[14:16], rows=rows)
 

@@ -1798,6 +1798,11 @@
     {"id": 4075, "name": "cpu.cache-tag-posted-predecessor (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4076, "name": "cpu.cache-index-tag-cached-fetch-recovery (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4077, "name": "cpu.cache-index-tag-uncached-fetch-recovery (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4078, "name": "memory.mi-write-train-drain", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4079, "name": "memory.mi-warm-cached-instruction-supply", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4080, "name": "memory.mi-sp-instruction-contention", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4081, "name": "memory.mi-uncached-rdram-instruction-supply", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4082, "name": "memory.mi-cold-instruction-refill", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

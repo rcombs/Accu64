@@ -2,7 +2,7 @@ enum {
     MFD_MAGIC = 0x4d464431, /* MFD1 */
     MFD_FORWARD = 17, MFD_REVERSE, MFD_COMPACT,
     MFD_NORMAL = 0, MFD_SUCCESSOR, MFD_LOAD,
-    MFD_ROWS = 1488, MFD_COMPACT_ROWS = 12,
+    MFD_ROWS = 1488,
     MFD_TARGETS = 2, MFD_TAG_VALID = 0x80, MFD_TAG_MASK = 0x0fffffc0,
     ACCU_mfd_phase_OFFSET = MFD_PHASE_CODE - ACCU_SCRATCH_BASE,
     ACCU_mfd_tail_OFFSET = MFD_TAIL - ACCU_SCRATCH_BASE,
@@ -68,6 +68,12 @@ static const struct mfd_block mfd_compact[] = {
     MFD_LINE_BLOCK(MFD_LOAD, false, 1, MFD_VERSION, MOP_BIT(MOP_UNUSED)),
     MFD_LINE_BLOCK(MFD_LOAD, true, 1, MFD_VERSION, MOP_BIT(MOP_UNUSED)),
 };
+static const struct mfd_block mfd_refills[] = {
+    MFD_LINE_BLOCK(MFD_SUCCESSOR, false, 7, MFD_VERSION, MOP_BIT(MOP_UNUSED)),
+    MFD_LINE_BLOCK(MFD_SUCCESSOR, true, 7, MFD_VERSION, MOP_BIT(MOP_UNUSED)),
+    MFD_LINE_BLOCK(MFD_LOAD, false, 7, MFD_VERSION, MOP_BIT(MOP_UNUSED)),
+    MFD_LINE_BLOCK(MFD_LOAD, true, 7, MFD_VERSION, MOP_BIT(MOP_UNUSED)),
+};
 #undef MFD_LINE_BLOCK
 
 static size_t mfd_bytes(const struct mfd_report *p)
@@ -110,24 +116,21 @@ static void mfd_visit(struct mop_report *launch, struct mfd_row *r, uint32_t act
     }
 }
 
-static void mfd_sweep(struct mfd_report *p, unsigned profile, uint32_t active_mi, const uint32_t *shared_origin)
+static void mfd_measure(struct mfd_report *p, unsigned profile, uint32_t active_mi,
+                        const struct mfd_block *blocks, unsigned count)
 {
     const bool reverse = profile == MFD_REVERSE;
-    const bool compact = profile == MFD_COMPACT;
-    const struct mfd_block *const blocks = compact ? mfd_compact : mfd_full;
-    const unsigned count = compact ? sizeof mfd_compact / sizeof *blocks : sizeof mfd_full / sizeof *blocks;
     *p = (struct mfd_report){
         .magic = MFD_MAGIC, .version = 1, .profile = profile, .ri = ri[4],
-        .expected = compact ? MFD_COMPACT_ROWS : MFD_ROWS,
         .targets = {(uintptr_t)&mop_plan->local, 0xa4300004u}, .words = {LOCAL_WORD, mi[1]},
     };
+    for (unsigned i = 0; i < count; ++i)
+        p->expected += mop_count(&blocks[i].q);
     struct mop_report launch = {
         .ri = p->ri, .entry = {DMEM_CODE, 0, MRG_CACHED_CODE, MOP_RAM_CODE},
         .targets = {p->targets[0], p->targets[1]}, .words = {p->words[0], p->words[1]},
     };
-    if (shared_origin)
-        launch.origin = *shared_origin;
-    else if (!accu_rdp_entry_phase(&launch.origin)) {
+    if (p->expected > MFD_ROWS || !accu_rdp_entry_phase(&launch.origin)) {
         p->flags = BAD_SETUP;
         return;
     }
@@ -156,6 +159,14 @@ static void mfd_sweep(struct mfd_report *p, unsigned profile, uint32_t active_mi
     }
     if (p->visits != p->expected)
         p->flags |= BAD_SETUP;
+}
+
+static void mfd_sweep(struct mfd_report *p, unsigned profile, uint32_t active_mi)
+{
+    if (profile == MFD_COMPACT)
+        mfd_measure(p, profile, active_mi, mfd_compact, sizeof mfd_compact / sizeof *mfd_compact);
+    else
+        mfd_measure(p, profile, active_mi, mfd_full, sizeof mfd_full / sizeof *mfd_full);
 }
 
 /* MASK and ALU have identical elapsed time in the cold-line cases.

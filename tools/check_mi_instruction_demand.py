@@ -25,11 +25,17 @@ def read(path):
         mailbox, raw = decode(raw)
         if mailbox["id"] != 2504:
             raise ValueError("expected a #2504 mailbox")
+    return dict(path=str(path), mailbox=mailbox, **decode_packet(raw))
+
+
+def decode_packet(raw, *, family=False):
     magic, version, profile, flags, expected, visits, origin, ri, *words = HEADER.unpack_from(raw)
     if (magic, version) != (b"MFD1", 1) or profile not in (17, 18, 19):
         raise ValueError("invalid MFD1 header")
     compact_sizes = (12, 24)  # The longer compact scope was used during calibration.
-    if expected not in (compact_sizes if profile == 19 else (1488,)) or visits > expected or len(raw) != HEADER.size + visits * ROW.size:
+    sizes = (24, 144) if family else (compact_sizes if profile == 19 else (1488,))
+    if ((family and profile != 19) or expected not in sizes or visits > expected or
+            len(raw) != HEADER.size + visits * ROW.size):
         raise ValueError("invalid MFD1 packet size")
 
     rows = []
@@ -74,7 +80,7 @@ def read(path):
             if warm and not ((row["flags"] | warm["flags"]) & ~16):
                 row["warm"] = warm["clocks"]
                 row["refill_excess"] = row["clocks"] - warm["clocks"]
-    return dict(path=str(path), mailbox=mailbox, profile=profile, flags=flags, expected=expected,
+    return dict(profile=profile, flags=flags, expected=expected,
                 visits=visits, origin=origin, ri=ri, targets=words[:2], values=words[2:], rows=[r for _, r in rows])
 
 

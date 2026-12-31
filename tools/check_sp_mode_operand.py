@@ -28,12 +28,14 @@ def delta(end, start):
     return (end - start) & 0xffffffff
 
 
-def decode(raw):
+def decode(raw, *, family=False):
     if len(raw) < HEADER.size:
         raise ValueError('Truncated MOP1 header')
     magic, version, profile, flags, expected, visits, origin, ri, *metadata = HEADER.unpack_from(raw)
     schedules = {(1, 0): 28, (1, 6): 1464, (1, 7): 1464, (2, 8): 1856, (2, 9): 1856, (2, 10): 112}
-    if (magic != 0x4d4f5031 or expected != schedules.get((version, profile)) or visits > expected or
+    scheduled = schedules.get((version, profile), 0)
+    valid_size = 0 < expected <= scheduled and profile in (0, 10) if family else expected == scheduled > 0
+    if (magic != 0x4d4f5031 or not valid_size or visits > expected or
             len(raw) != HEADER.size + visits * ROW.size):
         raise ValueError('Invalid MOP1 header or size')
     entry, targets, words = metadata[:4], metadata[4:7], metadata[7:10]
@@ -119,7 +121,9 @@ def main():
                 from .check_sp_mode_read import decode as decode_mode
             else:
                 from check_sp_mode_read import decode as decode_mode
-            report = decode_mode(raw)['operands']
+            report = decode_mode(raw).get('operands')
+            if report is None:
+                raise ValueError('No MOP1 component in this MRD1 packet. Decode #4079 or #4080 with check_mi_timing_rows.py.')
         else:
             report = decode(raw)
         if mailbox and (mailbox['id'], mailbox['parameter'], mailbox['status']) != (2504, report['profile'], 0):

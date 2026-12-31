@@ -1674,7 +1674,7 @@ ID | Test | Run | Registration
 2501 | boot.rdram-current-trials | [`accu_boot_current_test`](../tests/boot_rdram/guest.c#L62) | [`boot_probe.c`](../src/boot/boot_probe.c#L188)
 2502 | cpu.cache-index-tag-by-issuer | [`test`](../src/dcache/cache_index_tag.c#L243) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L318)
 2503 | cpu.sp-installed-ram-turnaround | [`test`](../src/sp/sp_ram_turnaround.c#L300) | [`sp_ram_turnaround.c`](../src/sp/sp_ram_turnaround.c#L393)
-2504 | memory.sp-installed-mode-read | [`mode_read`](../src/sp/sp_mode_read.c#L281) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L523)
+2504 | memory.sp-installed-mode-read | [`mode_read`](../src/sp/sp_mode_read.c#L349) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L505)
 2505 | pi.bulk-return-cadence (Count) | [`pbr_test`](../src/pi/pi_bulk_return_cadence.inc#L144) | [`pi_staging.c`](../src/pi/pi_staging.c#L559)
 2506 | pi.buffer-visible-prefix (Count) | [`pvp_test`](../src/pi/pi_buffer_visible_prefix.inc#L114) | [`pi_staging.c`](../src/pi/pi_staging.c#L561)
 2507 | pi.mi-equal-period (Count) | [`pep_test`](../src/pi/pi_mi_equal_period.inc#L157) | [`pi_staging.c`](../src/pi/pi_staging.c#L563)
@@ -1953,6 +1953,11 @@ ID | Test | Run | Registration
 4075 | cpu.cache-tag-posted-predecessor (CPU clocks) | [`cir_predecessor_test`](../src/dcache/cache_index_recovery.inc#L738) → [`cir_run`](../src/dcache/cache_index_recovery.inc#L629) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L321)
 4076 | cpu.cache-index-tag-cached-fetch-recovery (CPU clocks) | [`cir_cached_test`](../src/dcache/cache_index_recovery.inc#L743) → [`cir_run`](../src/dcache/cache_index_recovery.inc#L629) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L323)
 4077 | cpu.cache-index-tag-uncached-fetch-recovery (CPU clocks) | [`cir_ram_test`](../src/dcache/cache_index_recovery.inc#L748) → [`cir_run`](../src/dcache/cache_index_recovery.inc#L629) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L325)
+4078 | memory.mi-write-train-drain | [`mi_train_timing`](../src/sp/sp_mode_timing_rows.inc#L147) → [`mi_timing_row`](../src/sp/sp_mode_timing_rows.inc#L128) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L507)
+4079 | memory.mi-warm-cached-instruction-supply | [`mi_cached_timing`](../src/sp/sp_mode_timing_rows.inc#L148) → [`mi_timing_row`](../src/sp/sp_mode_timing_rows.inc#L128) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L508)
+4080 | memory.mi-sp-instruction-contention | [`mi_sp_timing`](../src/sp/sp_mode_timing_rows.inc#L149) → [`mi_timing_row`](../src/sp/sp_mode_timing_rows.inc#L128) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L510)
+4081 | memory.mi-uncached-rdram-instruction-supply | [`mi_uncached_timing`](../src/sp/sp_mode_timing_rows.inc#L150) → [`mi_timing_row`](../src/sp/sp_mode_timing_rows.inc#L128) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L511)
+4082 | memory.mi-cold-instruction-refill | [`mi_refill_timing`](../src/sp/sp_mode_timing_rows.inc#L151) → [`mi_timing_row`](../src/sp/sp_mode_timing_rows.inc#L128) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L513)
 
 ## 65500–65599
 

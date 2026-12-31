@@ -1,6 +1,7 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
+#include "report.h"
 #include "scratch_code.h"
 #include "sp_absent_mix_layout.h"
 #include "sp_mode_read_layout.h"
@@ -278,25 +279,18 @@ static void score_timing(volatile struct report *p, unsigned visits)
 #include "sp_mode_store_drain.inc"
 #include "sp_mode_instruction_demand.inc"
 
-static void mode_read(struct accu_result *result)
+static volatile struct report *mode_begin(struct accu_result *result, unsigned argument, bool repeat_guard)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
-        return;
+        return NULL;
     }
-    const unsigned argument = accu_test_argument();
-    const bool operand_sweep = argument == MOP_FORWARD || argument == MOP_REVERSE;
-    const bool consumer_sweep = argument >= MOP_USER_FORWARD && argument <= MOP_USER_COMPACT;
-    const bool train_sweep = argument >= MST_FORWARD && argument <= MST_COMPACT;
-    const bool drain_sweep = argument >= MWD_FORWARD && argument <= MWD_COMPACT;
-    const bool demand_sweep = argument >= MFD_FORWARD && argument <= MFD_COMPACT;
-    if ((operand_sweep || consumer_sweep || train_sweep || drain_sweep || demand_sweep || !argument) &&
-        (mi[0] & MI_REPEAT)) {
+    if (repeat_guard && (mi[0] & MI_REPEAT)) {
         accu_skip(result, ACCU_SKIP_BOOT_DEVICE_STATE);
-        return;
+        return NULL;
     }
     if (!accu_probe_claim_sp_video(result))
-        return;
+        return NULL;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     saved_mi = mi[0];
     owns_mi = false;
@@ -304,30 +298,19 @@ static void mode_read(struct accu_result *result)
     accu_probe_clear_buffers(PACKET, sizeof(*PACKET));
 
     volatile struct report *const p = UncachedAddr(PACKET);
-    volatile struct mrg_report *gaps = NULL;
-    volatile struct mrg_report *pairs = NULL;
-    struct mop_report *operands = NULL;
-    struct mop_report *consumers = NULL;
-    struct mst_report *trains = NULL;
-    struct mwd_report *drain = NULL;
-    struct mfd_report *demand = NULL;
     p->magic = MAGIC;
     p->version = 1;
-    p->profile = accu_test_argument();
-    const bool pair_sweep = p->profile == MRP_FORWARD || p->profile == MRP_REVERSE;
-    const bool sweep = operand_sweep || consumer_sweep || train_sweep || drain_sweep || demand_sweep || pair_sweep ||
-                       p->profile == MRG_FORWARD || p->profile == MRG_REVERSE;
-    const unsigned visits = p->profile == FULL ? VISITS : COMPACT_VISITS;
-    p->count = ISSUERS * visits * ARMS;
+    p->profile = argument;
+    p->count = ISSUERS * (argument == FULL ? VISITS : COMPACT_VISITS) * ARMS;
     if (!accu_probe_quiet_ntsc_video()) {
         p->flags = BAD_SETUP;
-        goto export;
+        return p;
     }
     p->before = devices();
 
     if (!quiet(&p->before) || (saved_mi & ~(0x7fu | MI_REPEAT | MI_UPPER))) {
         p->flags = BAD_SETUP;
-        goto export;
+        return p;
     }
     const uint32_t active_mi = saved_mi & 0x7f;
     owns_mi = true;
@@ -335,14 +318,59 @@ static void mode_read(struct accu_result *result)
     p->active_mi = mi[0];
     if (p->active_mi != active_mi) {
         p->flags = BAD_GATE;
-        goto export;
+        return p;
     }
     accu_install_code((void *)MIX_GATE_LAUNCH, accu_sp_mix_gate_launch, MIX_GATE_LAUNCH_BYTES);
 
-    if (!read_installed(&p->type_before, &p->mode_before, active_mi)) {
+    if (!read_installed(&p->type_before, &p->mode_before, active_mi))
         p->flags = BAD_SETUP;
+    return p;
+}
+
+static void mode_check_installed(volatile struct report *p)
+{
+    if (!read_installed(&p->type_after, &p->mode_after, p->active_mi) || p->type_before != p->type_after ||
+        ((p->mode_before ^ p->mode_after) & ~0x00c0c0c0u))
+        p->flags |= BAD_DATA;
+}
+
+static void mode_end(volatile struct report *p, bool measured)
+{
+    p->restored_mi = restore_mi();
+    p->after = devices();
+    if (p->restored_mi != saved_mi)
+        p->flags |= BAD_GATE;
+    if (measured && (!quiet(&p->after) || p->before.sp != p->after.sp || p->before.pc != p->after.pc ||
+                     p->before.ri_mode != p->after.ri_mode || p->before.ri_select != p->after.ri_select ||
+                     ((p->before.refresh ^ p->after.refresh) & ~REFRESH_BANK)))
+        p->flags |= BAD_SETUP;
+}
+
+static void mode_read(struct accu_result *result)
+{
+    const unsigned argument = accu_test_argument();
+    const bool operand_sweep = argument == MOP_FORWARD || argument == MOP_REVERSE;
+    const bool consumer_sweep = argument >= MOP_USER_FORWARD && argument <= MOP_USER_COMPACT;
+    const bool train_sweep = argument >= MST_FORWARD && argument <= MST_COMPACT;
+    const bool drain_sweep = argument >= MWD_FORWARD && argument <= MWD_COMPACT;
+    const bool demand_sweep = argument >= MFD_FORWARD && argument <= MFD_COMPACT;
+    const bool pair_sweep = argument == MRP_FORWARD || argument == MRP_REVERSE;
+    const bool sweep = operand_sweep || consumer_sweep || train_sweep || drain_sweep || demand_sweep || pair_sweep ||
+                       argument == MRG_FORWARD || argument == MRG_REVERSE;
+    volatile struct report *const p = mode_begin(result, argument,
+        operand_sweep || consumer_sweep || train_sweep || drain_sweep || demand_sweep || !argument);
+    if (!p)
+        return;
+    volatile struct mrg_report *gaps = NULL;
+    volatile struct mrg_report *pairs = NULL;
+    struct mop_report *operands = NULL;
+    struct mst_report *trains = NULL;
+    struct mwd_report *drain = NULL;
+    struct mfd_report *demand = NULL;
+    const unsigned visits = argument == FULL ? VISITS : COMPACT_VISITS;
+    const uint32_t active_mi = p->active_mi;
+    if (p->flags)
         goto export;
-    }
     if (sweep)
         goto measure_gaps;
 
@@ -364,9 +392,7 @@ static void mode_read(struct accu_result *result)
                     goto export;
             }
 
-    if (!read_installed(&p->type_after, &p->mode_after, active_mi) || p->type_before != p->type_after ||
-        ((p->mode_before ^ p->mode_after) & ~0x00c0c0c0u))
-        p->flags |= BAD_DATA;
+    mode_check_installed(p);
 measure_gaps:
     if (!p->flags && (!sweep || p->profile == MRG_FORWARD || p->profile == MRG_REVERSE) && p->profile != FULL) {
         gaps = (volatile void *)(p + 1);
@@ -379,61 +405,25 @@ measure_gaps:
         mrp_sweep(pairs, p->profile, active_mi, p->type_before, p->mode_before);
         pairs->before = p->before;
     }
-    if (!p->flags && (operand_sweep || (!p->profile && pairs && !pairs->flags))) {
-        operands = operand_sweep ? (void *)(p + 1) : (void *)((volatile char *)pairs + mrg_bytes(pairs));
-        mop_sweep(operands, p->profile, active_mi);
+    if (operand_sweep || consumer_sweep) {
+        operands = (void *)(p + 1);
+        mop_sweep(operands, argument, active_mi);
+    } else if (train_sweep) {
+        trains = (void *)(p + 1);
+        mst_sweep(trains, argument, active_mi);
+    } else if (drain_sweep) {
+        drain = (void *)(p + 1);
+        mwd_sweep(drain, argument, active_mi);
+    } else if (demand_sweep) {
+        demand = (void *)(p + 1);
+        mfd_sweep(demand, argument, active_mi);
     }
-    if (!p->flags && (consumer_sweep || (!argument && operands && !operands->flags))) {
-        consumers = consumer_sweep ? (void *)(p + 1) : (void *)((char *)operands + mop_bytes(operands));
-        mop_sweep(consumers, consumer_sweep ? argument : MOP_USER_COMPACT, active_mi);
-    }
-    if (!p->flags && (train_sweep || (!argument && consumers && !consumers->flags))) {
-        trains = train_sweep ? (void *)(p + 1) : (void *)((char *)consumers + mop_bytes(consumers));
-        if (!train_sweep && (uintptr_t)trains - (uintptr_t)p >
-            ACCU_probe_packet_BYTES - sizeof *trains - MST_COMPACT_ROWS * sizeof(struct mst_row)) {
-            p->flags |= BAD_SETUP;
-            trains = NULL;
-        } else
-            mst_sweep(trains, train_sweep ? argument : MST_COMPACT, active_mi);
-    }
-    if (!p->flags && (drain_sweep || (!argument && trains && !trains->flags))) {
-        drain = drain_sweep ? (void *)(p + 1) : (void *)((char *)trains + mst_bytes(trains));
-        if (!drain_sweep && (uintptr_t)drain - (uintptr_t)p >
-            ACCU_probe_packet_BYTES - sizeof *drain - MWD_COMPACT_ROWS * sizeof(struct mwd_row)) {
-            p->flags |= BAD_SETUP;
-            drain = NULL;
-        } else
-            mwd_sweep(drain, drain_sweep ? argument : MWD_COMPACT, active_mi);
-    }
-    if (!p->flags && (demand_sweep || (!argument && drain && !drain->flags))) {
-        demand = demand_sweep ? (void *)(p + 1) : (void *)((char *)drain + mwd_bytes(drain));
-        if (!demand_sweep && (uintptr_t)demand - (uintptr_t)p >
-            ACCU_probe_packet_BYTES - sizeof *demand - MFD_COMPACT_ROWS * sizeof(struct mfd_row)) {
-            p->flags |= BAD_SETUP;
-            demand = NULL;
-        } else
-            mfd_sweep(demand, demand_sweep ? argument : MFD_COMPACT, active_mi,
-                      demand_sweep ? NULL : &drain->origin);
-    }
-    if (operands || consumers || trains || drain || demand) {
-        if (!read_installed(&p->type_after, &p->mode_after, active_mi) || p->type_before != p->type_after ||
-            ((p->mode_before ^ p->mode_after) & ~0x00c0c0c0u))
-            p->flags |= BAD_DATA;
-    }
+    if (operands || trains || drain || demand)
+        mode_check_installed(p);
 export:
-    p->restored_mi = restore_mi();
-    p->after = devices();
-    if (p->restored_mi != saved_mi)
-        p->flags |= BAD_GATE;
-    if ((p->complete == p->count || gaps || pairs || operands || consumers || trains || drain || demand) &&
-        (!quiet(&p->after) || p->before.sp != p->after.sp || p->before.pc != p->after.pc ||
-         p->before.ri_mode != p->after.ri_mode || p->before.ri_select != p->after.ri_select ||
-         ((p->before.refresh ^ p->after.refresh) & ~REFRESH_BANK)))
-        p->flags |= BAD_SETUP;
+    mode_end(p, p->complete == p->count || gaps || pairs || operands || trains || drain || demand);
 
-    if (!p->flags && !sweep && (!gaps || !gaps->flags) && (!pairs || !pairs->flags) &&
-        (!operands || !operands->flags) && (!consumers || !consumers->flags) && (!trains || !trains->flags) &&
-        (!drain || !drain->flags) && (!demand || !demand->flags))
+    if (!p->flags && !sweep && (!gaps || !gaps->flags) && (!pairs || !pairs->flags))
         score_timing(p, visits);
     if (gaps) {
         gaps->after = p->after;
@@ -454,12 +444,6 @@ export:
         if (!operands->flags)
             mop_score(operands);
         p->flags |= operands->flags;
-    }
-    if (consumers) {
-        consumers->flags |= p->flags & (BAD_SETUP | BAD_GATE);
-        if (!consumers->flags)
-            mop_score(consumers);
-        p->flags |= consumers->flags;
     }
     if (trains) {
         trains->flags |= p->flags & (BAD_SETUP | BAD_GATE);
@@ -485,22 +469,20 @@ export:
         accu_probe_capture(ID, drain, mwd_bytes(drain));
     } else if (train_sweep && trains) {
         accu_probe_capture(ID, trains, mst_bytes(trains));
-    } else if (consumer_sweep && consumers) {
-        accu_probe_capture(ID, consumers, mop_bytes(consumers));
-    } else if (operand_sweep && operands) {
+    } else if (operands) {
         accu_probe_capture(ID, operands, mop_bytes(operands));
     } else if (pair_sweep && pairs) {
         accu_probe_capture(ID, (const void *)pairs, mrg_bytes(pairs));
     } else if (sweep && gaps) {
         accu_probe_capture(ID, (const void *)gaps, mrg_bytes(gaps));
     } else {
-        /* Keep the legacy Default packet shape. Selectors A, D, 10 and 13
-           export the compact samples independently. */
         accu_probe_capture(ID, (const void *)p, sizeof *p + (gaps ? mrg_bytes(gaps) : 0) +
-                           (pairs ? mrg_bytes(pairs) : 0) + (operands ? mop_bytes(operands) : 0));
+                           (pairs ? mrg_bytes(pairs) : 0));
     }
     accu_exact_scored(result, p->flags, BAD_TIMING);
 }
+
+#include "sp_mode_timing_rows.inc"
 
 static const struct accu_parameter_range ranges[] = {
     {FULL, FULL, 1, "Both RI launch offsets"},
@@ -522,5 +504,12 @@ const struct accu_test_meta accu_meta_2504 = {.parameters = &parameters};
 ACCU_TEST_TABLE(accu_sp_mode_read_tests) = {
     {ID, "memory.sp-installed-mode-read", mode_read, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI,
      .meta = &accu_meta_2504},
+    {MI_TRAIN_ID, "memory.mi-write-train-drain", mi_train_timing, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {MI_CACHED_ID, "memory.mi-warm-cached-instruction-supply", mi_cached_timing,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {MI_SP_ID, "memory.mi-sp-instruction-contention", mi_sp_timing, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {MI_UNCACHED_ID, "memory.mi-uncached-rdram-instruction-supply", mi_uncached_timing,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {MI_REFILL_ID, "memory.mi-cold-instruction-refill", mi_refill_timing, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {0},
 };
