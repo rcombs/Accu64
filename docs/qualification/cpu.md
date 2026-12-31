@@ -11341,3 +11341,54 @@ by 96 expanded or 12 Default sham visits per sink.
 
 The scope archive is indexed by
 `tag-posted-predecessor-36b70ba44f20-scoped`.
+
+## SBB1 SP post publication across a DMA source boundary
+
+SBB1 #4110 qualified on the original NTSC console with an Expansion Pak,
+a direct SummerCart64 boot and the standard neutral fixture. The menu
+Default row passed all 384 visits and took 183.237 ms through test end.
+Its guarded DPC origin, RI BANK bracket, fixed first PC, Count halves,
+and same-page prime are the same in the compact and expanded paths.
+
+The fixed-source reciprocals sweep three tail lengths and a within-page
+alignment control. The boundary reciprocals sweep placements 64 and 96
+bytes before a 2 KiB source boundary at fixed and shortened lengths.
+Each opening phase's exact A/B publication edge and both independent
+BUSY edges matched in opposite orders.
+
+| DMA source | Length | First runway with A and B | First-slot BUSY clear | Third-slot BUSY clear |
+| --- | ---: | --- | --- | --- |
+| `0x246010` | 320 | 40/39/40 | 83/84/84 | 40/39/40 |
+| `0x246010` | 288 | 40/39/40 | 77/78/78 | 40/39/40 |
+| `0x246010` | 352 | 40/39/40 | 89/90/90 | 40/39/40 |
+| `0x246040` | 320 | 40/39/40 | 83/84/84 | 40/39/40 |
+| `0x2467c0` | 320 | 37/36/37 | 92/93/93 | 37/36/37 |
+| `0x2467c0` | 256 | 37/36/37 | 80/81/81 | 37/36/37 |
+| `0x2467a0` | 320 | 41/41/42 | 91/92/91 | 41/41/42 |
+| `0x2467a0` | 288 | 41/41/42 | 85/86/85 | 41/41/42 |
+
+Values are CPU-clock runways in opening residues 0, 1, and 2. At
+fixed source, final length changes move the first-slot BUSY edge six
+clocks per 32 bytes. The A/B and third-slot BUSY edges follow source
+placement. This distinguishes early source geometry from total transfer
+duration. Individual grants remain observational, as do SP_STATUS
+read duration and IO_FULL. The third-slot reader can wait behind A
+and the interposed RDRAM write.
+
+Parameters 1 and 2 each passed 1,614 visits. Parameters 3 and 4
+each passed 1,590 visits. Legacy SIG1 /0, /1 and /3 passed all
+3,792 visits and matched the archived scored fields. Fourteen absolute
+status returns differed in the unprimed legacy SIG1 arm. The BUSY
+states and matched placement costs stayed identical.
+
+On the compact path the replay of the compiled score rejects the legacy
+publication curve in 32 of 150 DMA pair visits and the final-tail model
+in 36 of 72 visits that change the total at a fixed source. In the
+expanded boundary sweeps the legacy curve fails in 56 of 420 DMA pair
+visits per order. The one-clock issue delay fails all 168 compact
+store visits and all 696 or 684 store visits per expanded order.
+Independent BUSY checks reject either one-clock edge shift in the
+corresponding status-only visits. The archive records exact counts,
+valid replay controls, guard checks, ROMs, and raw packets.
+
+[Scoped qualification](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-post-packet-boundary-675b26ffe09b-scoped/README.md>)
