@@ -112,7 +112,7 @@ static void spln_visit(struct spln_packet *p, unsigned lead, unsigned f, unsigne
         for (unsigned word = 0; word < SPLN_WORDS; ++word)
             spln_window(placement, bank)[word] = spln_seed(placement, bank, word);
     sdp_prepare_dma(p->local);
-    sdp_acquire(&r->sample, p->local, p->origin, lead, phase, f,
+    sdp_acquire(&r->sample, p->local, p->origin, lead, phase, f, DMA_MAX,
                 f < SPLN_STATUS_FORMS, (struct sdp_peer){0});
     if (r->sample.end_status & DMA_FLAGS)
         return;

@@ -195,3 +195,6 @@ accu_spp_peer_load:
 accu_spln_data:
     move    $v0,$s5
     move    $v1,$s4
+    .globl accu_sdr_write_offer
+accu_sdr_write_offer:
+    sw      $a1,12($a0)           /* SDP follow-up: SP_WR_LEN. */

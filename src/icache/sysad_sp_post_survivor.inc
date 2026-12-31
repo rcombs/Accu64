@@ -67,12 +67,11 @@ _Static_assert(sizeof SDP_PACKET + 64 <= ACCU_probe_packet_BYTES &&
 
 extern const uint32_t accu_sdp_first_data[], accu_sdp_last_data[], accu_sdp_ops[];
 
-static void sdp_install(bool dma, const struct sdp_form *form, unsigned bytes)
+static void sdp_install_offer(uint32_t offer, const struct sdp_form *form, unsigned bytes)
 {
     uint32_t image[ACCU_grant_release_code_BYTES / 4];
     memcpy(image, accu_sip_start, bytes);
-    if (!dma)
-        image[accu_sip_offer - accu_sip_start] = 0;
+    image[accu_sip_offer - accu_sip_start] = offer;
     image[accu_sdp_first_data - accu_sip_start] = accu_sdp_ops[0];
     image[accu_sdp_last_data - accu_sip_start] = accu_sdp_ops[1];
 
@@ -89,6 +88,11 @@ static void sdp_install(bool dma, const struct sdp_form *form, unsigned bytes)
             slots[form->last_slot] = accu_sdp_ops[3] | form->last_bank * SDP_IMEM;
     }
     install_cut(image, slots + 4, bytes);
+}
+
+static void sdp_install(bool dma, const struct sdp_form *form, unsigned bytes)
+{
+    sdp_install_offer(dma ? *accu_sip_offer : 0, form, bytes);
 }
 
 static volatile uint32_t *sdp_bank(unsigned bank)
@@ -111,11 +115,16 @@ static void sdp_prepare_dma(unsigned local)
     (void)sp[4];
 }
 
-static void sdp_prepare(unsigned local)
+static void sdp_prepare_posts(void)
 {
     for (unsigned bank = 0; bank < 2; ++bank)
         for (unsigned lane = 0; lane < 5; ++lane)
             sdp_bank(bank)[lane] = sdp_seed(bank, lane);
+}
+
+static void sdp_prepare(unsigned local)
+{
+    sdp_prepare_posts();
     *words(SIP_RAM) = seed(0x404);
     sdp_prepare_dma(local);
 }
@@ -146,13 +155,16 @@ static void sdp_read_ram(struct sdp_row *r, const struct sdp_form *form)
 }
 
 static void sdp_acquire(struct sdp_sample *r, unsigned local, unsigned origin,
-                        unsigned lead, unsigned phase, unsigned form, bool status, struct sdp_peer peer)
+                        unsigned lead, unsigned phase, unsigned form, unsigned dma_bytes,
+                        bool status, struct sdp_peer peer)
 {
     const bool dma = lead != SDP_NO_DMA;
     const unsigned runway = dma ? lead : 0;
+    /* The address reads expose the old DMA cursors until the new offer.
+       A sham preserves them, while an active transfer reaches its end. */
     const uint32_t begin_mem = sp[0], begin_dram = sp[1];
     LIVE = (struct live){.origin = origin, .phase = phase,
-        .runway = pc(accu_sip_open) - 4 * runway, .length = DMA_MAX - 1,
+        .runway = pc(accu_sip_open) - 4 * runway, .length = dma_bytes - 1,
         .peer_addr = peer.addr, .peer_data = peer.data};
     ((void (*)(struct live *))SIP_CODE)(&LIVE);
 
@@ -187,8 +199,8 @@ static void sdp_acquire(struct sdp_sample *r, unsigned local, unsigned origin,
     if (LIVE.bad_tags)
         r->flags |= BAD_CACHE;
     if ((r->end_status & (HALT | DMA_FLAGS)) != HALT ||
-        r->end_mem != (dma ? local + DMA_MAX : begin_mem) ||
-        r->end_dram != (dma ? (DMA_SOURCE & PHYS_MASK) + DMA_MAX : begin_dram))
+        r->end_mem != (dma ? local + dma_bytes : begin_mem) ||
+        r->end_dram != (dma ? (DMA_SOURCE & PHYS_MASK) + dma_bytes : begin_dram))
         r->flags |= BAD_DMA;
     if (status && (r->value & (HALT | 8)) != HALT)
         r->flags |= BAD_RETURN;
@@ -200,7 +212,7 @@ static void sdp_visit(struct sdp_packet *p, unsigned lead, unsigned f, unsigned 
     struct sdp_row *const r = &p->rows[p->count++];
     memset(r, 0, sizeof *r);
     sdp_prepare(p->local);
-    sdp_acquire(&r->sample, p->local, p->origin, lead, phase, f,
+    sdp_acquire(&r->sample, p->local, p->origin, lead, phase, f, DMA_MAX,
                 form->posts == SDP_STATUS, (struct sdp_peer){0});
     if (!(r->sample.end_status & DMA_FLAGS)) {
         sdp_read_posts(r, form);
