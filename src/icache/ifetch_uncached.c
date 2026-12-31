@@ -827,6 +827,7 @@ const struct accu_test_meta accu_meta_1457 = {
 #include "ifetch_sp_store_return.inc"
 #include "ifetch_sp_odd_return.inc"
 #include "ifetch_sp_count_publication.inc"
+#include "ifetch_sp_local_walk.inc"
 
 ACCU_TEST_TABLE(accu_ifetch_uncached_tests) = {
     ACCU_ON_DEMAND(ACCU_IFETCH_UNCACHED, "cpu.ifetch-uncached", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1457),
@@ -835,6 +836,10 @@ ACCU_TEST_TABLE(accu_ifetch_uncached_tests) = {
     {SOR_ID, "pi.odd-latency-sp-return (CPU clocks)", sor_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4055},
     {SCP_ID, "cpu.sp-store-count-publication (CPU clocks)", scp_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
+    {SLW_DMEM_ID, "cpu.sp-local-walk-dmem (CPU clocks)", slw_dmem,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
+    {SLW_IMEM_ID, "cpu.sp-local-walk-imem (CPU clocks)", slw_imem,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
     {0},
 };
