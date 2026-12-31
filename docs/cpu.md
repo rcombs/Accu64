@@ -3093,6 +3093,59 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sig1.z64 4107 1
 python3 -B tools/decode_sp_post_interleaved.py forward/mailbox.bin
 ```
 
+### RSP-local BUSY during the CPU post pair
+
+AOW1 (#4109) extends the interleaved post experiment with a resident
+scalar RSP witness. The copied CPU sampler brackets SP release and
+the 320-byte incoming DMA offer after the same RI BANK edge and
+checked RDRAM prime. The A, gap and B instruction addresses stay
+fixed. Both posts target DMEM to keep the executing IMEM bank out of
+the crossover. Every gap arm shares the prime at physical
+`0x1b0a10`. The RAM stores target `0x1b0a00` and `0x1b1200`.
+The other gaps are NOP and a stopped-VI compare write.
+
+The RSP folds 64 local DMA_BUSY reads into two scalar registers at
+four instruction slots per sample. The dry program uses a scalar
+zero in the same slots. The parked control writes SET_HALT in the
+same CPU release slot. Each has visits with and without the CPU
+posts. The worker stores its two histories and report guards in
+DMEM after the sampled window. BREAK then raises a sticky MI.SP
+interrupt with CPU interrupts masked. The CPU brackets that marker
+after the timed post train and acknowledges it after the sample.
+
+Use the independent release and offer brackets when comparing RSP
+instruction slots. The terminal IRQ checks total worker progress.
+It does not timestamp each local COP0 read. The CPU post aperture
+and the final local words are retained separately from RSP progress.
+
+At leads 32 and 38, the RAM gap prolongs the local BUSY history
+with or without the CPU posts. With posts enabled, that longer
+history disappears when A begins to survive at lead 39 or 40.
+With posts disabled it persists through 48. Both RAM placements
+show the same change, and at 56 the RAM and NOP histories converge
+within the sampling resolution. The CPU publication map agrees
+across the parked, dry, and observing modes. The dry versus
+observing IRQ brackets overlap, leaving smaller worker timing
+differences unresolved.
+
+Selectors 1 and 2 cover the full matrix in reciprocal order.
+Default samples the quiet control, both sides of the publication
+edge, and the early and late RAM gaps. The ROM scores the exact
+local words and issue clocks, the BUSY run shape and qualified
+offer-relative offsets, and the presence of a two-sided terminal
+marker bracket. Keep the index-to-Count conversion separate from
+an exact estimate of the internal DMA retirement clock.
+
+The [RSP Programmer's Guide, pp. 43, 82, 96](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=43)
+documents the MFC0 load-use spacing, DMA_BUSY and the single-ported
+local banks. The [VR4300 User's Manual, §§12.6–7](https://hack64.net/docs/VR43XX.pdf#page=309)
+describes the external CPU write and read protocols.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 aow1.z64 4109 1
+python3 -B tools/decode_sp_post_witness.py forward/mailbox.bin
+```
+
 ### Which SP write survives a DMA overlap
 
 **SDP1 #4103** uses SIP1's cached offer and 320-byte DMA into
