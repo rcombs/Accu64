@@ -2872,6 +2872,47 @@ python3 -B tools/check_sysad_mi_read_reply.py --check forward/mailbox.bin
 
 [Original-console qualification](qualification/cpu.md#mrr1-mi-local-read-reply-cadence)
 
+### SP DMA competition with a clean D-cache fill
+
+**SRC1 #4092–#4094** uses the warmed SRW1 CPU worker and primes the
+same two RDRAM rows before every visit. The guarded DPC origin
+selects the CPU/RCP phase of the RSP release. An ordered SP_STATUS
+readback and cached runway separate that release from the demand
+at `0x801a63a0`. The RSP enters at different points in a NOP runway
+to vary the offer of a single eight-byte SP DMA at one fixed
+`MTC0 SP_RD_LEN` PC. The same-row and disjoint-bank DMA sources carry
+the same payload. Shams start the same RSP program with the write
+slot replaced by a NOP.
+
+| Row | Observation |
+| --- | --- |
+| #4092 | The first dependent use of any of the four LW words in a clean 16-byte D-cache fill. A resident hit uses the same instruction slots. |
+| #4093 | An independent MI_VERSION successor or an immediately dependent read of the next word in the same line. Each has its own absolute sham clock and signed DMA excess. |
+| #4094 | A local RSP SP_DMA_BUSY sample at a specified slot after the offer. The CPU makes either the clean miss or an ALU sham. Independent visits bracket the final busy slot in both arms. |
+
+Both Count triplets identify the actual half-clock positions. The
+ROM also checks the RSP release triplet, overlapping RI BANK
+brackets, the D-cache tags before and after each miss or hit,
+the warmed code tags, every loaded value, and the DMA payload
+and its DMEM guards. RI and SP MMIO remain quiet through the last
+scored tap. VI is stopped after an empty field, and refresh
+stays enabled. CPU successor measurements have no SP_BUSY polling.
+
+Selectors 1 and 2 run reciprocal traversals. Default samples
+the start and end of the CPU delay window, both banks, a resident
+hit, and the later SP completion window. The two windows identify
+observable competition and its direction for this schedule.
+The individual SysAD return-word presentation and EValid
+transitions are outside the software observations.
+[VR4300 User's Manual §12.6.8](https://hack64.net/docs/VR43XX.pdf#page=317)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 src-first.z64 4092 1
+python3 -B tools/check_sysad_refill_compete.py forward/mailbox.bin reverse/mailbox.bin
+```
+
+[Original-console qualification](qualification/cpu.md#src1-clean-fill-and-sp-dma-competition)
+
 ### RDRAM row turns and the next CPU read
 
 **#4063 SRT1** uses the SWR1 cache-warmed sampler, including the same
