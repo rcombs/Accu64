@@ -2841,6 +2841,33 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sp-owner.z64 1457 188
 python3 -B tools/check_ifetch_sp_owner.py --check mailbox.bin
 ```
 
+#### Halted SP instruction fetch during DMA
+
+SDF1 (#1457 selectors `0x18a` and `0x18b`) enters an 8- or
+24-instruction prefix in halted SP DMEM or IMEM from a fixed hot
+KSEG0 caller. A single 320- or 1,536-byte DMA runs into or out of a
+guarded region in either SP bank. The code and the independent local
+LW target are outside both transfer spans. An idle arm issues a
+same-value `SP_MEM_ADDR` store in the same slot as the length write.
+The other controls execute a hot cached sequence with or without an
+uncached SP-local LW.
+
+The guarded DPC origin and rising RI BANK bracket anchor the offer.
+The separate-offer path varies a register-only lead before the jump.
+Another visit puts the length write in the entry jump's delay slot.
+The packet keeps the actual entry and return Count triplets, a Count
+tap from the first fetched instruction, and a bracket around the
+first post-return read of `SP_DMA_BUSY`. The caller leaves RI alone
+until the transfer drains. The ROM checks the return marker, full
+payload and guards, terminal DMA cursors, and restoration.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-dma-fetch.z64 1457 18a
+python3 -B tools/check_ifetch_sp_dma_port.py mailbox.bin --check
+```
+
+[Original-console qualification](qualification/memory-map.md#sdf1-sp-instruction-fetch-during-dma)
+
 #### Uncached control writes and dependent Count consumers
 
 SCE1 version 2 extends cold #1457 with four reciprocal pairs.

@@ -488,6 +488,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_sp_incoming.inc"
 #include "ifetch_dmem_copy.inc"
 #include "ifetch_sp_owner.inc"
+#include "ifetch_sp_dma_port.inc"
 #include "ifetch_instruction_latch.inc"
 #include "ifetch_instruction_replacement.inc"
 
@@ -503,6 +504,10 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
+    if (parameter == SDP_FORWARD || parameter == SDP_REVERSE) {
+        sdp_run(result, parameter);
+        return;
+    }
     if (parameter == OWNER_FORWARD || parameter == OWNER_REVERSE) {
         owner_run(result, parameter);
         return;
@@ -804,6 +809,7 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SOA_CUT_FORWARD, SOA_CUT_REVERSE, 1, "SOA1 equal-prefix store and instruction cuts"},
     {SIL_FORWARD, SIL_REVERSE, 1, "SIL1 uncached instruction word replacement"},
     {OWNER_FORWARD, OWNER_REVERSE, 1, "SPO1 halted SP fetch under nontransferring RCP state"},
+    {SDP_FORWARD, SDP_REVERSE, 1, "SDF1 halted SP fetch during a disjoint DMA"},
     {SIL2_RAM_FORWARD, SIL2_RAM_REVERSE, 1, "SIL2 RDRAM instruction replacement and redirect control"},
     {SIL2_DMEM_FORWARD, SIL2_DMEM_REVERSE, 1, "SIL2 DMEM instruction replacement and redirect"},
     {SIL2_IMEM_FORWARD, SIL2_IMEM_REVERSE, 1, "SIL2 IMEM instruction replacement and redirect"},
