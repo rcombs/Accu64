@@ -37,7 +37,7 @@
     mfc0    \third,$9
     .endm
 
-    .macro srw_image image,end,store,early,late,fill=0,victim=0,base=SRW_CODE,opening=SRW_OPEN_OFF,width=0,release=0,settle=0,fetch=0
+    .macro srw_image image,end,store,early,late,fill=0,victim=0,base=SRW_CODE,opening=SRW_OPEN_OFF,width=0,release=0,settle=0,fetch=0,reply=0
 \image:
     lw      $a3,SRW_PHASE($a0)
     lw      $a1,SRW_SINK($a0)
@@ -283,7 +283,27 @@ accu_srv_prime_address:
 .Lopening\@:
     srw_stamp $t1,$t2,$t3
 
-    .if \settle
+    .if \reply
+    /* Keep the first SRW1 read PC and the closing triplet. The
+       patched loads and ALU shams retire into four distinct GPRs. */
+    .rept MRR_FIRST_SLOT-7
+    addiu   $t0,$t0,1
+    .endr
+\store:
+    .rept MRR_TRAIN_SLOTS
+    addiu   $t0,$t0,1
+    .endr
+\early:
+    .rept SRW_ALU_CLOCKS-MRR_FIRST_SLOT-MRR_TRAIN_SLOTS-4
+    addiu   $t0,$t0,1
+    .endr
+    or      $t8,$t8,$zero
+    or      $a1,$a1,$zero
+    or      $a3,$a3,$zero
+    or      $v1,$v1,$zero
+\late:
+    srw_stamp $t4,$t5,$t6
+    .elseif \settle
 \store:
     or      $t8,$zero,$zero
     .rept SRQ_DEMAND-8
@@ -332,6 +352,8 @@ accu_srd_record:
     /* Retain the first result without coupling it to either later offer. */
     or      $t8,$t8,$zero
     srw_stamp $t4,$t5,$t6
+    .endif
+    .if !\settle && !\release
     .if (. - .Lopening\@ + 31) / 32 != SRW_TAG_LINES
     .error "SRW1 tag coverage"
     .endif
@@ -351,7 +373,13 @@ accu_srx_post:
     nop
     .endif
     sw      $t8,SRW_VALUE($a0)
+    .if \reply
+    sw      $a1,SRW_VALUE+4($a0)
+    sw      $a3,MRR_TAIL($a0)
+    sw      $v1,MRR_TAIL+4($a0)
+    .else
     sw      $v0,SRW_VALUE+4($a0)
+    .endif
 
     mfc0    $t6,$28
     mfc0    $t7,$29
@@ -442,6 +470,28 @@ accu_srv_return:
     .endm
 
     srw_image accu_srw_image,accu_srw_end,accu_srw_store,accu_srw_early,accu_srw_late
+    .globl accu_mrr_image, accu_mrr_end, accu_mrr_first, accu_mrr_close
+    srw_image accu_mrr_image,accu_mrr_end,accu_mrr_first,.Lmrr_drain,accu_mrr_close,reply=1
+
+    .macro mrr_ops dest
+    or      \dest,$zero,$zero
+    lw      \dest,0($v0)
+    lw      \dest,0($a2)
+    .endm
+    .globl accu_mrr_ops, accu_mrr_addresses, accu_mrr_consume
+accu_mrr_ops:
+    mrr_ops $t8
+    mrr_ops $a1
+    mrr_ops $a3
+    mrr_ops $v1
+accu_mrr_addresses:
+    andi    $a2,$a1,4
+    andi    $a2,$t8,4
+    addu    $a2,$v0,$a2
+accu_mrr_consume:
+    or      $a1,$a1,$zero
+    .balign 32
+
     srw_image accu_srf_image,accu_srf_end,accu_srf_store,accu_srf_early,accu_srf_late,1
     srw_image accu_srv_image,accu_srv_end,accu_srv_store,accu_srv_early,accu_srv_late,1,1,SRV_CODE,SRV_OPEN_OFF
     srw_image accu_srx_image,accu_srx_end,accu_srx_store,accu_srx_early,accu_srx_late,1,0,SRV_CODE,SRV_OPEN_OFF,1

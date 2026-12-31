@@ -1102,8 +1102,16 @@ static const struct accu_parameter_range ranges[] = {
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4062 = {.parameters = &parameters};
 
+#include "sysad_mi_read_reply.inc"
+
 ACCU_TEST_TABLE(accu_sysad_read_write_tests) = {
     {ID, "cpu.read-to-store-handback (CPU clocks)", sysad_read_write,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4062},
+    {MRR_TRAIN_ID, "cpu.mi-read-reply-train (CPU clocks)", mrr_train,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4089},
+    {MRR_DEPENDENT_ID, "cpu.mi-read-reply-address-use (CPU clocks)", mrr_dependent,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4090},
+    {MRR_ENDPOINT_ID, "cpu.mi-read-reply-sp-successor (CPU clocks)", mrr_endpoint,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4091},
     {0},
 };

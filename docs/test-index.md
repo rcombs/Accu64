@@ -1938,7 +1938,7 @@ ID | Test | Run | Registration
 4058 | cpu.imem-watch-return-brackets (Count) | [`ipl_watch_return`](../src/boot/ipl_watch_return.c#L316) | [`ipl_watch_return.c`](../src/boot/ipl_watch_return.c#L411)
 4059 | si.direct-word-loop-release (Count) | [`si_loop_release`](../src/si/si_loop_release.c#L341) | [`si_loop_release.c`](../src/si/si_loop_release.c#L443)
 4061 | cpu.store-width-to-read (CPU clocks) | [`sysad_width_read`](../src/icache/sysad_width_read.c#L423) | [`sysad_width_read.c`](../src/icache/sysad_width_read.c#L509)
-4062 | cpu.read-to-store-handback (CPU clocks) | [`sysad_read_write`](../src/icache/sysad_read_write.c#L955) | [`sysad_read_write.c`](../src/icache/sysad_read_write.c#L1106)
+4062 | cpu.read-to-store-handback (CPU clocks) | [`sysad_read_write`](../src/icache/sysad_read_write.c#L955) | [`sysad_read_write.c`](../src/icache/sysad_read_write.c#L1108)
 4063 | cpu.rdram-row-turn-to-read (CPU clocks) | [`sysad_row_turn`](../src/icache/sysad_row_turn.c#L337) | [`sysad_row_turn.c`](../src/icache/sysad_row_turn.c#L392)
 4064 | cpu.posted-store-sync-return (CPU clocks) | [`sysad_sync_return`](../src/dcache/sysad_sync_return.inc#L258) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L332)
 4065 | si.pif.cached-saved-word-turn | [`si_cached_turn`](../src/si/si_cached_turn.inc#L144) | [`si_loop_release.c`](../src/si/si_loop_release.c#L445)
@@ -1964,6 +1964,9 @@ ID | Test | Run | Registration
 4086 | cpu.sp-local-immediate-store (CPU clocks) | [`sli_test`](../src/icache/ifetch_sp_immediate.inc#L212) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L846)
 4087 | si.pif-locked-word-chain (CPU clocks) | [`pch_test`](../src/memory/pif_word_chain.inc#L179) | [`pif_word_chain.inc`](../src/memory/pif_word_chain.inc#L264)
 4088 | cpu.sp-store-branch-distance (CPU clocks) | [`sbd_test`](../src/icache/ifetch_sp_branch_distance.inc#L223) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L848)
+4089 | cpu.mi-read-reply-train (CPU clocks) | [`mrr_train`](../src/icache/sysad_mi_read_reply.inc#L172) → [`mrr_test`](../src/icache/sysad_mi_read_reply.inc#L123) | [`sysad_read_write.c`](../src/icache/sysad_read_write.c#L1110)
+4090 | cpu.mi-read-reply-address-use (CPU clocks) | [`mrr_dependent`](../src/icache/sysad_mi_read_reply.inc#L173) → [`mrr_test`](../src/icache/sysad_mi_read_reply.inc#L123) | [`sysad_read_write.c`](../src/icache/sysad_read_write.c#L1112)
+4091 | cpu.mi-read-reply-sp-successor (CPU clocks) | [`mrr_endpoint`](../src/icache/sysad_mi_read_reply.inc#L174) → [`mrr_test`](../src/icache/sysad_mi_read_reply.inc#L123) | [`sysad_read_write.c`](../src/icache/sysad_read_write.c#L1114)
 
 ## 65500–65599
 

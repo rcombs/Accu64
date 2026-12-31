@@ -1809,6 +1809,9 @@
     {"id": 4086, "name": "cpu.sp-local-immediate-store (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4087, "name": "si.pif-locked-word-chain (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4088, "name": "cpu.sp-store-branch-distance (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4089, "name": "cpu.mi-read-reply-train (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4090, "name": "cpu.mi-read-reply-address-use (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4091, "name": "cpu.mi-read-reply-sp-successor (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

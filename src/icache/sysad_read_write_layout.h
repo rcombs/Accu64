@@ -82,4 +82,8 @@
 #define SRI_I_AFTER     (SRI_I_BEFORE + 8)
 #define SRI_REDIRECT_TAP (SRI_I_AFTER + 8)
 
+#define MRR_FIRST_SLOT  (SRW_STORE_SLOT - 1)
+#define MRR_TRAIN_SLOTS 13
+#define MRR_TAIL        ((SRI_REDIRECT_TAP + 11) & -8)
+
 #endif
