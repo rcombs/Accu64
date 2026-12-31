@@ -35,6 +35,9 @@ PORT_PATTERNS = tuple(f"{'d' * length}-{shift}" for length in (2, 3, 4) for shif
     "split-0", "split-2", "same-index", "alternating-index",
 )
 PORTS = tuple(f"{issuer}-port-{pattern}" for issuer in ("dmem", "imem", "kseg1", "cached") for pattern in PORT_PATTERNS)
+PREDECESSORS = tuple(f"{issuer}-fixed-{sink}-{gap}"
+                     for issuer in ("dmem", "imem", "cached") for gap in (0, 1, 2, 4)
+                     for sink in ("none", "ram", "mask", "hit"))
 BUS = (
     "control", "h_start", "v_start", "current", "sp_status", "sp_full", "sp_busy",
     "ai_status", "ai_len", "dp_status", "pi_status", "si_status", "ri",
@@ -47,19 +50,24 @@ def inner_span(row):
     return (stop - start) & 0xffffffff
 
 
+def valid_timing(row):
+    return row["clocks"] != 0 and not (row["flags"] & ~BAD_TIMING)
+
+
 def capture(path):
     raw = path.read_bytes()
     mailbox = None
     if raw[:4] != b"CIR1":
         mailbox, raw = decode(raw)
-        if mailbox["id"] != 4074:
-            raise ValueError("expected a #4074 mailbox")
+        if mailbox["id"] not in (4074, 4075, 4076, 4077):
+            raise ValueError("expected a CIR1 mailbox (#4074–#4077)")
     head = HEADER.unpack_from(raw)
-    wire = TRAIN_ROW if head[1] in (3, 4) else ROW
-    if (head[0] != b"CIR1" or head[1] not in (1, 2, 3, 4) or head[2] != wire.size
+    wire = TRAIN_ROW if head[1] in (3, 4, 5) else ROW
+    if (head[0] != b"CIR1" or head[1] not in (1, 2, 3, 4, 5) or head[2] != wire.size
             or len(raw) != HEADER.size + head[3] * wire.size):
         raise ValueError("invalid CIR1 header or size")
-    groups = (GROUPS, GROUPS + SPACING, GROUPS + SPACING + TRAINS, GROUPS + SPACING + TRAINS + PORTS)[head[1] - 1]
+    groups = (GROUPS, GROUPS + SPACING, GROUPS + SPACING + TRAINS, GROUPS + SPACING + TRAINS + PORTS,
+              GROUPS + SPACING + TRAINS + PORTS + PREDECESSORS)[head[1] - 1]
     rows = []
     pairs = {}
     for row in wire.iter_unpack(raw[HEADER.size:]):
@@ -78,7 +86,12 @@ def capture(path):
         )
         if row[4] & 2:
             sample["row_anchor"] = row[17]
-        if group >= len(GROUPS) + len(SPACING):
+        if groups[group] in PREDECESSORS:
+            _, _, sink, gap = groups[group].split("-")
+            sample.update(sink=sink, gap=int(gap), store_address=f"{row[43]:08x}", store_word=row[44],
+                          mask=(row[45], row[48]), mi_pending=(row[50], row[53]), mi_mode=(row[51], row[54]),
+                          sink_tags=(row[49], row[52]), cached_word=row[46], drained_word=row[47])
+        elif group >= len(GROUPS) + len(SPACING):
             sample["before"] += row[49:52]
             sample["after"] += row[52:55]
         rows.append(sample)
@@ -92,18 +105,31 @@ def capture(path):
             raise ValueError(f"CIR1 cell missing its pair: {group}, {cache}, {phase}")
         sham, active = arms[0], arms[1]
         # A failed exact timing score still supplies the measured interval.
-        valid = (sham["clocks"] and active["clocks"] and
-                 not ((sham["flags"] | active["flags"]) & ~BAD_TIMING))
+        valid = valid_timing(sham) and valid_timing(active)
         contrasts.append(dict(
             group=group, cache=cache, phase=phase, sham=sham["clocks"], active=active["clocks"],
             excess=active["clocks"] - sham["clocks"] if valid else None,
             inner_count_excess=inner_span(active) - inner_span(sham) if valid else None,
         ))
-    return dict(path=str(path), mailbox=mailbox, flags=head[4], selector=head[5],
-                runner=f"{head[6]:08x}", saved_tag=head[7:9],
-                bus_before=dict(zip(BUS, head[9:22], strict=True)),
-                bus_after=dict(zip(BUS, head[22:35], strict=True)),
-                contrasts=contrasts, rows=rows)
+    predecessor_contrasts = []
+    for pair in contrasts:
+        if pair["group"] in PREDECESSORS:
+            issuer, _, sink, gap = pair["group"].split("-")
+            sham = pairs[pair["group"], pair["cache"], pair["phase"]][False]
+            control = pairs.get((f"{issuer}-fixed-none-{gap}", pair["cache"], pair["phase"]))
+            if control:
+                baseline = control[False]
+                delta = sham["clocks"] - baseline["clocks"] if valid_timing(sham) and valid_timing(baseline) else None
+                predecessor_contrasts.append(dict(**pair, issuer=issuer, sink=sink, gap=int(gap),
+                                                  store_minus_no_store=delta))
+    packet = dict(path=str(path), mailbox=mailbox, flags=head[4], selector=head[5],
+                  runner=f"{head[6]:08x}", saved_tag=head[7:9],
+                  bus_before=dict(zip(BUS, head[9:22], strict=True)),
+                  bus_after=dict(zip(BUS, head[22:35], strict=True)),
+                  contrasts=contrasts, rows=rows)
+    if head[1] == 5:
+        packet["predecessor_contrasts"] = predecessor_contrasts
+    return packet
 
 
 def main():

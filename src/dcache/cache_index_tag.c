@@ -316,7 +316,13 @@ static void test(struct accu_result *result)
 
 ACCU_TEST_TABLE(accu_cache_index_tag_tests) = {
     {CST_ID, "cpu.cache-index-tag-by-issuer", test, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_reciprocal_scope},
-    {CIR_ID, "cpu.cache-index-tag-fetch-recovery (CPU clocks)", cir_test,
+    {CIR_ID, "cpu.cache-index-tag-sp-fetch-recovery (CPU clocks)", cir_test,
      .flags = ACCU_TEST_QUIET, .meta = &accu_meta_4074},
+    {CIR_PREDECESSOR_ID, "cpu.cache-tag-posted-predecessor (CPU clocks)", cir_predecessor_test,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_4075},
+    {CIR_CACHED_ID, "cpu.cache-index-tag-cached-fetch-recovery (CPU clocks)", cir_cached_test,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_4076},
+    {CIR_RAM_ID, "cpu.cache-index-tag-uncached-fetch-recovery (CPU clocks)", cir_ram_test,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_4077},
     {0},
 };

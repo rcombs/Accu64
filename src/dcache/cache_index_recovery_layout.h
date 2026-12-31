@@ -19,6 +19,8 @@
 #define CIR_FIRST_PC 0x20
 #define CIR_TRAIN_SLOTS 7
 #define CIR_POST_PC 0x2c
+#define CIR_FIXED_STORE_PC (CIR_POST_PC - 4)
+#define CIR_FIXED_CLOSE_PC 0x40
 #define CIR_MARKER 0x7b31
 #define CIR_WRITTEN 0x5678
 
@@ -34,5 +36,7 @@
 #define CIR_PRE_CODE 64
 #define CIR_POST_CODE 76
 #define CIR_RETURN 88
+#define CIR_SINK_PRE 196
+#define CIR_SINK_POST 208
 
 #endif

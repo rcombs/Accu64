@@ -4,7 +4,8 @@
 #define CIR_DATA __attribute__((section(".rodata.accu64.after_scopes.final.999.zz_cache_index_recovery")))
 
 enum {
-    CIR_ID = 4074, CIR_MAGIC = 0x43495231, /* CIR1 */
+    CIR_ID = 4074, CIR_PREDECESSOR_ID = 4075, CIR_CACHED_ID = 4076, CIR_RAM_ID = 4077,
+    CIR_MAGIC = 0x43495231, /* CIR1 */
     CIR_PHASES = 6, CIR_TAGS = 6, CIR_TRAIN_TAGS = CIR_TRAIN_SLOTS + 2,
     CIR_BAD_BANK = 64, CIR_BAD_DATA = 128,
     CIR_UNWRITTEN = 0x97812304, CIR_GUARD = 0x72453412,
@@ -40,6 +41,13 @@ enum { CIR_SAME_ROW = 1, CIR_CROSS_ROW };
 enum { CIR_SPACING_FORWARD = 4, CIR_SPACING_REVERSE };
 enum { CIR_TRAIN_FORWARD = 6, CIR_TRAIN_REVERSE };
 enum { CIR_PORT_FORWARD = 8, CIR_PORT_REVERSE };
+enum { CIR_NO_STORE, CIR_RAM_STORE, CIR_MI_STORE, CIR_HIT_STORE, CIR_SINKS };
+static const uint8_t cir_predecessor_issuers[] CIR_DATA = {CIR_DMEM, CIR_IMEM_ISSUER, CIR_CACHED};
+static const uint8_t cir_predecessor_gaps[] CIR_DATA = {0, 1, 2, 4};
+enum {
+    CIR_PREDECESSOR_GAPS = sizeof cir_predecessor_gaps,
+    CIR_PREDECESSOR_GROUPS = sizeof cir_predecessor_issuers * CIR_PREDECESSOR_GAPS * CIR_SINKS,
+};
 struct cir_group {
     uint8_t issuer, fill, slots, operation;
     bool alias;
@@ -161,15 +169,19 @@ enum {
     CIR_PORT_FIRST = CIR_TRAIN_FIRST + 2 * CIR_TRAIN_PATTERNS,
     CIR_PORT_PATTERNS = sizeof cir_ports / sizeof *cir_ports,
     CIR_PORT_GROUPS = CIR_PORT_PATTERNS * CIR_PORT_ISSUERS,
-    CIR_TOTAL_GROUPS = CIR_PORT_FIRST + CIR_PORT_GROUPS,
-    CIR_ROWS = CIR_PORT_GROUPS * CIR_PHASES * 2,
+    CIR_PREDECESSOR_FIRST = CIR_PORT_FIRST + CIR_PORT_GROUPS,
+    CIR_TOTAL_GROUPS = CIR_PREDECESSOR_FIRST + CIR_PREDECESSOR_GROUPS,
+    CIR_ROWS = CIR_PREDECESSOR_GROUPS * CACHES * CIR_PHASES * 2,
 };
 _Static_assert(CIR_GROUPS * CACHES * CIR_PHASES * 2 <= CIR_ROWS &&
                CIR_SPACING_GROUPS * CACHES * CIR_PHASES * 2 <= CIR_ROWS &&
                CIR_TRAIN_PATTERNS * 2 * CIR_PHASES * 2 <= CIR_ROWS &&
-               (CIR_TRAIN_FIRST * CACHES + 2 * CIR_TRAIN_PATTERNS + CIR_PORT_GROUPS) * 2 * 2 <= CIR_ROWS,
+               (CIR_TRAIN_FIRST * CACHES + 2 * CIR_TRAIN_PATTERNS + CIR_PORT_GROUPS +
+                CIR_PREDECESSOR_GROUPS * CACHES) * 2 * 2 <= CIR_ROWS,
                "The capture fits all full and compact selections");
 _Static_assert(CIR_LAST_PC + CIR_TRAIN_SLOTS * 4 == 0x38, "Train ends before the closing body tap");
+_Static_assert(((ACCU_SCRATCH_BASE + CIR_GUARD_OFFSET) & 0x1ff0) > CST_D_INDEX + 16 * CIR_TRAIN_TAGS,
+               "The warm store uses a disjoint D-cache index");
 
 struct cir_sample {
     uint32_t origin, phase, entry, index, cold, edge[2], found;
@@ -198,6 +210,8 @@ _Static_assert(offsetof(struct cir_sample, origin) == CIR_ORIGIN &&
                offsetof(struct cir_sample, post_code) == CIR_POST_CODE &&
                offsetof(struct cir_sample, marker) == CIR_RETURN &&
                offsetof(struct cir_sample, train_before) == 49 * sizeof(uint32_t) &&
+               offsetof(struct cir_sample, train_before) == CIR_SINK_PRE &&
+               offsetof(struct cir_sample, train_after) == CIR_SINK_POST &&
                sizeof(struct cir_packet) <= ACCU_probe_packet_BYTES,
                "CIR1 fixed sampler and capture layout");
 extern const uint32_t cir_body[], cir_runner[], cir_store[], cir_mixed[CACHES];
@@ -205,6 +219,8 @@ extern const uint32_t cir_train_ops[CIR_TRAIN_SLOTS];
 
 #define CIR_REPORT ((volatile struct cir_packet *)UncachedAddr(ACCU_SCRATCH(probe_packet)))
 #define CIR_DATA_WORDS ((volatile uint32_t *)UncachedAddr(ACCU_SCRATCH(cir_guard)))
+#define CIR_HIT_WORD ((volatile uint32_t *)ACCU_SCRATCH(cir_guard) + 1)
+#define CIR_MI ((volatile const uint32_t *)0xa4300000u)
 #define CIR_LOCAL(index) ((volatile uint32_t *)(uintptr_t)((index) ? CIR_IMEM : CST_DMEM))
 
 static CIR_CODE void cir_restore(void)
@@ -218,15 +234,38 @@ static CIR_CODE void cir_restore(void)
     set_cop0_tag(p->saved_tag[0], p->saved_tag[1]);
 }
 
-static inline const struct cir_train_pattern *cir_train_configuration(unsigned group)
+static CIR_CODE const struct cir_train_pattern *cir_train_configuration(unsigned group)
 {
+    if (group >= CIR_PREDECESSOR_FIRST)
+        return NULL;
     if (group >= CIR_PORT_FIRST)
         return &cir_ports[(group - CIR_PORT_FIRST) % CIR_PORT_PATTERNS];
     return group < CIR_TRAIN_FIRST ? NULL : &cir_trains[(group - CIR_TRAIN_FIRST) % CIR_TRAIN_PATTERNS];
 }
 
-static inline struct cir_group cir_configuration(unsigned group)
+static inline unsigned cir_predecessor_sink(unsigned group)
 {
+    return (group - CIR_PREDECESSOR_FIRST) % CIR_SINKS;
+}
+
+static struct cir_group cir_predecessor_configuration(unsigned group)
+{
+    const unsigned cell = (group - CIR_PREDECESSOR_FIRST) / CIR_SINKS;
+    const unsigned issuer = cir_predecessor_issuers[cell / CIR_PREDECESSOR_GAPS];
+    const unsigned gap = cir_predecessor_gaps[cell % CIR_PREDECESSOR_GAPS];
+    const unsigned sink = cir_predecessor_sink(group);
+    return (struct cir_group){
+        .issuer = issuer, .slots = 1, .operation = STORE,
+        .store_distance = sink != CIR_NO_STORE ? gap + 1 : 0,
+        .compact = gap == 0 || (issuer == CIR_DMEM && gap == 2),
+        .pc = CIR_POST_PC + gap * 4,
+    };
+}
+
+static CIR_CODE struct cir_group cir_configuration(unsigned group)
+{
+    if (group >= CIR_PREDECESSOR_FIRST)
+        return cir_predecessor_configuration(group);
     const struct cir_train_pattern *const train = cir_train_configuration(group);
     if (!train)
         return group < CIR_GROUPS ? cir_groups[group] : cir_spacing[group - CIR_GROUPS];
@@ -267,6 +306,8 @@ static CIR_CODE void cir_arm(volatile struct cir_sample *s, uint32_t origin, uns
 {
     const struct cir_group g = cir_configuration(group);
     const struct cir_train_pattern *const train = cir_train_configuration(group);
+    const bool predecessor = group >= CIR_PREDECESSOR_FIRST;
+    const unsigned sink = predecessor ? cir_predecessor_sink(group) : CIR_RAM_STORE;
     const unsigned tags = train ? CIR_TRAIN_TAGS : CIR_TAGS;
     const bool local = g.issuer <= CIR_IMEM_ISSUER;
     const bool cached = g.issuer == CIR_CACHED;
@@ -284,7 +325,16 @@ static CIR_CODE void cir_arm(volatile struct cir_sample *s, uint32_t origin, uns
     uint32_t image[CIR_BODY_BYTES / 4];
     uint32_t flags = 0;
     memcpy(image, cir_body, sizeof image);
-    if (g.pc == CIR_POST_PC) {
+    if (predecessor) {
+        /* Keep the old gap-zero SW at 0x28. Every later slot uses
+           the same CACHE-independent ALU word when it is a sham.
+           The Count tap follows all four possible CACHE positions. */
+        const uint32_t sw_sham = image[CIR_STORE_PC / 4];
+        const uint32_t tag_sham = image[CIR_LAST_PC / 4];
+        image[CIR_FIXED_CLOSE_PC / 4] = image[0x38 / 4];
+        image[0x38 / 4] = image[0x3c / 4] = tag_sham;
+        image[0x20 / 4] = image[0x24 / 4] = image[CIR_FIXED_STORE_PC / 4] = sw_sham;
+    } else if (g.pc == CIR_POST_PC) {
         const uint32_t store_sham = image[CIR_STORE_PC / 4];
         for (unsigned slot = 1; slot <= 3; ++slot)
             image[CIR_POST_PC / 4 - slot] = store_sham;
@@ -330,6 +380,8 @@ static CIR_CODE void cir_arm(volatile struct cir_sample *s, uint32_t origin, uns
     s->clocks = 0;
     for (unsigned i = 0; i < 3; ++i)
         s->pre_code[i] = s->post_code[i] = 0;
+    if (sink == CIR_HIT_STORE)
+        data_cache_hit_writeback_invalidate(ACCU_SCRATCH(cir_guard), 16);
     CIR_DATA_WORDS[0] = CIR_GUARD;
     CIR_DATA_WORDS[1] = CIR_UNWRITTEN;
     CIR_DATA_WORDS[2] = CIR_GUARD;
@@ -362,9 +414,20 @@ static CIR_CODE void cir_arm(volatile struct cir_sample *s, uint32_t origin, uns
         for (unsigned i = 0; i < 3; ++i)
             s->mixed_before[i] = s->mixed_after[i] = 0;
     }
+    const uintptr_t destination = sink == CIR_HIT_STORE ? (uintptr_t)CIR_HIT_WORD :
+                                  sink == CIR_MI_STORE ? (uintptr_t)&CIR_MI[3] : (uintptr_t)(CIR_DATA_WORDS + 1);
+    const uint32_t value = sink == CIR_MI_STORE ? 0 : CIR_WRITTEN;
+    if (predecessor) {
+        s->mixed_before[0] = destination;
+        s->mixed_before[1] = value;
+        s->mixed_before[2] = CIR_MI[3];
+        s->train_before[1] = CIR_MI[2];
+        s->train_before[2] = CIR_MI[0];
+    }
     __asm__ volatile("sync" ::: "memory");
-    void (*const run)(volatile struct cir_sample *) = (void *)UncachedAddr(ACCU_SCRATCH(cir_runner));
-    run(s);
+    void (*const run)(volatile struct cir_sample *, uintptr_t, uint32_t) =
+        (void *)UncachedAddr(ACCU_SCRATCH(cir_runner));
+    run(s, destination, value);
 
     /* These checks are outside both Count windows. The code tags were
        read in the runner so C can't fill a line before our observation. */
@@ -406,8 +469,30 @@ static CIR_CODE void cir_arm(volatile struct cir_sample *s, uint32_t origin, uns
     for (unsigned i = 0; i < 3; ++i)
         s->store[i] = CIR_DATA_WORDS[i];
     if (s->store[0] != CIR_GUARD || s->store[2] != CIR_GUARD ||
-        s->store[1] != (g.store_distance ? CIR_WRITTEN : CIR_UNWRITTEN))
+        s->store[1] != (sink == CIR_RAM_STORE && g.store_distance ? CIR_WRITTEN : CIR_UNWRITTEN))
         flags |= CIR_BAD_DATA;
+    if (predecessor) {
+        s->mixed_after[2] = CIR_MI[3];
+        s->train_after[1] = CIR_MI[2];
+        s->train_after[2] = CIR_MI[0];
+        if (s->mixed_before[2] != s->mixed_after[2] ||
+            s->train_before[1] != s->train_after[1] || s->train_before[2] != s->train_after[2])
+            flags |= CIR_BAD_DATA;
+    }
+    if (sink == CIR_HIT_STORE) {
+        /* Index Load Tag returns PState 11 for either valid D-cache
+           state (VR4300 User's Manual, Figure 5-18). The load-only
+           warmup and backing/dirty-drain checks establish the store. */
+        const uint32_t tag = ((destination & 0x1ffff000) >> 4) | 0xc0;
+        if ((s->train_before[0] & TAG_MASK) != tag || (s->train_after[0] & TAG_MASK) != tag)
+            flags |= BAD_CACHE;
+        s->mixed_after[0] = *CIR_HIT_WORD;
+        data_cache_hit_writeback_invalidate(ACCU_SCRATCH(cir_guard), 16);
+        s->mixed_after[1] = CIR_DATA_WORDS[1];
+        if (s->mixed_after[0] != CIR_WRITTEN || s->mixed_after[1] != CIR_WRITTEN ||
+            CIR_DATA_WORDS[0] != CIR_GUARD || CIR_DATA_WORDS[2] != CIR_GUARD)
+            flags |= CIR_BAD_DATA;
+    }
     uint32_t clocks;
     const volatile uint32_t *const t = s->timed;
     if (!accu_count_phase_cycles(t, &clocks) ||
@@ -471,15 +556,25 @@ static CIR_CODE void cir_grade(volatile struct cir_packet *p, struct accu_result
         const struct cir_group g = cir_configuration(s->group);
         const struct cir_train_pattern *const train = cir_train_configuration(s->group);
         const unsigned residue = s->phase % 3;
+        const bool fixed = s->group >= CIR_PREDECESSOR_FIRST;
+        const bool ram_predecessor = fixed
+            ? g.issuer <= CIR_IMEM_ISSUER && cir_predecessor_sink(s->group) == CIR_RAM_STORE
+            : g.store_distance != 0;
         unsigned sham;
         if (g.issuer == CIR_CACHED)
             sham = s->cold ? 65 + (residue == 0) : 22;
         else if (g.issuer == CIR_KSEG1)
             sham = uncached_sham[residue] + (g.row == CIR_CROSS_ROW ? 9 : 0);
         else
-            sham = sp_sham[residue] + (g.store_distance ? 18 : 0);
+            sham = sp_sham[residue] + (ram_predecessor ? 18 : 0);
+        /* In SP code only, the immediately adjacent RDRAM SW covers
+           the otherwise visible tag recovery. MI_MASK and D hits
+           leave the same timing as the matched register sham. */
+        const unsigned fixed_excess = ram_predecessor && g.store_distance == 1 ? 0 :
+                                      !s->data ? 6 : g.issuer == CIR_CACHED ? 5 : 3;
         const unsigned excess = train ? cir_train_excess(g, train) :
-                                s->group < CIR_GROUPS ? g.added[s->data] : cir_spacing_excess(g, s->data);
+                                fixed ? fixed_excess : s->group < CIR_GROUPS ? g.added[s->data] :
+                                cir_spacing_excess(g, s->data);
         const unsigned expected = sham + (s->active ? excess : 0);
         accu_timing_check(result, (int32_t)s->clocks, expected, expected);
         if (s->clocks != expected) {
@@ -515,7 +610,23 @@ static CIR_CODE void cir_grade_legacy(volatile struct packet *p, struct accu_res
             }
 }
 
-static CIR_CODE void cir_test(struct accu_result *result)
+static bool cir_legacy_predecessor(struct cir_group g)
+{
+    return g.store_distance ||
+           (g.issuer <= CIR_IMEM_ISSUER && g.slots == 1 && g.operation == STORE &&
+            !g.alias && (g.pc == 0 || g.pc == CIR_POST_PC));
+}
+
+static bool cir_selected_issuer(unsigned id, unsigned issuer)
+{
+    if (id == CIR_CACHED_ID)
+        return issuer == CIR_CACHED;
+    if (id == CIR_RAM_ID)
+        return issuer == CIR_KSEG1;
+    return issuer <= CIR_IMEM_ISSUER;
+}
+
+static CIR_CODE void cir_run(struct accu_result *result, unsigned id)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
@@ -527,11 +638,12 @@ static CIR_CODE void cir_test(struct accu_result *result)
     p->magic = CIR_MAGIC;
     p->bytes = sizeof(struct cir_sample);
     p->selector = accu_test_argument();
+    const bool companion = id == CIR_PREDECESSOR_ID;
     const bool compact = p->selector == 0 || p->selector == ACCU_RECIPROCAL_COMPACT;
     const bool spacing = p->selector == CIR_SPACING_FORWARD || p->selector == CIR_SPACING_REVERSE;
     const bool train = p->selector == CIR_TRAIN_FORWARD || p->selector == CIR_TRAIN_REVERSE;
     const bool port = p->selector == CIR_PORT_FORWARD || p->selector == CIR_PORT_REVERSE;
-    p->version = compact || port ? 4 : train ? 3 : spacing ? 2 : 1;
+    p->version = companion ? 5 : compact || port ? 4 : train ? 3 : spacing ? 2 : 1;
     p->runner = (uintptr_t)ACCU_SCRATCH(cir_runner);
     if ((sp[4] & 0xd) != 1 || sp[5] || sp[6]) {
         p->flags = BAD_DEVICE;
@@ -558,20 +670,37 @@ static CIR_CODE void cir_test(struct accu_result *result)
                 const bool reverse = p->selector == ACCU_RECIPROCAL_REVERSE ||
                                      p->selector == CIR_SPACING_REVERSE || p->selector == CIR_TRAIN_REVERSE ||
                                      p->selector == CIR_PORT_REVERSE;
-                const unsigned first = port ? CIR_PORT_FIRST : train ? CIR_TRAIN_FIRST : spacing ? CIR_GROUPS : 0;
-                const unsigned last = port || compact ? CIR_TOTAL_GROUPS : train ? CIR_PORT_FIRST :
-                                      spacing ? CIR_TRAIN_FIRST : CIR_GROUPS;
+                unsigned first = 0, last = CIR_GROUPS;
+                if (companion) {
+                    first = compact || spacing ? 0 : CIR_PREDECESSOR_FIRST;
+                    last = spacing ? CIR_TRAIN_FIRST : CIR_TOTAL_GROUPS;
+                } else if (compact || port) {
+                    first = compact ? 0 : CIR_PORT_FIRST;
+                    last = CIR_PREDECESSOR_FIRST;
+                } else if (train) {
+                    first = CIR_TRAIN_FIRST;
+                    last = CIR_PORT_FIRST;
+                } else if (spacing) {
+                    first = CIR_GROUPS;
+                    last = CIR_TRAIN_FIRST;
+                }
                 for (unsigned g = first; g < last; ++g) {
                     const unsigned group = reverse ? last - 1 - (g - first) : g;
                     const struct cir_group config = cir_configuration(group);
                     if (compact && !config.compact)
                         continue;
+                    if (companion && group < CIR_PREDECESSOR_FIRST && !cir_legacy_predecessor(config))
+                        continue;
+                    if (!companion && (compact || id != CIR_ID) &&
+                        (config.store_distance || !cir_selected_issuer(id, config.issuer)))
+                        continue;
                     const unsigned count = compact ? 2 : CIR_PHASES;
                     for (unsigned i = 0; i < CACHES * count * 2; ++i) {
                         const unsigned cell = reverse ? CACHES * count * 2 - 1 - i : i;
-                        const unsigned phase = cell / 2 % count * (compact ? 3 : 1);
+                        const unsigned phase = cell / 2 % count * (compact && group < CIR_PREDECESSOR_FIRST ? 3 : 1);
                         const bool data = cell / (2 * count);
-                        if ((group >= CIR_TRAIN_FIRST || config.slots == 2) && !data)
+                        if (((group >= CIR_TRAIN_FIRST && group < CIR_PREDECESSOR_FIRST) ||
+                             config.slots == 2) && !data)
                             continue;
                         volatile struct cir_sample *const s = &p->samples[p->complete];
                         cir_arm(s, origin, group, phase, data, cell % 2);
@@ -579,6 +708,8 @@ static CIR_CODE void cir_test(struct accu_result *result)
                         ++p->complete;
                     }
                 }
+                if (!p->complete)
+                    p->flags |= BAD_DEVICE;
                 p->after = observe_bus();
                 if (!quiet(p->after) || ((p->before.ri ^ p->after.ri) & ~TRAIN_RI_BANK))
                     p->flags |= BAD_DEVICE;
@@ -596,9 +727,28 @@ static CIR_CODE void cir_test(struct accu_result *result)
         for (unsigned i = 0; i < p->complete; ++i, out += p->bytes)
             memmove(out, (const void *)&p->samples[i], p->bytes);
     }
-    accu_probe_capture(CIR_ID, (const void *)p, offsetof(struct cir_packet, samples) + p->complete * p->bytes);
+    accu_probe_capture(id, (const void *)p, offsetof(struct cir_packet, samples) + p->complete * p->bytes);
 }
 
+static CIR_CODE void cir_test(struct accu_result *result)
+{
+    cir_run(result, CIR_ID);
+}
+
+static CIR_CODE void cir_predecessor_test(struct accu_result *result)
+{
+    cir_run(result, CIR_PREDECESSOR_ID);
+}
+
+static CIR_CODE void cir_cached_test(struct accu_result *result)
+{
+    cir_run(result, CIR_CACHED_ID);
+}
+
+static CIR_CODE void cir_ram_test(struct accu_result *result)
+{
+    cir_run(result, CIR_RAM_ID);
+}
 
 static const struct accu_parameter_range cir_ranges[] = {
     {ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_COMPACT, 1, "Recovery matrix, reverse and compact"},
@@ -610,3 +760,24 @@ static const struct accu_parameters cir_parameters = {
     .ranges = cir_ranges, .range_count = sizeof cir_ranges / sizeof *cir_ranges,
 };
 const struct accu_test_meta accu_meta_4074 = {.parameters = &cir_parameters};
+const struct accu_test_meta accu_meta_4076 = {.parameters = &cir_parameters};
+
+static const struct accu_parameter_range cir_ram_ranges[] = {
+    {ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_COMPACT, 1, "Recovery matrix, reverse and compact"},
+    {CIR_SPACING_FORWARD, CIR_SPACING_REVERSE, 1, "Grant spacing, forward and reverse"},
+    {CIR_PORT_FORWARD, CIR_PORT_REVERSE, 1, "D-tag position and index sequences, forward and reverse"},
+};
+static const struct accu_parameters cir_ram_parameters = {
+    .ranges = cir_ram_ranges, .range_count = sizeof cir_ram_ranges / sizeof *cir_ram_ranges,
+};
+const struct accu_test_meta accu_meta_4077 = {.parameters = &cir_ram_parameters};
+
+static const struct accu_parameter_range cir_predecessor_ranges[] = {
+    {ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_REVERSE, 1, "Fixed store predecessor, forward and reverse"},
+    {ACCU_RECIPROCAL_COMPACT, ACCU_RECIPROCAL_COMPACT, 1, "Compact fixed and legacy predecessors"},
+    {CIR_SPACING_FORWARD, CIR_SPACING_REVERSE, 1, "Legacy SW predecessors, forward and reverse"},
+};
+static const struct accu_parameters cir_predecessor_parameters = {
+    .ranges = cir_predecessor_ranges, .range_count = sizeof cir_predecessor_ranges / sizeof *cir_predecessor_ranges,
+};
+const struct accu_test_meta accu_meta_4075 = {.parameters = &cir_predecessor_parameters};

@@ -249,8 +249,7 @@ cir_runner:
     lw     $s7,CIR_ENTRY($s0)
     lw     $a0,CIR_INDEX($s0)
     lw     $s4,CIR_COLD($s0)
-    li     $a1,(CIR_RUN+CIR_RUN_BYTES+4)|0x20000000
-    ori    $a2,$zero,CIR_WRITTEN
+    /* a1/a2 already carry the selected sink and store word. */
     li     $t9,CIR_RUN+CIR_RUN_ENTRY
     move   $t4,$t9
     li     $t5,CIR_RUN+CIR_RUN_BYTES
@@ -294,7 +293,22 @@ cir_runner:
     nop
     sw     $t0,CIR_PRE_CODE+8($s0)
 
-3:  lui    $t0,2
+3:  srl    $t0,$a1,29
+    xori   $t0,$t0,4
+    bnez   $t0,.Lcir_tag
+     nop
+    /* The cached sink has a separate D index. Warm it and record the
+       actual tag before setting up the timed Index Store Tag. */
+    lw     $t0,0($a1)
+    cache  0x05,0($a1)
+    nop
+    nop
+    mfc0   $t0,$28
+    nop
+    nop
+    sw     $t0,CIR_SINK_PRE($s0)
+.Lcir_tag:
+    lui    $t0,2
     ori    $t0,$t0,0x7000
     mtc0   $t0,$28
     mtc0   $zero,$29
@@ -348,6 +362,18 @@ cir_runner:
     sw     $s5,CIR_PRE_CODE($s0)
     sw     $s6,CIR_PRE_CODE+4($s0)
     sw     $v0,CIR_RETURN($s0)
+    srl    $t0,$a1,29
+    xori   $t0,$t0,4
+    bnez   $t0,.Lcir_code_tags
+     nop
+    cache  0x05,0($a1)
+    nop
+    nop
+    mfc0   $t0,$28
+    nop
+    nop
+    sw     $t0,CIR_SINK_POST($s0)
+.Lcir_code_tags:
     srl    $t0,$s7,29
     andi   $t0,$t0,1
     bnez   $t0,5f
