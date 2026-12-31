@@ -1916,7 +1916,7 @@ ID | Test | Run | Registration
 4031 | ri.refresh-pending-boundary | [`rpn_run`](../src/rdram/ri_pending_boundary.inc#L470) | [`ri_refresh_delay.c`](../src/rdram/ri_refresh_delay.c#L440)
 4032 | rcp.cross-bus-service | [`cross_bus_service`](../src/contention/cross_bus_service.c#L440) | [`cross_bus_service.c`](../src/contention/cross_bus_service.c#L524)
 4033 | sp.local-port-xbus | [`local_port`](../src/sp/sp_local_port.c#L607) → [`sample_scope`](../src/sp/sp_local_port.c#L544) | [`sp_local_port.c`](../src/sp/sp_local_port.c#L613)
-4034 | pi.pbus-pio-dma | [`pi_pbus_collision`](../src/pi/pi_pbus_collision.c#L425) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L534)
+4034 | pi.pbus-pio-dma | [`pi_pbus_collision`](../src/pi/pi_pbus_collision.c#L429) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L538)
 4035 | si.pif-direct-dma-priority | [`pda_test`](../src/si/si_pif_dma_priority.inc#L761) → [`pda_run`](../src/si/si_pif_dma_priority.inc#L694) | [`si.c`](../src/si/si.c#L2122)
 4036 | rdram.three-client-deferral | [`three_clients`](../src/rdram/rdram_three.c#L490) | [`rdram_three.c`](../src/rdram/rdram_three.c#L587)
 4037 | mi.register-opcode-overlap (half CPU clocks) | [`mi_overlap`](../src/rdp/rdp_mi_overlap.c#L427) → [`run_overlap`](../src/rdp/rdp_mi_overlap.c#L336) | [`rdp_mi_overlap.c`](../src/rdp/rdp_mi_overlap.c#L438)
@@ -1948,7 +1948,7 @@ ID | Test | Run | Registration
 4069 | cpu.sp-target-dependency (CPU clocks) | [`sp_target_dependency`](../src/cpu/sp_target_dependency.inc#L54) | [`count_redirect_forward.c`](../src/cpu/count_redirect_forward.c#L153)
 4071 | sp.local-store-lanes | [`sll_test`](../src/sp/sp_local_store_lanes.c#L246) | [`sp_local_store_lanes.c`](../src/sp/sp_local_store_lanes.c#L309)
 4072 | si.dma-across-count-change | [`si_dma_count`](../src/si/si_dma_count.c#L310) | [`si_dma_count.c`](../src/si/si_dma_count.c#L389)
-4073 | pi.dma-across-count-change | [`pi_dma_count`](../src/pi/pi_dma_count.inc#L279) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L536)
+4073 | pi.dma-across-count-change | [`pi_dma_count`](../src/pi/pi_dma_count.inc#L279) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L540)
 
 ## 65500–65599
 

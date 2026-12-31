@@ -267,6 +267,17 @@ pbc_dense_offer:
     srl     $v1,$t0,1
     addu    $v1,$v1,$s3
     andi    $t8,$t0,1
+
+    /* Open the next 2 KiB row in the same bank late in the BANK lead.
+       The DMA starts with its destination row closed. */
+    addiu   $a3,$v1,-80
+2:  mfc0    $t0,$9
+    subu    $t1,$t0,$a3
+    bltz    $t1,2b
+     nop
+    li      $t0,0xa0000000 | PBC_ROW_PRIMER
+    lw      $t0,0($t0)
+    or      $t0,$t0,$zero
     pbc_exact_gate .Loffer,0
 
 pbc_dense_probe:

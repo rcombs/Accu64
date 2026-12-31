@@ -16,12 +16,14 @@
 enum {
     ID = 4034, MAGIC = 0x50424331, WORDS = PBC_BYTES / 4,
     MAX_CASES = 370, MAX_ROWS = 2 * MAX_CASES,
-    DEST = 0x1b6800, PAGE = 512, ASSET_BYTES = 16384,
+    DEST = PBC_DEST, PAGE = 512, ASSET_BYTES = 16384,
     REG_DRAM = 0, REG_CART = 1, REG_WRITE = 3, REG_STATUS = 4, REG_LAT = 5,
     PI_DMA_ACTIVE = 1, IO_BUSY = 2, PI_ERROR = 4, PI_IRQ = 8, PI_ACK = 2, PI_RESET = 1, MI_PI = 0x10,
     RI_BANK = 0x10000, RI_ENABLE = 0x20000,
     ACCU_pbc_payload_OFFSET = DEST - 16 - (ACCU_SCRATCH_BASE & 0x1fffffff),
     ACCU_pbc_payload_BYTES = PBC_BYTES + 32,
+    ACCU_pbc_primer_OFFSET = PBC_ROW_PRIMER - (ACCU_SCRATCH_BASE & 0x1fffffff),
+    ACCU_pbc_primer_BYTES = sizeof(uint32_t),
 };
 enum { PARKED, LIVE_DMA };
 enum { WITHIN, CROSS };
@@ -91,7 +93,9 @@ extern const uint32_t pbc_start[], pbc_end[], pbc_source[], pbc_offer[], pbc_rea
 extern const uint32_t pbc_offer_gate[], pbc_probe_gate[], pbc_dense_offer[], pbc_dense_probe[];
 
 ACCU_SCRATCH_CHECK(pbc_payload, ACCU_pbc_payload_BYTES, 16);
+ACCU_SCRATCH_CHECK(pbc_primer, ACCU_pbc_primer_BYTES, 4);
 ACCU_SCRATCH_BEFORE(paced_wrap_code, pbc_payload);
+ACCU_SCRATCH_BEFORE(pbc_payload, pbc_primer);
 ACCU_SCRATCH_BEFORE(pbc_payload, paced_wrap_work);
 _Static_assert(offsetof(struct clock, offer) == PBC_OFFER && offsetof(struct clock, status) == PBC_STATUS_LO &&
                offsetof(struct clock, dense.epoch) == PBC_DENSE_EPOCH &&
