@@ -2913,6 +2913,53 @@ python3 -B tools/check_sysad_refill_compete.py forward/mailbox.bin reverse/mailb
 
 [Original-console qualification](qualification/cpu.md#src1-clean-fill-and-sp-dma-competition)
 
+### Posted DMEM writes during SP DMA
+
+**SIP1 #4098–#4100** crosses zero through five posted stores to halted
+DMEM with an SP read from RDRAM. The SW and SD bodies address the same
+upper words eight bytes apart from `0xa4000a00`. The target words have
+the same expected written values in both widths. The lower words of
+the SD destinations retain their seeds, as in SWR1.
+
+The CPU offers 64 or 320 DMA bytes from physical `0x246010` into DMEM
+at `0x0400`. That range is disjoint from the CPU posts. The fixed
+cached image starts at `0x80216000`. Different runways move the DMA
+offer relative to the same first store PC. Quiet, in-flight, settled
+and spaced visits retain the Count brackets around the offer and the
+actual opening and close. A separate SP_STATUS visit samples BUSY
+without adding an MMIO read to the timed store body.
+
+The three rows use independent ALU instructions, MI_VERSION and a
+disjoint uncached RDRAM store at `0x1b0a00` as successors. Each has a
+store-only cut, a cut after the successor and a cut after a later
+SYNC and MI_VERSION read. The guarded DPC origin and a fresh rising
+refresh BANK bracket identify the opening while refresh is enabled.
+VI is stopped after crossing an empty field. The ROM checks the two
+Count halves, code tags, the DMA source and destination, both cursor
+endpoints, the post destinations and the RDRAM store and guards.
+
+The immediate 320-byte read leaves earlier posted words at their
+original seeds while the last word is written. At depths three and
+four the phase-matched MI_VERSION span increases by 3–5 CPU clocks
+while the store-only cut remains unchanged. The short read can also
+leave earlier words at their seeds with no MI_VERSION timing change.
+The independent RAM store's close is unchanged at each matched phase.
+Its later drain can take longer with no preceding DMEM posts, providing
+an isolated RDRAM contention control.
+The CPU observations constrain local write service and the later
+ingress separately. The receiver's EOK state and the individual
+grant and return times remain unresolved.
+[VR4300 User's Manual §4.9](https://hack64.net/docs/VR43XX.pdf#page=120) · [§12.6.4](https://hack64.net/docs/VR43XX.pdf#page=311) · [§§12.7.1–2](https://hack64.net/docs/VR43XX.pdf#page=321)
+
+Default runs a compact selection. Selectors 1 and 2 run the full
+matrix in reciprocal order. The decoder includes signed differences
+at common realized phases and keeps the prefix and later cuts separate.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sip1.z64 4099 1
+python3 -B tools/decode_sysad_ingress_pressure.py mailbox.bin
+```
+
 ### RDRAM row turns and the next CPU read
 
 **#4063 SRT1** uses the SWR1 cache-warmed sampler, including the same
