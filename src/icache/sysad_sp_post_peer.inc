@@ -13,7 +13,7 @@ enum spp_form {
     SPP_RAM_FIRST, SPP_VI_FIRST, SPP_BUSY_FIRST, SPP_BUSY_TAIL, SPP_FORMS,
 };
 enum spp_peer { SPP_NO_PEER, SPP_RDRAM, SPP_MI_MASK, SPP_VI_COMPARE, SPP_SP_SEMAPHORE };
-static const struct spp_target { uint32_t addr, data; } spp_targets[] = {
+static const struct sdp_peer spp_targets[] = {
     [SPP_RDRAM] = {SIP_RAM, SDP_RAM_WORD},
     [SPP_MI_MASK] = {0xa430000cu, SPP_MI_SET_AI},
     [SPP_VI_COMPARE] = {0xa440000cu, SPP_VI_DATA},
@@ -35,7 +35,7 @@ enum { SPP_LEADS = sizeof spp_leads / sizeof spp_leads[0],
        SPP_ROWS = SPP_LEADS * SPP_FORMS * PHASES };
 
 struct spp_row {
-    struct sdp_row sample;
+    struct sdp_row post;
     uint32_t mi_mask, vi_compare, semaphore, pending;
 };
 struct spp_packet {
@@ -70,7 +70,7 @@ static void spp_install(bool dma, unsigned form, unsigned bytes)
     if (form >= SPP_BUSY_FIRST) {
         const unsigned slot = form == SPP_BUSY_FIRST ? 0 : 2;
         slots[slot] = accu_sdp_ops[5];
-        slots[slot + 1] = accu_sdp_ops[9];
+        slots[slot + 1] = 0; /* Keep the slot after SP_STATUS empty. */
     } else {
         const struct spp_case *const arm = &spp_cases[form];
         slots[arm->sp_slot] = accu_sdp_ops[2];
@@ -95,12 +95,15 @@ static void spp_restore(void)
     accu_probe_restore_sp_video();
 }
 
-static void spp_readback(struct sdp_row *sample, unsigned local, enum spp_peer peer)
+static void spp_readback(struct sdp_row *post, unsigned local, enum spp_peer peer)
 {
-    const unsigned f = sample->form;
+    const unsigned f = post->sample.form;
     const unsigned posts = f >= SPP_BUSY_FIRST ? 0 : f == SPP_DD || f == SPP_DI ? SDP_BOTH : 1;
     const struct sdp_form form = {.posts = posts, .last_bank = f == SPP_DI, .ram = peer == SPP_RDRAM};
-    sdp_readback(sample, &form, sample->lead != SDP_NO_DMA, local);
+    sdp_read_posts(post, &form);
+    if (verify_dma(local, post->sample.lead == SDP_NO_DMA ? 0 : DMA_MAX))
+        post->sample.flags |= BAD_DMA;
+    sdp_read_ram(post, &form);
 }
 
 static void spp_visit(struct spp_packet *p, unsigned lead, unsigned f, unsigned phase)
@@ -115,19 +118,19 @@ static void spp_visit(struct spp_packet *p, unsigned lead, unsigned f, unsigned 
     (void)sp[7];              /* Reads set the semaphore before the timed clear. */
     sdp_prepare(p->local);
     struct spp_row *const r = &p->rows[p->count++];
-    sdp_sample(&r->sample, p->origin, p->local, lead, f, phase,
-               spp_targets[peer].addr, spp_targets[peer].data);
+    sdp_acquire(&r->post.sample, p->local, p->origin, lead, phase, f, false,
+                spp_targets[peer]);
     r->mi_mask = *mask;
     r->vi_compare = *compare;
     r->semaphore = sp[7];
     r->pending = *mi;
-    if (!(r->sample.end_status & DMA_FLAGS))
-        spp_readback(&r->sample, p->local, peer);
+    if (!(r->post.sample.end_status & DMA_FLAGS))
+        spp_readback(&r->post, p->local, peer);
 }
 
 static unsigned spp_grade(const struct spp_row *r, uint32_t halted, uint32_t pending, uint32_t saved_mask)
 {
-    const struct sdp_row *const sample = &r->sample;
+    const struct sdp_sample *const sample = &r->post.sample;
     const unsigned f = sample->form;
     if (sample->end_status != halted || r->pending != pending)
         return BAD_IRQ;
@@ -142,17 +145,19 @@ static unsigned spp_grade(const struct spp_row *r, uint32_t halted, uint32_t pen
         const bool busy = sample->lead < release;
         if (sample->value != (halted | (busy ? 4u : 0u)))
             return BAD_RETURN;
-        return sdp_post_check(sample, &sdp_forms[SDP_DD], SDP_SEEDS);
+        return sdp_post_check(&r->post, &sdp_forms[SDP_DD], SDP_SEEDS);
     }
     if (f == SPP_DD || f == SPP_DI) {
         const struct sdp_form *const pair = &sdp_forms[f == SPP_DD ? SDP_DD : SDP_DI];
-        return sdp_post_check(sample, pair, sdp_expected_pair(sample, pair));
+        const enum sdp_publication publication =
+            sdp_expected_pair(sample, pair->first_bank, pair->last_bank, pair->ram);
+        return sdp_post_check(&r->post, pair, publication);
     }
     const enum sdp_publication publication = f == SPP_SEM && sample->lead < 76 ? SDP_SEEDS : SDP_FIRST;
-    return sdp_post_check(sample, &sdp_forms[SDP_FIRST_D], publication);
+    return sdp_post_check(&r->post, &sdp_forms[SDP_FIRST_D], publication);
 }
 
-static unsigned spp_clocks(const struct sdp_row *r)
+static unsigned spp_clocks(const struct sdp_sample *r)
 {
     if (r->form < SPP_BUSY_FIRST)
         return 5;
@@ -175,14 +180,14 @@ static void spp_score_packet(struct accu_result *result, struct spp_packet *p)
         p->flags |= BAD_SETUP;
     for (unsigned i = 0; i < p->count; ++i) {
         struct spp_row *const r = &p->rows[i];
-        if (!r->sample.flags)
-            r->sample.flags |= spp_grade(r, p->halted, p->pending_before, p->saved_mask);
-        p->flags |= r->sample.flags;
+        if (!r->post.sample.flags)
+            r->post.sample.flags |= spp_grade(r, p->halted, p->pending_before, p->saved_mask);
+        p->flags |= r->post.sample.flags;
     }
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         for (unsigned i = 0; i < p->count; ++i) {
-            const struct sdp_row *const r = &p->rows[i].sample;
+            const struct sdp_sample *const r = &p->rows[i].post.sample;
             const unsigned expected = spp_clocks(r);
             accu_timing_check(result, r->clocks, expected, expected);
         }
@@ -239,7 +244,7 @@ static void test_sp_post_peer(struct accu_result *result)
             spp_install(lead != SDP_NO_DMA, f, bytes);
             for (unsigned k = 0; k < PHASES; ++k) {
                 spp_visit(p, lead, f, ordered(k, PHASES, reverse));
-                if (p->rows[p->count - 1].sample.end_status & DMA_FLAGS)
+                if (p->rows[p->count - 1].post.sample.end_status & DMA_FLAGS)
                     goto settled;
             }
         }

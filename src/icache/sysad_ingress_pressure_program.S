@@ -189,3 +189,9 @@ accu_sdp_ops:
 accu_spp_peer_load:
     lw      $s4,SPP_PEER_ADDR($s0)
     lw      $s5,SPP_PEER_DATA($s0)
+
+    .globl accu_spln_data
+/* Keep the offer-to-open instruction count while using full SW words. */
+accu_spln_data:
+    move    $v0,$s5
+    move    $v1,$s4

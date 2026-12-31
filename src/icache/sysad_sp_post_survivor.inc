@@ -40,12 +40,19 @@ enum {
     SDP_ROWS = SDP_LEADS * SDP_FORMS * PHASES,
 };
 
-struct sdp_row {
+struct sdp_peer { uint32_t addr, data; };
+
+struct sdp_sample {
     uint16_t lead;
     uint8_t form, requested_phase, phase, accepted;
     uint16_t flags;
     uint32_t bank[4], offer[2], stamp[6], clocks, value;
-    uint32_t begin_mem, begin_dram, end_status, end_mem, end_dram, local[2][5], guards, ram;
+    uint32_t begin_mem, begin_dram, end_status, end_mem, end_dram;
+};
+
+struct sdp_row {
+    struct sdp_sample sample;
+    uint32_t local[2][5], guards, ram;
 };
 
 struct sdp_packet {
@@ -55,7 +62,7 @@ struct sdp_packet {
 };
 #define SDP_PACKET (*(struct sdp_packet *)ACCU_SCRATCH(probe_packet))
 _Static_assert(sizeof SDP_PACKET + 64 <= ACCU_probe_packet_BYTES &&
-               sizeof(struct sdp_row) == 132 && offsetof(struct sdp_packet, rows) == 56,
+               sizeof(struct sdp_sample) == 84 && sizeof(struct sdp_row) == 132 && offsetof(struct sdp_packet, rows) == 56,
                "SDP1 packet layout and mailbox capacity");
 
 extern const uint32_t accu_sdp_first_data[], accu_sdp_last_data[], accu_sdp_ops[];
@@ -94,33 +101,39 @@ static uint32_t sdp_seed(unsigned bank, unsigned lane)
     return seed(0x500 + bank * 8 + lane);
 }
 
-static void sdp_prepare(unsigned local)
+static void sdp_prepare_dma(unsigned local)
 {
-    for (unsigned bank = 0; bank < 2; ++bank)
-        for (unsigned lane = 0; lane < 5; ++lane)
-            sdp_bank(bank)[lane] = sdp_seed(bank, lane);
     for (unsigned i = 0; i < (DMA_MAX + 16) / 4; ++i)
         words(0xa4000000u + local - 8)[i] = seed(0x100 + i);
-    *words(SIP_RAM) = seed(0x404);
     sp[0] = local;
     sp[1] = DMA_SOURCE & PHYS_MASK;
     __asm__ volatile("sync" ::: "memory");
     (void)sp[4];
 }
 
-static void sdp_readback(struct sdp_row *r, const struct sdp_form *form, bool dma, unsigned local)
+static void sdp_prepare(unsigned local)
+{
+    for (unsigned bank = 0; bank < 2; ++bank)
+        for (unsigned lane = 0; lane < 5; ++lane)
+            sdp_bank(bank)[lane] = sdp_seed(bank, lane);
+    *words(SIP_RAM) = seed(0x404);
+    sdp_prepare_dma(local);
+}
+
+static void sdp_read_posts(struct sdp_row *r, const struct sdp_form *form)
 {
     for (unsigned bank = 0; bank < 2; ++bank) {
         for (unsigned lane = 0; lane < 5; ++lane)
             r->local[bank][lane] = sdp_bank(bank)[lane];
     }
     if ((form->posts & 1) && r->local[form->first_bank][1] == SDP_FIRST_WORD)
-        r->accepted |= 1;
+        r->sample.accepted |= 1;
     if ((form->posts & 2) && r->local[form->last_bank][3] == SDP_LAST_WORD)
-        r->accepted |= 2;
-    if (verify_dma(local, dma ? DMA_MAX : 0))
-        r->flags |= BAD_DMA;
+        r->sample.accepted |= 2;
+}
 
+static void sdp_read_ram(struct sdp_row *r, const struct sdp_form *form)
+{
     for (unsigned i = 0; i < 8; ++i) {
         const uint32_t got = words(SIP_RAM - 16)[i];
         if (i == 4)
@@ -129,22 +142,21 @@ static void sdp_readback(struct sdp_row *r, const struct sdp_form *form, bool dm
             r->guards |= 1u << (16 + i);
     }
     if (r->guards >> 16)
-        r->flags |= BAD_RAM;
+        r->sample.flags |= BAD_RAM;
 }
 
-/* Caller plants the SP words, DMA geometry and any independent peer state. */
-static void sdp_sample(struct sdp_row *r, unsigned origin, unsigned local, unsigned lead,
-                       unsigned f, unsigned phase, unsigned peer_addr, unsigned peer_data)
+static void sdp_acquire(struct sdp_sample *r, unsigned local, unsigned origin,
+                        unsigned lead, unsigned phase, unsigned form, bool status, struct sdp_peer peer)
 {
     const bool dma = lead != SDP_NO_DMA;
     const unsigned runway = dma ? lead : 0;
     const uint32_t begin_mem = sp[0], begin_dram = sp[1];
     LIVE = (struct live){.origin = origin, .phase = phase,
         .runway = pc(accu_sip_open) - 4 * runway, .length = DMA_MAX - 1,
-        .peer_addr = peer_addr, .peer_data = peer_data};
+        .peer_addr = peer.addr, .peer_data = peer.data};
     ((void (*)(struct live *))SIP_CODE)(&LIVE);
 
-    *r = (struct sdp_row){.lead = lead, .form = f, .requested_phase = phase, .value = LIVE.value,
+    *r = (struct sdp_sample){.lead = lead, .form = form, .requested_phase = phase, .value = LIVE.value,
         .begin_mem = begin_mem, .begin_dram = begin_dram};
     memcpy(r->bank, LIVE.bank, sizeof r->bank);
     memcpy(r->offer, LIVE.offer, sizeof r->offer);
@@ -178,18 +190,24 @@ static void sdp_sample(struct sdp_row *r, unsigned origin, unsigned local, unsig
         r->end_mem != (dma ? local + DMA_MAX : begin_mem) ||
         r->end_dram != (dma ? (DMA_SOURCE & PHYS_MASK) + DMA_MAX : begin_dram))
         r->flags |= BAD_DMA;
+    if (status && (r->value & (HALT | 8)) != HALT)
+        r->flags |= BAD_RETURN;
 }
 
 static void sdp_visit(struct sdp_packet *p, unsigned lead, unsigned f, unsigned phase)
 {
-    struct sdp_row *const r = &p->rows[p->count++];
     const struct sdp_form *const form = &sdp_forms[f];
+    struct sdp_row *const r = &p->rows[p->count++];
+    memset(r, 0, sizeof *r);
     sdp_prepare(p->local);
-    sdp_sample(r, p->origin, p->local, lead, f, phase, 0, 0);
-    if (!(r->end_status & DMA_FLAGS))
-        sdp_readback(r, form, lead != SDP_NO_DMA, p->local);
-    if (form->posts == SDP_STATUS && (r->value & (HALT | 8)) != HALT)
-        r->flags |= BAD_RETURN;
+    sdp_acquire(&r->sample, p->local, p->origin, lead, phase, f,
+                form->posts == SDP_STATUS, (struct sdp_peer){0});
+    if (!(r->sample.end_status & DMA_FLAGS)) {
+        sdp_read_posts(r, form);
+        if (verify_dma(p->local, lead == SDP_NO_DMA ? 0 : DMA_MAX))
+            r->sample.flags |= BAD_DMA;
+        sdp_read_ram(r, form);
+    }
 }
 
 enum sdp_publication {
@@ -197,31 +215,36 @@ enum sdp_publication {
     SDP_LAST_AT_FIRST, SDP_IMEM_LAST_WITH_COPIED_NEIGHBOR,
 };
 
-static enum sdp_publication sdp_expected_pair(const struct sdp_row *r,
-                                               const struct sdp_form *form)
+static enum sdp_publication sdp_expected_pair(const struct sdp_sample *sample,
+                                              unsigned first_bank, unsigned last_bank, bool ram)
 {
-    if (r->lead >= 84)
+    if (sample->lead >= 84)
         return SDP_PAIR;
-    if (form->ram)
-        return r->lead >= 56 ? SDP_PAIR : SDP_LAST;
-    if (r->lead < 76)
+    if (ram)
+        return sample->lead >= 56 ? SDP_PAIR : SDP_LAST;
+    if (sample->lead < 76)
         return SDP_LAST;
 
     /* At release, address and payload can resolve from different posts.
      * The independently primed DMA destination bank gives the same map. */
-    const unsigned residue = r->phase % 3;
-    if (!form->first_bank) {
-        if (r->lead == 76)
+    const unsigned residue = sample->phase % 3;
+    if (!first_bank) {
+        if (sample->lead == 76)
             return SDP_LAST_AT_FIRST;
-        if (r->lead == 78 && residue != 1)
+        if (sample->lead == 78 && residue != 1)
             return SDP_FIRST;
         return SDP_PAIR;
     }
-    if (r->lead == 82)
+    if (sample->lead == 82)
         return SDP_FIRST;
-    if (r->lead == 80 && residue != 2)
+    if (sample->lead == 80 && residue != 2)
         return SDP_LAST_AT_FIRST;
-    return form->last_bank ? SDP_IMEM_LAST_WITH_COPIED_NEIGHBOR : SDP_SEEDS;
+    return last_bank ? SDP_IMEM_LAST_WITH_COPIED_NEIGHBOR : SDP_SEEDS;
+}
+
+static bool sdp_busy(unsigned lead, bool third)
+{
+    return lead != SDP_NO_DMA && lead < (third ? 82u : 84u);
 }
 
 static unsigned sdp_post_check(const struct sdp_row *r, const struct sdp_form *form,
@@ -250,14 +273,15 @@ static unsigned sdp_post_check(const struct sdp_row *r, const struct sdp_form *f
 
 static unsigned sdp_score(const struct sdp_row *r)
 {
-    const struct sdp_form *const form = &sdp_forms[r->form];
+    const struct sdp_form *const form = &sdp_forms[r->sample.form];
     if (form->posts == SDP_STATUS) {
-        const bool busy = r->lead != SDP_NO_DMA && r->lead < (form->last_slot ? 82u : 84u);
-        return sdp_post_check(r, form, SDP_SEEDS) | (!!(r->value & 4) != busy ? BAD_RETURN : 0);
+        const bool busy = sdp_busy(r->sample.lead, form->last_slot != 0);
+        return sdp_post_check(r, form, SDP_SEEDS) | (!!(r->sample.value & 4) != busy ? BAD_RETURN : 0);
     }
     if (form->posts != SDP_BOTH)
         return sdp_post_check(r, form, form->posts);
-    return sdp_post_check(r, form, sdp_expected_pair(r, form));
+    return sdp_post_check(r, form, sdp_expected_pair(&r->sample, form->first_bank,
+                                                      form->last_bank, form->ram));
 }
 
 static bool sdp_default(unsigned lead, unsigned form)
@@ -320,7 +344,7 @@ static void test_sp_post_survivor(struct accu_result *result)
                     const unsigned phase = ordered(k, PHASES, reverse);
                     p->expected++;
                     sdp_visit(p, lead, f, phase);
-                    if (p->rows[p->count - 1].end_status & DMA_FLAGS)
+                    if (p->rows[p->count - 1].sample.end_status & DMA_FLAGS)
                         goto finished;
                 }
             }
@@ -334,8 +358,8 @@ finished:
     if (result->kind != ACCU_FAULT) {
         for (unsigned i = 0; i < p->count; ++i) {
             struct sdp_row *const r = &p->rows[i];
-            r->flags |= sdp_score(r);
-            p->flags |= r->flags;
+            r->sample.flags |= sdp_score(r);
+            p->flags |= r->sample.flags;
         }
         accu_exact(result, p->flags, 0);
     }
