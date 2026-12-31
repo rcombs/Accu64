@@ -5135,6 +5135,38 @@ overlapping apertures and matching visible line counts. The packet
 brackets the whole issue span and leaves the individual service events
 unresolved.
 
+### DCP1 paired closed launches at 1,024 lines
+
+Both [#2415 reciprocal phase scopes](../memory.md#paired-closed-launches-at-1024-lines)
+passed 56 visits each on separate NTSC Expansion Pak direct boots.
+Every closed sparse/dense pair has overlapping BANK-age intervals
+with 40–44 Count of overlap. The observed edges are 44–45 Count wide.
+The nominal opening phases agree across the two orders. The captured
+BANK polarity assignments include both orientations for the closed arms.
+
+| 1,024-line closed launch | Late minus early, both densities (CPU clocks) | Dense shift minus sparse shift (CPU clocks) |
+| --- | ---: | ---: |
+| Original ages with six padding values | +34…+43 | −6…+6 |
+| Both gates translated by 192 Count | +104…+113 | −5…+7 |
+
+The common shift increases after translation even though the Count
+halves and CPU/RCP residues are the same. The much smaller density
+residual takes either sign. The separate 512-line closed control
+shifts by +36…+43 CPU clocks. The visible control shifts by −64…−54
+CPU clocks. The decoder retains individual spans and beam, RI and
+cache witnesses. The translation moves the opening relative to both
+the beam and refresh edge. Individual refresh grants and a separate
+quantitative contribution from refresh inside the train remain open.
+
+Replaying the production scorer with plausible independent changes
+to the two densities rejects all 24 closed quartets on the residual
+alone. The archived ares and Mupen splits reject all 12 untranslated
+quartets when applied to valid captures. Ignoring the translated
+launch ages rejects all 12 translated quartets. Legacy DWS1 `1`,
+DTX1 `4`, DCF1 `5` and the compact Default row passed on the candidate.
+
+[Scoped receipts and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/dws-closed-pair-phase-05cc9bc48ebb-scoped/README.md>)
+
 ## OMS1 mixed record stores
 
 The [OMS1 record stream](../memory.md#mixed-store-allocations-on-a-short-record-stream)
