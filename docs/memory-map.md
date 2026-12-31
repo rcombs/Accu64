@@ -5505,6 +5505,41 @@ SP-local controls at release phases 0 and 1. Selector `0A`
 exports that subset's arm clocks and signed contrasts. The Default
 packet retains the original paired-load records.
 
+##### Posted MI store trains
+
+Selectors `0B` and `0C` run MLW1 in reciprocal orders. They keep
+MOP1's cached entry at `0x801a02c0`, its LW at `0x801a0314`, and
+its cached timing exit. The final opening Count tap moves one
+instruction earlier to make an eight-slot runway. Replacing ALU
+slots puts one, two, or four adjacent no-action stores before the
+LW with zero through four trailing slots. The console compares
+`MI_INTR_MASK` with the MMD1 `MI_MODE` control, which carries the
+current seven-bit length and leaves all action bits clear.
+
+Independent visits read SP scratch or MI_VERSION with the result
+unused until after the closing triplet. A no-LW control keeps the
+same return path and a register-supplied word. A prefix visit
+replaces the LW at its original PC with a Count tap and exits
+through the same cached triplet. All four cuts keep both Count
+halves, the realized DPC-relative phase, and the fresh RI BANK
+bracket. The ROM checks the exact absolute ALU reference and the
+store-minus-ALU contrast for each cut. The early raw Count tap
+leaves up to one CPU clock of uncertainty at its endpoint.
+
+Default includes the 64-visit discriminator at phases 0 and 1.
+Selector `0D` exports these same groups on their own. Use the
+expanded selectors for all six phases, both destinations, and
+every trailing gap. The legacy Default export retains its format.
+
+[`Count` half-rate clock in VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[MI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[Original-console qualification](qualification/memory-map.md#mlw1-posted-mi-store-trains)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mi-store-train.z64 2504 0b
+python3 -B tools/check_mi_store_train.py forward/mailbox.bin reverse/mailbox.bin
+```
+
 ## Manual RDRAM current and bit survival
 
 #1504 is a separate on-demand, post-loader probe for NTSC Expansion Pak

@@ -3784,6 +3784,43 @@ reports 388 adjacent and 388–389 at gap one, while m894 reports
 
 [Scoped ROMs, packets and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/mi-posted-local-operand-a70bfe6dcbe2-scoped/README.md>)
 
+### MLW1 posted MI store trains
+
+Both original-console [MLW1 profiles](../memory-map.md#posted-mi-store-trains)
+passed all 744 visits. The captures use the shared DPC origin and
+fresh rising RI BANK bracket with refresh enabled. The first-cut
+absolute clocks match the archived MOP1 single-store controls at
+both tested gaps. Zero-action MASK and unchanged MODE produce the
+same signed excess at every matched cut.
+
+The table gives added CPU clocks over the ALU sham for trailing
+gaps 0 through 4. Phase groups 0/3 and 1/2/4/5 agree internally.
+
+| Stores | Release phases | SP scratch LW | MI_VERSION LW |
+| ---: | --- | --- | --- |
+| 1 | 0, 3 | 1, 0, 0, 0, 0 | 2, 0, 0, 0, 0 |
+| 1 | 1, 2, 4, 5 | 0, 0, 0, 0, 0 | 0, 0, 0, 0, 0 |
+| 2 | 0, 3 | 3, 3, 1, 0, 0 | 3, 3, 2, 0, 0 |
+| 2 | 1, 2, 4, 5 | 3, 1, 0, 0, 0 | 3, 2, 0, 0, 0 |
+| 4 | 0, 3 | 7, 6, 6, 4, 3 | 8, 6, 6, 5, 3 |
+| 4 | 1, 2, 4, 5 | 6, 6, 4, 3, 3 | 6, 6, 5, 3, 3 |
+
+The last affected gap agrees for the two read targets wherever
+this sweep resolves it. At phases 0 and 3 it moves from gap 0 to
+gap 2 between one and two stores. Four stores still add three
+clocks at gap 4. The no-load and prefix contrasts are zero,
+including that late case. The timings establish a common
+gap boundary where it is visible. The final four-store boundary
+and internal grant, issue and sample times remain unresolved.
+
+Both pinned native replays reproduce the original /08 raw
+packets. Their cached unused-LW controls carry a three-clock
+excess at every phase after an adjacent store. MLW1 scores the
+realized phase, preserves the unused word through the timing
+exit, and grades all absolute ALU controls. The TAS-Mini archive
+`mi-latch-store-train-21ff28923bf4-scoped` retains exact ROMs,
+raw taps, holdouts, the Default preflight and the scorer replay.
+
 ## Manual RDRAM current and bit survival
 
 On-demand #1504 passed 252/252 arms on each of two independent
