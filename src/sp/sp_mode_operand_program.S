@@ -172,13 +172,14 @@ mop_phase_launch:
     /* The common MIX launcher has bracketed BANK. Warm the whole
        landing, including the return path, before choosing the phase. */
     lui     $t0,%hi(MRG_PHASE_CODE)
-    addiu   $t0,$t0,%lo(MRG_PHASE_CODE)
-    cache   0x14,0x100($t0)
-    cache   0x14,0x120($t0)
-    cache   0x14,0x140($t0)
-    cache   0x14,0x160($t0)
-    lui     $t8,%hi(MOP_TAIL)
-    addiu   $t8,$t8,%lo(MOP_TAIL)
+    cache   0x14,%lo(MRG_PHASE_CODE+0x100)($t0)
+    cache   0x14,%lo(MRG_PHASE_CODE+0x120)($t0)
+    cache   0x14,%lo(MRG_PHASE_CODE+0x140)($t0)
+    cache   0x14,%lo(MRG_PHASE_CODE+0x160)($t0)
+    .if (MOP_TAIL >> 16) != (MRG_PHASE_CODE >> 16)
+    .error "MOP timing tail and launcher must share the address high half"
+    .endif
+    addiu   $t8,$t0,%lo(MOP_TAIL)
     cache   0x14,0($t8)
     cache   0x14,0x20($t8)
     cache   0x14,0x40($t8)
@@ -219,5 +220,7 @@ mop_phase_launch:
     mfc0    $a3,$9
     jr      $a2
      lui    $t6,0xa430
+    /* The extended drain image shares only the padded end of this slot. */
+    .org mop_phase_launch + MOP_PHASE_LIVE_BYTES
     .org mop_phase_launch + MRG_PHASE_CODE_BYTES
     .set pop

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode #2504 MLW1 raw store-train phases, guards and timing pairs."""
+"""Decode #2504 MLW1 and MWD1 store-train phases, guards and timing pairs."""
 
 import argparse
 import json
@@ -10,6 +10,7 @@ from scope_mailbox import decode
 
 HEADER = struct.Struct(">4s15I")
 ROW = struct.Struct(">36I")
+DRAIN_ROW = struct.Struct(">37I")
 CUTS = ("sp-scratch", "mi-version", "no-load", "prefix")
 COMMANDS = {1: "mode", 2: "mask", 4: "alu"}
 
@@ -17,16 +18,18 @@ COMMANDS = {1: "mode", 2: "mask", 4: "alu"}
 def read(path):
     raw = path.read_bytes()
     mailbox = None
-    if not raw.startswith(b"MLW1"):
+    if raw[:4] not in (b"MLW1", b"MWD1"):
         mailbox, raw = decode(raw)
         if mailbox["id"] != 2504:
             raise ValueError("expected a #2504 mailbox")
     h = HEADER.unpack_from(raw)
-    if h[:2] != (b"MLW1", 1) or len(raw) != HEADER.size + h[5] * ROW.size:
-        raise ValueError("invalid MLW1 packet layout")
+    drain = h[0] == b"MWD1"
+    layout = DRAIN_ROW if drain else ROW
+    if h[0] not in (b"MLW1", b"MWD1") or h[1] != 1 or len(raw) != HEADER.size + h[5] * layout.size:
+        raise ValueError("invalid MI store-train packet layout")
     rows = []
     controls = {}
-    for w in ROW.iter_unpack(raw[HEADER.size:]):
+    for w in layout.iter_unpack(raw[HEADER.size:]):
         phase, gap, command, flags, writes, cut = w[1], w[2], COMMANDS[w[3]], w[7], w[34], CUTS[w[35]]
         release_half = w[16] - w[15] - 1
         first_tick = (w[20] - w[15]) & 0xffffffff
@@ -36,6 +39,9 @@ def read(path):
                    first=w[20], first_clocks=[first_clock, first_clock + 1],
                    values=w[23:25], local=w[26], ram=w[27], mask=w[28:30], mi=w[30:32],
                    clocks=w[32], outer=w[33])
+        if drain:
+            runway = (0x801a02c0 - h[8]) // 4
+            row.update(split=bool(w[36]), mlw_phase=(phase + runway) % 6)
         rows.append(row)
         if not writes:
             controls[phase, cut] = row

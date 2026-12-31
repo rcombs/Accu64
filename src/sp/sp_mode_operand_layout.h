@@ -20,5 +20,6 @@
 #define MOP_TAIL_BYTES 0x80
 #define MOP_IMAGE_BYTES 0x100
 #define MOP_BANK_RELEASE 896
+#define MOP_PHASE_LIVE_BYTES 0x178
 
 #endif
