@@ -3056,6 +3056,46 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sdp1.z64 4103 1
 python3 -B tools/decode_sp_post_survivor.py sdp1-mailbox.bin
 ```
 
+#### SP post publication with DMA in either direction
+
+**SDR1 #4106** keeps the SDP1 offer, post and closing PCs.
+It changes the offer between SP_RD_LEN and SP_WR_LEN, with
+320- and 512-byte transfers that stay clear of the two post
+addresses. Each scope sweeps DD, DI, ID and II pairs, each
+single-post slot, both SP_STATUS cuts, and the two mixed-bank
+NOP/RAM gap pairs. The fully expanded profiles repeat selected
+cells with the DMA region in IMEM.
+
+The live interval keeps the DPC Count origin and rising RI BANK
+bracket. A separate status visit samples BUSY without issuing a
+post. After the timed cut, the ROM validates all ten local
+post and neighbor words, the RAM gap word and its guards, the
+entire SP and RDRAM transfer windows, both sets of guards and the
+terminal DMA cursors.
+
+Each direction and length has its own phase-dependent release
+map. Both directions publish the second address and data alone
+early in a live transfer, and publish each single-post control.
+Increasing the length extends that early behavior. Outgoing
+transfers reach the observed release sequence earlier than
+incoming transfers of the same size. The changes at release
+include mixed address and data, missing post words and the
+IMEM neighbor copy. Internal latch state and individual bus
+acceptance events remain outside the software observations.
+
+Default runs representative cases for all four configurations.
+Selectors `1/2`, `3/4`, `5/6` and `7/8` run reciprocal
+320-byte inward, 320-byte outward, 512-byte inward and 512-byte
+outward sweeps. The decoder identifies the packet by test ID,
+version and row width alongside the four-byte tag.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sdr1-out.z64 4106 3
+python3 -B tools/decode_sp_post_reverse_dma.py --check forward/mailbox.bin
+```
+
+[Original-console qualification](qualification/cpu.md#sdr1-sp-post-publication-by-dma-direction)
+
 ### SP post isolation against device peers
 
 **SPP1 #4104** keeps SDP1's cached offer and first issue PC
