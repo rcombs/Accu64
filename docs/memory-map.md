@@ -3575,6 +3575,65 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dcc3-reverse.z64 1457 98
 python3 -B tools/check_ifetch_dmem_copy.py --check forward/mailbox.bin reverse/mailbox.bin
 ```
 
+#### Local SP walk across a taken branch
+
+SLW1 runs from halted DMEM in #4084 and halted IMEM in #4085 after
+ordinary boot. Both rows use the same DMEM source and destination
+addresses and give each execution bank its own ROM verdict. There
+are no timed cartridge reads or cartridge identity checks.
+
+Each five- or six-slot body starts at the same LW address. It
+crosses a local LW or register operation with a local SW or register
+operation. The taken branch targets the next iteration's LW. The
+store swaps its branch-delay position with the independent ALU at
+the preceding instruction. The branch PC and store source stay
+fixed. Each written word comes from the advanced source pointer,
+independently of the load. Within each shape and placement, the
+register and memory arms have identical instruction addresses.
+The extra six-slot ALU is independent. The five-slot body executes
+one padding instruction on its final fall-through to share the
+terminal Count, SYNC and return PCs.
+
+Both rows run 1, 2 and 4 trips per cell at six realized DPC-relative
+phases in selectors `01` and `02`, in opposite orders. Default
+and selector `03` retain all trip lengths and operand and branch
+placements at phases 0–2. The warm scratch caller acquires a fresh
+rising BANK bracket, launches in the quiet window with refresh
+enabled, and takes the exact closing Count halves. VI crosses an
+empty field and remains stopped at horizontal total 4095. The
+inner opening Count has two independent slots before the LW.
+
+The ROM separately grades the enclosing time, 1→2 and 2→4
+increments, and the entry, terminal-to-drain and return Count
+intervals. The stores write distinct words and both ends of
+each payload are guarded. The row also checks the final loaded
+word or register value, final pointer, unchanged source and
+installed image.
+
+| Local operands | Five-slot step | Six-slot step |
+| --- | ---: | ---: |
+| Register control | 150 | 180 |
+| LW only | 177 | 207 |
+| SW only | 153 | 183 |
+| LW with pre-branch SW | 180 | 210 |
+| LW with delay-slot SW | 183 | 213 |
+
+The steps are CPU clocks per additional trip. A single trip with
+both operands costs 30 clocks more than its register control in
+either placement. The three-clock delay-slot excess starts at
+the transition to the next iteration. The inner Count taps
+leave a one-CPU-clock endpoint ambiguity. The enclosing stamps
+resolve elapsed CPU clocks, including the first trip.
+
+[VR4300 User's Manual §§4.3 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=95) ·
+[Original-console qualification](qualification/memory-map.md#slw1-local-sp-load-and-store-at-a-branch)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 slw1-dmem.z64 4084 01
+python3 -B tools/scope_mailbox.py select accu64.z64 slw1-imem.z64 4085 02
+python3 -B tools/check_ifetch_sp_local_walk.py --check dmem/mailbox.bin imem/mailbox.bin
+```
+
 #### Fitted refresh slots near the end of the IMEM loop
 
 Cold #1457 selectors `0x6c` and `0x70` run SLE1 in reciprocal order.
