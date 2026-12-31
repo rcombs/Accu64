@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Decode P2W1 guarded SP DMA payloads and GRT1 third-slot return cuts."""
+
+import argparse
+import json
+from pathlib import Path
+
+from check_pi_read_admission import passing_result
+from decode_sp_gap_source import ROW as P2W_ROW
+from decode_sp_post_interleaved import HEADER, HEADER_KEYS, ROW as GRT_ROW, ROW_KEYS
+from decode_sp_post_witness import HEADER_KEYS as P2W_HEADER_KEYS, ROW_FIELDS
+from raw_text import unwrap
+from scope_mailbox import decode
+
+OFFSETS = (152, 248, 24, 280, 320)
+RECEIVERS = ("SP_STATUS", "MI_INTR", "VI_V_INTR")
+NO_DMA = 65535
+MASK = 0xffffffff
+GRT_KEYS = ROW_KEYS + ("prime_low", "prime_high", "prime_word", "compare")
+
+
+def parse(data):
+    data = unwrap(data)
+    mailbox = None
+    if data.startswith(b"ASMB"):
+        mailbox, data = decode(data)
+    if len(data) < HEADER.size:
+        raise ValueError("truncated gap follow-up header")
+    magic, version, stride, test_id, profile, *_ = HEADER.unpack_from(data)
+    if magic == b"P2W1" and test_id == 4112 and 0 <= profile <= 6:
+        format_row, keys = P2W_ROW, P2W_HEADER_KEYS
+    elif magic == b"GRT1" and test_id == 4113 and 0 <= profile <= 4:
+        format_row, keys = GRT_ROW, HEADER_KEYS
+    else:
+        raise ValueError("unsupported gap follow-up ID or profile")
+    if version != 1 or stride != format_row.size:
+        raise ValueError("unsupported gap follow-up wire layout")
+    header = dict(zip(keys, HEADER.unpack_from(data), strict=True))
+    if len(data) != HEADER.size + header["count"] * stride:
+        raise ValueError("wrong gap follow-up packet length")
+    if mailbox and (mailbox["id"], mailbox["parameter"]) != (test_id, profile):
+        raise ValueError("packet and mailbox identifiers differ")
+    header["magic"] = magic.decode("ascii")
+    rows = []
+    for record in format_row.iter_unpack(data[HEADER.size:]):
+        row_keys = ROW_FIELDS if magic == b"P2W1" else GRT_KEYS
+        row = dict(zip(row_keys, record[:len(row_keys)], strict=True))
+        index = row.pop("accepted")
+        if max(row["phase"], row["requested_phase"]) >= 6:
+            raise ValueError("invalid opening phase")
+        if magic == b"P2W1":
+            if index >= len(OFFSETS) or row["form"] not in (0, 1) or (
+                row["lead"] not in (NO_DMA, 224) and row["lead"] > 56
+            ):
+                raise ValueError("invalid packet-two visit identity")
+            offset = OFFSETS[index]
+            row["geometry"] = index
+            row["offset"] = offset
+            row["source_word"] = record[len(row_keys)]
+            row["destination"] = record[len(row_keys) + 1:]
+            row["sampled_word"] = row["destination"][2 + offset // 4] if offset < 320 else None
+        else:
+            if index >= 2 or row["form"] >= len(RECEIVERS) or (
+                row["lead"] not in (NO_DMA, 224) and row["lead"] > 60
+            ):
+                raise ValueError("invalid third-slot visit identity")
+            row["placement"] = index
+            row["receiver"] = RECEIVERS[row["form"]]
+        row["opening_after_offer"] = (row["open_high"] - row["offer_high"]) & MASK
+        rows.append(row)
+    return header, rows, mailbox
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("capture", type=Path)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    try:
+        header, rows, mailbox = parse(args.capture.read_bytes())
+        print(json.dumps({"header": header, "mailbox": mailbox, "rows": rows}, indent=2))
+        if args.check and (header["flags"] or not rows or len(rows) != header["expected"]
+                           or any(r["flags"] for r in rows) or not mailbox or not passing_result(mailbox)):
+            raise ValueError("gap follow-up scope failed")
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

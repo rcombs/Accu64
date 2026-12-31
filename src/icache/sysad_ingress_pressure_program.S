@@ -287,3 +287,12 @@ accu_aow_samples_end:
 accu_aow_worker_end:
 accu_aow_dry:
     or      $8,$0,$0
+
+    .globl accu_grt_ops
+/* The third slot selects a receiver. The otherwise unused B-value
+   preload provides the VI base in the existing offer delay slot. */
+accu_grt_ops:
+    lui     $v1,0xa440
+    lw      $v0,16($a0)
+    lw      $v0,4($s3)
+    lw      $v0,12($v1)

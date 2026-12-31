@@ -1832,6 +1832,8 @@
     {"id": 4109, "name": "sp.dma-busy-during-posted-stores", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4110, "name": "cpu.sp-post-packet-boundary", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4111, "name": "sp.dma-gap-source-witness", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4112, "name": "sp.dma-packet-two-source-witness", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4113, "name": "cpu.sp-gap-third-slot-return (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

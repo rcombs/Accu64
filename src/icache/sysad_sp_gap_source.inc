@@ -53,12 +53,11 @@ static void gsw_restore_source(void)
         *words(gsw_targets[g]) = seed(0x200 + (gsw_targets[g] - base) / 4);
 }
 
-static void gsw_readback(struct gsw_row *r, unsigned geo)
+static void gsw_readback(struct gsw_row *r, uint32_t target)
 {
-    const uint32_t target = gsw_targets[geo];
     const uint32_t base = gsw_source_base();
     struct sdp_sample *const s = &r->aow.sig.post.sample;
-    sig_readback_peers(&r->aow.sig, geo ? SIG_NOP : SIG_SAME);
+    sig_readback_peers(&r->aow.sig, target == SIP_RAM ? SIG_SAME : SIG_NOP);
     r->source_word = *words(target);
     for (unsigned i = 0; i < GSW_SOURCE_WORDS; ++i) {
         const uint32_t address = base + 4 * i;
@@ -82,7 +81,7 @@ static void gsw_visit(struct gsw_packet *p, unsigned geo, unsigned lead, unsigne
     s->form = form;
     s->accepted = geo;
     if ((s->end_status & (HALT | DMA_FLAGS)) == HALT)
-        gsw_readback(r, geo);
+        gsw_readback(r, fixture.address);
 }
 
 /* BEGIN GSW1 SCORE */
@@ -103,14 +102,12 @@ static bool gsw_copies_store(const struct sdp_sample *s)
     return s->accepted >= 3 && s->lead < gsw_release_edge(s);
 }
 
-static unsigned gsw_grade_data(const struct gsw_row *r)
+static unsigned gsw_grade_words(const struct gsw_row *r, uint32_t target, bool updated)
 {
     const struct sdp_sample *const s = &r->aow.sig.post.sample;
-    const uint32_t target = gsw_targets[s->accepted];
     const uint32_t source = KSEG1 | (DMA_SOURCE & PHYS_MASK);
     if (r->source_word != SDP_RAM_WORD)
         return GSW_BAD_SOURCE;
-    const bool updated = gsw_copies_store(s);
     for (unsigned i = 0; i < GSW_DMA_WORDS; ++i) {
         const bool copied = s->lead != SDP_NO_DMA && i >= 2 && i < GSW_DMA_WORDS - 2;
         uint32_t expected = seed(0x100 + i);
@@ -120,6 +117,12 @@ static unsigned gsw_grade_data(const struct gsw_row *r)
             return GSW_BAD_COPY;
     }
     return 0;
+}
+
+static unsigned gsw_grade_data(const struct gsw_row *r)
+{
+    const struct sdp_sample *const s = &r->aow.sig.post.sample;
+    return gsw_grade_words(r, gsw_targets[s->accepted], gsw_copies_store(s));
 }
 
 static unsigned gsw_grade_row(const struct gsw_row *r)
