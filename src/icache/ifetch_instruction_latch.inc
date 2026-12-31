@@ -120,13 +120,17 @@ static void sil_restore(void)
     sce_restore_count(p->original, p->restored);
 }
 
-static uint32_t sil_tag_flags(const struct sil_row *r)
+static uint32_t sil_expected_tag(unsigned mode, unsigned direction, unsigned distance)
 {
     /* The first two sequential words retain their old immediate in
        the patch arm, including when the next word starts a new pair. */
-    const bool replacement = r->mode == SIL_PREINSTALLED ||
-                             (r->mode == SIL_PATCH && r->distance > 2);
-    return r->witness.scr.s.gpr == sil_tags[r->direction ^ replacement] ? 0 : SIL_BAD_TAG;
+    const bool replacement = mode == SIL_PREINSTALLED || (mode == SIL_PATCH && distance > 2);
+    return sil_tags[direction ^ replacement];
+}
+
+static uint32_t sil_tag_flags(const struct sil_row *r)
+{
+    return r->witness.scr.s.gpr == sil_expected_tag(r->mode, r->direction, r->distance) ? 0 : SIL_BAD_TAG;
 }
 
 static uint32_t sil_readback_flags(const struct sil_row *r)

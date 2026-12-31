@@ -488,6 +488,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_sp_incoming.inc"
 #include "ifetch_dmem_copy.inc"
 #include "ifetch_instruction_latch.inc"
+#include "ifetch_instruction_replacement.inc"
 
 static void test(struct accu_result *result)
 {
@@ -507,6 +508,10 @@ static void test(struct accu_result *result)
     }
     if (parameter == SIL_FORWARD || parameter == SIL_REVERSE) {
         sil_run(result, parameter);
+        return;
+    }
+    if (parameter >= SIL2_RAM_FORWARD && parameter <= SIL2_IMEM_REVERSE) {
+        sil2_run(result, parameter);
         return;
     }
     if (parameter >= SIP_IMEM_FORWARD && parameter <= SIP_PAUSE_DMEM_REVERSE) {
@@ -793,6 +798,9 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SOA_SINK_FORWARD, SOA_SINK_REVERSE, 1, "SOA1 store destinations, paired stores and width"},
     {SOA_CUT_FORWARD, SOA_CUT_REVERSE, 1, "SOA1 equal-prefix store and instruction cuts"},
     {SIL_FORWARD, SIL_REVERSE, 1, "SIL1 uncached instruction word replacement"},
+    {SIL2_RAM_FORWARD, SIL2_RAM_REVERSE, 1, "SIL2 RDRAM instruction replacement and redirect control"},
+    {SIL2_DMEM_FORWARD, SIL2_DMEM_REVERSE, 1, "SIL2 DMEM instruction replacement and redirect"},
+    {SIL2_IMEM_FORWARD, SIL2_IMEM_REVERSE, 1, "SIL2 IMEM instruction replacement and redirect"},
 };
 
 static const struct accu_parameters parameters_1457 = {
