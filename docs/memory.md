@@ -4245,6 +4245,59 @@ python3 tools/scope_mailbox.py select accu64.z64 ptm1-buffer.z64 2513 b
 
 [Console qualification](qualification/contention.md#ptm1-isolated-pi-completion-samples)
 
+##### MIE1 MI interrupt samples with independent source controls
+
+**#4095–#4097** use the warmed PTM1 sampler to move one
+isolated register load through a completion edge in single
+CPU-clock steps. Each visit uses one observer at the fixed
+load PC. The offer phase is selected from the quiet DPC
+Count origin. RI BANK brackets constrain the offer and show
+that the sample closes before the next refresh opportunity.
+Both Count half witnesses are retained.
+
+**#4095** launches PTM1's 128-byte crossed-page PI DMA.
+Separate visits read PI_STATUS, MI_INTR or MI_VERSION.
+The PI_STATUS and MI_INTR visits independently locate their
+last clear and first set openings. The MI_VERSION visit runs
+against the same DMA and checks the stable local reply.
+
+**#4096** uses the same PI completion and compares one
+MI_INTR or MI_VERSION load followed by either an independent
+instruction or an immediate consumer. The independent
+span is 14 / 14 / 13 clocks by issue residue, counting the
+opening and closing positions. Immediate use adds a clock
+to either port. The ROM grades the absolute spans and both
+matched differences separately from the interrupt cut.
+
+**#4097** launches an RSP NOP sled that ends with BREAK
+and has interrupt-on-break enabled. SP_STATUS supplies the
+separate HALT/BROKE reference. A matched visit samples
+MI_INTR for the SP pending bit, and another reads MI_VERSION.
+The program uses no SP data memory or general-purpose registers.
+The fixture checks the stopped PC and final pending state,
+acknowledges the interrupt, and restores SP and video state.
+
+The first set MI_INTR opening comes seven or eight clocks
+after the corresponding source-status opening in these
+fixtures. Each difference is between two CPU-visible read
+apertures. The raw data bounds the sampled outcomes without
+resolving the edge at any internal bus pin.
+[VR4300 User's Manual §12.6.8](https://hack64.net/docs/VR43XX.pdf#page=317) ·
+[§4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+Default keeps the clear and set neighbors at all six offer
+phases. Selectors 1 and 2 visit the wider sweep in reciprocal
+orders. Every visit keeps interrupt traps off and the
+source's MI mask fixed. The PI payload and guards and the
+final device pending and clear state are checked.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mie1.z64 4095 1
+python3 -B tools/check_pi_mi_intr_edge.py --check --summary forward/mailbox.bin
+```
+
+[Original-console qualification](qualification/contention.md#mie1-mi-interrupt-sample-edges)
+
 ##### PTB1 PI completion after a destination-row prime
 
 **#2864** keeps PTM1's page-crossing 128-byte source, physical
