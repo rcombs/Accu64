@@ -2777,6 +2777,36 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sp-replacement.z64 1457 184
 python3 -B tools/check_ifetch_instruction_replacement.py --check mailbox.bin
 ```
 
+#### Halted SP opcode fetch with idle VI and DPC state
+
+Cold #1457 selectors `0x188` and `0x189` run SPO1 in reciprocal
+order. The CPU executes cuts of 8 and 24 independent ALU instructions
+from the same KSEG1 address in halted DMEM or IMEM. Both cuts use the
+same prefix, return instruction and delay slot. Replacing one ALU
+slot with a store to disjoint DMEM supplies a separate control.
+
+The fixture compares stopped VI with zero or programmed `H_START`,
+active VI in the initial vertical blank, and stopped VI with a
+frozen, mapped DPC list. All visits drain the same `FullSync` prefix.
+The frozen visit then queues NOPs and a final `FullSync` and requires
+`CURRENT` to settle inside the pending range before launch. The
+two snapshots verify it stayed at that address through the cut.
+The active VI visit brackets the cut in beam positions 8 through 32,
+before the visible window starts at 68. The DPC clock supplies the
+opening phase and a rising RI BANK bracket bounds each launch.
+
+The ROM checks the register and return signatures, code and store
+guards, endpoint state and exact CPU clocks at each launch phase.
+Every sham has a 480-clock difference between the two cuts, or 30
+clocks per added ALU instruction. The local store adds 4 clocks to
+the short cut and 3 to the long cut. These checks cover the witnessed
+blanking and frozen states with SP halted and other DMA drained.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-owner.z64 1457 188
+python3 -B tools/check_ifetch_sp_owner.py --check mailbox.bin
+```
+
 #### Uncached control writes and dependent Count consumers
 
 SCE1 version 2 extends cold #1457 with four reciprocal pairs.
