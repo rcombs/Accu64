@@ -615,6 +615,10 @@ static void test(struct accu_result *result)
         sce_run(result, parameter);
         return;
     }
+    if (parameter >= SCE_MAIN_FORWARD && parameter <= SCE_ALIAS_REVERSE) {
+        sce_sweep_run(result, parameter);
+        return;
+    }
     /* SCT1 exchanges the immediate consumer in the SCR1 terminal path. */
     if (parameter == SCR_FORWARD || parameter == SCR_REVERSE ||
         parameter == SCT_FORWARD || parameter == SCT_REVERSE ||
@@ -761,6 +765,10 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SCE_FORWARD, SCE_REVERSE, 1, "SCE1 Count consumers and independent elapsed time from DMEM"},
     {SCE_IMEM_FORWARD, SCE_IMEM_REVERSE, 1, "SCE1 Count consumers and independent elapsed time from IMEM"},
     {SCE_CONTROL_FORWARD, SCE_CONTROL_REVERSE, 1, "SCE1 consecutive Count reads and uncached RDRAM holdout"},
+    {SCE_MAIN_FORWARD, SCE_MAIN_REVERSE, 1, "SCE1 control writes and Count consumers in uncached RDRAM"},
+    {SCE_LINE_FORWARD, SCE_LINE_REVERSE, 1, "SCE1 control writes across a neighboring fetch line"},
+    {SCE_BANK_FORWARD, SCE_BANK_REVERSE, 1, "SCE1 control writes in a second RDRAM bank"},
+    {SCE_ALIAS_FORWARD, SCE_ALIAS_REVERSE, 1, "SCE1 control writes at the warmed cached alias"},
 };
 
 static const struct accu_parameters parameters_1457 = {

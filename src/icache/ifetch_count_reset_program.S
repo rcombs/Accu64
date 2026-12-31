@@ -281,7 +281,7 @@ ccr_ops:
     sw      $a2,SCR_SEED($s0)
 
     .balign 32
-    .globl sce_image, sce_after, sce_pad, sce_pad_end
+    .globl sce_image, sce_after, sce_pad, sce_pad_end, sce_prime_upper, sce_prime_lower
 sce_image:
     /* The original rising BANK bracket precedes this hook. Give
        refresh time to settle, then take a fixed-phase DPC reference.
@@ -316,11 +316,13 @@ sce_image:
     bne     $t0,$t1,2b
      nop
     sync
+sce_prime_upper:
     lui     $t0,(SCR_PRIME | 0x20000000)>>16
     .equ    .Lsce_pre_return, SCR_RUNNER + (scr_page_prime - scr_runner) + 8
     lui     $t8,SCR_RUNNER>>16
     ori     $t8,$t8,.Lsce_pre_return & 0xffff
     jr      $t8
+sce_prime_lower:
      ori    $t0,$t0,SCR_PRIME & 0xffff
 
 sce_after:

@@ -5,6 +5,10 @@
 enum {
     SCE_FORWARD = 0x154, SCE_REVERSE, SCE_IMEM_FORWARD, SCE_IMEM_REVERSE,
     SCE_CONTROL_FORWARD, SCE_CONTROL_REVERSE,
+    SCE_MAIN_FORWARD = 0x166, SCE_MAIN_REVERSE,
+    SCE_LINE_FORWARD, SCE_LINE_REVERSE,
+    SCE_BANK_FORWARD, SCE_BANK_REVERSE,
+    SCE_ALIAS_FORWARD, SCE_ALIAS_REVERSE,
     SCE_MAGIC = 0x53434531,
     SCE_NOP = 0, SCE_COUNT, SCE_COMPARE, SCE_OPERATIONS,
 };
@@ -15,6 +19,8 @@ enum {
     SCE_REPEAT_CELLS = SCR_PHASES * SCT_GAPS * SCE_OPERATIONS,
     SCE_CONTROL_CELLS = SCE_RAM_CELLS + SCE_REPEAT_CELLS,
     SCE_ROWS = SCE_PADS * SCE_CONSUMER_CELLS,
+    SCE_SWEEP_GAPS = 7, SCE_SWEEP_DESTS = 2,
+    SCE_SWEEP_ROWS = SCE_SWEEP_GAPS * SCE_SWEEP_DESTS * SCE_RAM_CELLS,
     SCE_CLOCK_MASK = 0xffffff, SCE_BAD_REFERENCE = 0x10000, SCE_RETURN_PAD = 107,
 };
 
@@ -29,11 +35,18 @@ struct sce_row {
     uint32_t consumer, copy, compare, cause;
     int32_t elapsed, epoch_at;
 };
+struct sce_sweep_row {
+    struct sce_row witness;
+    uint32_t after_read, destination, publication;
+};
 struct sce_packet {
     uint32_t magic, version, profile, complete, expected, stride, flags;
     uint32_t original[3], restored[3], sp[2], vi[2], dpc[2], boot[2];
     uint32_t saved, body[SCR_BODY_BYTES / sizeof(uint32_t)], ledger[3];
-    struct sce_row rows[SCE_ROWS];
+    union {
+        struct sce_row rows[SCE_ROWS];
+        struct sce_sweep_row sweep[SCE_SWEEP_ROWS];
+    };
 };
 
 #define SCE_PACKET (*(struct sce_packet *)ACCU_SCRATCH(probe_packet))
@@ -49,7 +62,8 @@ ACCU_SCRATCH_BEFORE(scr_body, sce_live);
 
 _Static_assert(sizeof SCE_PACKET + 64 <= ACCU_probe_packet_BYTES &&
                sizeof SCE_LIVE == SCE_LIVE_BYTES &&
-               sizeof(struct sce_row) == 180 && offsetof(struct sce_packet, rows) == 228 &&
+               sizeof(struct sce_row) == 180 && sizeof(struct sce_sweep_row) == 192 &&
+               offsetof(struct sce_packet, rows) == 228 &&
                offsetof(struct sce_live, reference[0]) == SCE_BEFORE &&
                offsetof(struct sce_live, reference[1]) == SCE_AFTER &&
                offsetof(struct sce_live, repeat_late) == SCE_REPEAT_LATE &&
@@ -58,13 +72,14 @@ _Static_assert(sizeof SCE_PACKET + 64 <= ACCU_probe_packet_BYTES &&
 
 extern const uint32_t scr_page_prime[], scr_edge_ri_capture[], scr_warm_limit[];
 extern const uint32_t sce_image[], sce_after[], sce_pad[], sce_pad_end[];
+extern const uint32_t sce_prime_upper[], sce_prime_lower[];
 
 static uint32_t sce_jump(uintptr_t destination)
 {
     return 0x08000000u | ((destination >> 2) & 0x03ffffffu);
 }
 
-static void sce_caller(unsigned pad)
+static void sce_caller(unsigned pad, uintptr_t primer)
 {
     uint32_t code[SCE_RUN_BYTES / sizeof(uint32_t)];
     memcpy(code, scr_runner, SCR_RUN_BYTES);
@@ -77,6 +92,10 @@ static void sce_caller(unsigned pad)
     code[post + 1] = 0;
     const unsigned skip = (sce_pad_end - sce_pad) - pad - 1;
     code[SCR_RUN_BYTES / sizeof *code + (sce_pad - sce_image)] = 0x10000000u | skip;
+    const unsigned upper = SCR_RUN_BYTES / sizeof *code + (sce_prime_upper - sce_image);
+    const unsigned lower = SCR_RUN_BYTES / sizeof *code + (sce_prime_lower - sce_image);
+    code[upper] = (code[upper] & 0xffff0000u) | (primer >> 16);
+    code[lower] = (code[lower] & 0xffff0000u) | (primer & 0xffffu);
     accu_install_code((void *)SCR_RUNNER, code, sizeof code);
 }
 
@@ -199,12 +218,10 @@ static int sce_close(const struct sce_row *r)
     return sce_clocks(s->open, 2, s->close, 0);
 }
 
-static void sce_measure(struct sce_row *r)
+static void sce_observe(struct sce_row *r, uintptr_t target)
 {
     struct scr_row *const w = &r->scr;
     const bool repeat = r->consumer == SCE_REPEAT;
-    uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)];
-    sce_body(code, r);
     C0_WRITE_COMPARE(CCR_COMPARE_IDLE);
     scr_write_count(SCR_OLD_COUNT);
     if (!accu_rdp_entry_phase(&w->origin)) {
@@ -215,7 +232,7 @@ static void sce_measure(struct sce_row *r)
     SCE_LIVE.scr.sample.seed = w->mode == SCE_COMPARE ? CCR_COMPARE_WRITTEN :
                                 repeat ? 0 : SCR_NEW_COUNT;
     ((void (*)(struct scr_live *, uintptr_t, uint32_t, unsigned))SCR_RUNNER)
-        (&SCE_LIVE.scr, scr_targets[w->target], w->origin, w->phase);
+        (&SCE_LIVE.scr, target, w->origin, w->phase);
     w->s = SCE_LIVE.scr.sample;
     memcpy(r->ref, SCE_LIVE.reference, sizeof r->ref);
     r->copy = SCE_LIVE.scr.early_copy;
@@ -239,19 +256,6 @@ static void sce_measure(struct sce_row *r)
         (r->cause & SCR_TIMER) || scr_ledger[-1] != SCR_GUARD || scr_ledger[1] != ~SCR_GUARD)
         w->flags |= SCR_BAD_WORD;
 
-    if (repeat) {
-        /* The caller saved the fourth CCR1 tap before using a0. */
-        w->s.early = SCE_LIVE.repeat_late;
-        if (*scr_ledger != SCR_SENTINEL)
-            w->flags |= SCR_BAD_WORD;
-    } else {
-        if (s->marker != SCR_TAG || s->late != s->gpr)
-            w->flags |= SCR_BAD_WORD;
-        const uint32_t early = r->consumer == SCT_INDEPENDENT ? SCR_PRIME_WORD : SCR_SENTINEL;
-        if (r->consumer == SCT_DEPENDENT ? s->early == SCR_SENTINEL : s->early != early)
-            w->flags |= SCR_BAD_WORD;
-    }
-
     for (unsigned i = 0; i < 2; ++i)
         if (!sce_triplet(r->ref[i].open, 4) || !sce_triplet(r->ref[i].close, 3) ||
             r->ref[i].value > SCE_CLOCK_MASK)
@@ -266,11 +270,39 @@ static void sce_measure(struct sce_row *r)
         if (w->mode == SCE_COUNT)
             r->epoch_at = r->elapsed - sce_close(r);
     }
+}
 
-    const volatile uint32_t *const body = (void *)(scr_targets[w->target] | 0x20000000u);
-    for (unsigned i = 0; i < SCR_BODY_BYTES / sizeof *code; ++i)
+static void sce_check_image(struct scr_row *w, uintptr_t target, const uint32_t *code)
+{
+    const volatile uint32_t *const body = (void *)(target | 0x20000000u);
+    for (unsigned i = 0; i < SCR_BODY_BYTES / sizeof(uint32_t); ++i)
         if (body[i] != code[i])
             w->flags |= SCR_BAD_CODE;
+}
+
+static void sce_measure(struct sce_row *r)
+{
+    struct scr_row *const w = &r->scr;
+    const struct scr_sample *const s = &w->s;
+    uint32_t code[SCR_BODY_BYTES / sizeof(uint32_t)];
+    const uintptr_t target = scr_targets[w->target];
+    sce_body(code, r);
+    sce_observe(r, target);
+    if (!s->done)
+        return;
+    if (r->consumer == SCE_REPEAT) {
+        /* The caller saved the fourth CCR1 tap before using a0. */
+        w->s.early = SCE_LIVE.repeat_late;
+        if (*scr_ledger != SCR_SENTINEL)
+            w->flags |= SCR_BAD_WORD;
+    } else {
+        if (s->marker != SCR_TAG || s->late != s->gpr)
+            w->flags |= SCR_BAD_WORD;
+        const uint32_t early = r->consumer == SCT_INDEPENDENT ? SCR_PRIME_WORD : SCR_SENTINEL;
+        if (r->consumer == SCT_DEPENDENT ? s->early == SCR_SENTINEL : s->early != early)
+            w->flags |= SCR_BAD_WORD;
+    }
+    sce_check_image(w, target, code);
 }
 
 static void sce_restore(void)
@@ -368,6 +400,8 @@ static void sce_score(struct accu_result *result, const struct sce_row *r)
     }
 }
 
+#include "ifetch_count_epoch_sweep.inc"
+
 static void sce_capture(struct accu_result *result)
 {
     struct sce_packet *const p = &SCE_PACKET;
@@ -376,30 +410,34 @@ static void sce_capture(struct accu_result *result)
         p->flags |= SCR_BAD_RESTORE;
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->flags, 0);
-        for (unsigned i = 0; !p->flags && i < p->complete; ++i)
-            sce_score(result, &p->rows[i]);
+        for (unsigned i = 0; !p->flags && i < p->complete; ++i) {
+            if (p->version == 2)
+                sce_sweep_score(result, &p->sweep[i]);
+            else
+                sce_score(result, &p->rows[i]);
+        }
     }
-    accu_probe_capture(PROBE_ID, p, offsetof(struct sce_packet, rows) + p->complete * sizeof p->rows[0]);
+    accu_probe_capture(PROBE_ID, p, offsetof(struct sce_packet, rows) + p->complete * p->stride);
 }
 
-static void sce_run(struct accu_result *result, unsigned profile)
+static bool sce_begin(struct accu_result *result, unsigned profile, unsigned version,
+                      unsigned visits, unsigned stride)
 {
     struct accu_scope_selection selection;
     if (!accu_scope_read_selection(&selection) || selection.version != ACCU_SCOPE_CONFIG_VERSION ||
         selection.id != PROBE_ID || selection.parameter != profile || sys_reset_type() != RESET_COLD) {
         accu_skip(result, ACCU_SKIP_BOOT_FIXTURE);
-        return;
+        return false;
     }
     struct sce_packet *const p = &SCE_PACKET;
-    const unsigned cells = profile >= SCE_CONTROL_FORWARD ? SCE_CONTROL_CELLS : SCE_CONSUMER_CELLS;
     memset(p, 0, offsetof(struct sce_packet, rows));
     p->magic = SCE_MAGIC;
-    p->version = 1;
+    p->version = version;
     p->profile = profile;
-    p->stride = sizeof p->rows[0];
-    p->expected = SCE_PADS * cells;
+    p->stride = stride;
+    p->expected = visits;
     if (!accu_probe_claim_rdp_sp_video(result))
-        return;
+        return false;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     p->original[0] = C0_COUNT();
     p->original[1] = C0_COMPARE();
@@ -409,14 +447,14 @@ static void sce_run(struct accu_result *result, unsigned profile)
     accu_after_cleanup(sce_capture);
     if (!accu_probe_quiet_ntsc_video() || accu_refresh_devices_busy()) {
         p->flags = SCR_BAD_SETUP;
-        return;
+        return false;
     }
     p->sp[0] = *sp_status;
     p->vi[0] = vi[0];
     p->dpc[0] = dpc[DPC_STATUS];
     if ((p->sp[0] & (SP_STATUS_HALTED | SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL)) != SP_STATUS_HALTED) {
         p->flags = SCR_BAD_SETUP;
-        return;
+        return false;
     }
     volatile const uint32_t *const body = (void *)(profile == SCE_IMEM_FORWARD ||
                                                   profile == SCE_IMEM_REVERSE ? SCR_IMEM : SCR_DMEM);
@@ -425,12 +463,31 @@ static void sce_run(struct accu_result *result, unsigned profile)
     for (unsigned i = 0; i < 3; ++i)
         p->ledger[i] = scr_ledger[(int)i - 1];
     p->saved = true;
+    return true;
+}
+
+static void sce_end(struct sce_packet *p)
+{
+    p->sp[1] = *sp_status;
+    p->vi[1] = vi[0];
+    p->dpc[1] = dpc[DPC_STATUS];
+    if (p->sp[0] != p->sp[1] ||
+        p->vi[0] || p->vi[1] || p->dpc[0] != p->dpc[1] || accu_refresh_devices_busy())
+        p->flags |= SCR_BAD_SETUP;
+}
+
+static void sce_run(struct accu_result *result, unsigned profile)
+{
+    struct sce_packet *const p = &SCE_PACKET;
+    const unsigned cells = profile >= SCE_CONTROL_FORWARD ? SCE_CONTROL_CELLS : SCE_CONSUMER_CELLS;
+    if (!sce_begin(result, profile, 1, SCE_PADS * cells, sizeof p->rows[0]))
+        return;
     unsigned previous = SCE_PADS;
     for (unsigned i = 0; i < p->expected; ++i) {
         const unsigned ordinal = profile & 1 ? p->expected - 1 - i : i;
         const unsigned pad = ordinal / cells;
         if (previous != pad) {
-            sce_caller(pad);
+            sce_caller(pad, SCR_PRIME | 0x20000000u);
             previous = pad;
         }
         struct sce_row *const r = &p->rows[p->complete++];
@@ -439,10 +496,33 @@ static void sce_run(struct accu_result *result, unsigned profile)
         sce_measure(r);
         p->flags |= r->scr.flags;
     }
-    p->sp[1] = *sp_status;
-    p->vi[1] = vi[0];
-    p->dpc[1] = dpc[DPC_STATUS];
-    if (p->sp[0] != p->sp[1] ||
-        p->vi[0] || p->vi[1] || p->dpc[0] != p->dpc[1] || accu_refresh_devices_busy())
-        p->flags |= SCR_BAD_SETUP;
+    sce_end(p);
+}
+
+static void sce_sweep_run(struct accu_result *result, unsigned profile)
+{
+    struct sce_packet *const p = &SCE_PACKET;
+    const bool alias = profile >= SCE_ALIAS_FORWARD;
+    const uintptr_t body = profile < SCE_LINE_FORWARD ? SCR_BODY :
+                           profile < SCE_BANK_FORWARD ? SCE_LINE_BODY :
+                           alias ? SCR_BODY : SCE_BANK_BODY;
+    const uintptr_t primer = ((body & ~(uintptr_t)0x7ff) + (SCR_PRIME & 0x7ff)) | 0x20000000u;
+    const uintptr_t target = alias ? body : body | 0x20000000u;
+    if (!sce_begin(result, profile, 2, SCE_SWEEP_ROWS, sizeof p->sweep[0]))
+        return;
+    unsigned previous = SCE_PADS;
+    for (unsigned i = 0; i < p->expected; ++i) {
+        const unsigned ordinal = profile & 1 ? p->expected - 1 - i : i;
+        struct sce_sweep_row *const r = &p->sweep[p->complete++];
+        *r = (struct sce_sweep_row){.witness = {.elapsed = -1, .epoch_at = -1}};
+        sce_sweep_coordinates(r, ordinal, alias ? SCR_WARM : SCR_RAM);
+        const unsigned pad = r->witness.scr.visit;
+        if (pad != previous) {
+            sce_caller(pad, primer);
+            previous = pad;
+        }
+        sce_sweep_measure(r, target, primer);
+        p->flags |= r->witness.scr.flags;
+    }
+    sce_end(p);
 }
