@@ -3721,6 +3721,69 @@ a887 and 0 on m886, against +3 on the console.
 
 [Scoped ROMs, reciprocal packets and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/dram-pair-turn-and-lanes-84b3f6c01c8e-scoped/README.md>)
 
+### MOP1 posted MI commands and operand use
+
+Two independent direct SummerCart64 boots passed all 1,464
+[#2504 MOP1 visits](../memory-map.md#posted-mi-commands-and-operand-use)
+in reciprocal order. Every matched cell reproduced the same CPU-clock
+count. The DPC-relative release was 926–929 Count after the upper
+edge bracket. All 776 loaded-command comparisons per boot had
+overlapping BANK intervals. Default passed 28 MOP1 visits and the
+40 MRD1, 28 MRG1, and 96 MRP1 controls. The unselected NTSC
+Expansion Pak ROM passed the same row in 118.392 ms from USB dispatch
+to test end against the 200 ms budget. The compact scheduler visits
+only the selected cells.
+
+The table gives exact adjacent MI command minus ALU clocks for
+each of the gate-changing MI_MODE, same-length MI_MODE and zero
+MI_MASK commands. Values are immediate use / use after one
+independent instruction. Both SP banks match on the SP-local cuts.
+
+| Operand and issuer | First cut | Pair cut | Restore cut |
+| --- | ---: | ---: | ---: |
+| SP word, SP issuer | +3 / 0 | +6 / 0 | +6 / 0 |
+| SP word, cached issuer | +1 / +1 | +3 / +1 | +2 or +3 / 0 |
+| PI_STATUS, DMEM issuer | | | +6 / 0 |
+| PI_STATUS, cached issuer | | | +3 / 0 |
+| MI_VERSION, DMEM issuer | | | 0 / +6 |
+| MI_VERSION, cached issuer | | | +3 / +3 |
+| SP word, uncached RDRAM issuer, benign MI commands | 0 / 0 | 0 / 0 | 0 / 0 |
+
+The cached SP-word restore excess is +3 at release phases 0 and 3
+and +2 at phases 1, 2, 4, and 5. The MI command excess is zero for
+all sampled separated gaps and no-LW visits. The same excess with
+both MI words and with the external PI load rules out a dependency
+on gate propagation or the local SP operand alone. The independent
+slot changes visibility at the consumer, with a distinct result
+for the MI-local operand. The apertures resolve CPU-visible time.
+Internal bus grants remain unobserved.
+
+With the disjoint RAM store on an SP issuer, the no-LW control
+already adds 18 clocks at the first cut and 27 at the pair and
+restore cuts. After subtracting that cost, the adjacent dependent
+SP-word case adds another 3 clocks at the first cut and 6 at the
+pair and restore cuts. The uncached RAM issuer retained 27 or 30
+clocks per RAM store over ALU. RAM timing is observational. The
+gate-changing command is excluded from uncached RAM execution
+after the scout returned an invalid operand with the gate enabled.
+
+Each full sweep grades 864 exact MI command contrasts. Scorer
+replay rejects 120 erased adjacent penalties, 80 penalties limited
+to the changed gate, 30 penalties limited to SP-local operands,
+60 separated gaps given the adjacent penalty, 54 missing independent
+slot effects, and 114 spurious no-LW penalties per boot. It also
+rejects 42 one-clock cached shifts and 12 uncached RAM issuer cases
+given the SP delay. The compact cohort grades 16 MI contrasts and
+rejects 6 erased adjacent penalties, 4 gate-only penalties, and 2
+missing independent-slot effects. The existing MRG1 score retains
+390 Count for the adjacent gated SP pair and 387 for the separated
+or ungated pair. On the earlier exact MRG1 ROMs, archived a894
+reports 388 adjacent and 388–389 at gap one, while m894 reports
+387 throughout. Both report 392 for the SP register pair, against
+393 on console.
+
+[Scoped ROMs, packets and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/mi-posted-local-operand-a70bfe6dcbe2-scoped/README.md>)
+
 ## Manual RDRAM current and bit survival
 
 On-demand #1504 passed 252/252 arms on each of two independent
