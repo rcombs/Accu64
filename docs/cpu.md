@@ -3015,6 +3015,47 @@ python3 -B tools/check_sysad_indexed_writeback.py --check forward/mailbox.bin
 
 [Original-console qualification](qualification/cpu.md#ivw1-single-indexed-writeback-and-follower-release)
 
+### Which SP write survives a DMA overlap
+
+**SDP1 #4103** uses SIP1's cached offer and 320-byte DMA into
+halted SP memory. Two disjoint SWs carry `0x1357` and `0xace2`.
+Their targets are the first slot at `0x0a00` and the second at
+`0x0a08` within either DMEM or IMEM. Each bank pair has quiet,
+active, and settled visits. Single-store controls exercise each
+slot and both banks. The two mixed-bank pairs also place an
+uncached SW to physical `0x1b0a00` in the gap between the SP
+stores and compare it with a NOP in that slot.
+
+The fixed first-slot PC and the Count bracket around the DMA
+offer identify launch age. Separate SP_STATUS visits observe
+BUSY at the first and third slots. The store train runs from
+the warm image through its closing timestamp without a status
+read or SYNC. The job checks the tag and BANK witnesses,
+the completed DMA payload and cursor, both post words and
+their neighbors, and the RAM word and guards. SP memory and VI
+are restored during cleanup.
+
+Parameters 1 and 2 sweep the runway in opposite orders with DMA
+into DMEM. Parameters 3 and 4 mirror the transfer into IMEM.
+During the early busy interval, the second store's address and
+data survive in all four bank orders. Near release, the data can
+land at the first address, both target words can retain their seeds,
+or the upper neighbor of the second IMEM target can copy the seed
+from its lower neighbor. These are phase- and bank-order-dependent
+outcomes. An intervening RAM store makes both SP words visible by
+the 56-clock runway in both mixed orders while the gap-only control
+still publishes only the second word. The RAM word itself is checked.
+
+The decoder reports both post words and all eight other lanes against
+measured launch age. The [qualification record](qualification/cpu.md#sdp1-sp-post-publication-across-dma-release)
+lists the observed windows. Internal queue placement and individual
+SysAD acceptance events remain unresolved. [VR4300 User’s Manual §§12.2.3–5 and §12.6](https://hack64.net/docs/VR43XX.pdf#page=292)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sdp1.z64 4103 1
+python3 -B tools/decode_sp_post_survivor.py sdp1-mailbox.bin
+```
+
 ### RDRAM row turns and the next CPU read
 
 **#4063 SRT1** uses the SWR1 cache-warmed sampler, including the same
