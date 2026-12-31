@@ -13,6 +13,7 @@
     .globl scr_done_store, scr_restore_regs, scr_page_prime
     .globl scr_after_close, scr_spill, scr_post_ri, scr_post_vi
     .globl scr_entry_pad, ccr_ops
+    .globl scr_close_first, scr_close_first_spill, scr_marker_spill
 scr_runner:
     /* a0 is the fixed live record, a1 the target, a2 the DPC origin,
        and a3 the requested phase. No caller stack is live in this image. */
@@ -87,6 +88,7 @@ scr_entry_pad:
     nop
     jalr    $a1
      nop
+scr_close_first:
     mfc0    $t6,$9
     nop
     nop
@@ -101,6 +103,7 @@ scr_after_close:
     sw      $t4,SCR_OPEN+4($s0)
 scr_spill:
     sw      $t5,SCR_OPEN+8($s0)
+scr_close_first_spill:
     sw      $t6,SCR_CLOSE($s0)
     sw      $t7,SCR_CLOSE+4($s0)
     sw      $t8,SCR_CLOSE+8($s0)
@@ -111,6 +114,7 @@ scr_edge_ri_capture:
     sw      $s6,SCR_PRIMED($s0)
     sw      $v0,SCR_GPR($s0)
     sw      $v1,SCR_LATE($s0)
+scr_marker_spill:
     sw      $a1,SCR_MARKER($s0)
     lui     $t0,0xa470
 scr_post_ri:
