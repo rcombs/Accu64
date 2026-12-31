@@ -1,4 +1,5 @@
 #include "cache_index_tag_layout.h"
+#include "cache_index_recovery_layout.h"
 #include "cpu/count_phase_gate.inc"
 #include "rdram/sru_refresh_poll.inc"
 #include "rdram_fixtures.h"
@@ -209,4 +210,184 @@ cst_train_ops:
     cache  0x09,16($a0)
     cache  0x09,32($a0)
     cache  0x09,48($a0)
+    .set pop
+
+    .set push
+    .set noreorder
+    .section .rodata.accu64.after_scopes.final.999.zz_cache_index_recovery,"a",@progbits
+    .balign 32
+    .globl cir_body,cir_runner,cir_store,cir_mixed
+
+cir_body:
+    /* The patched slot at 0x1c ends line 0. Slot 0x20 starts line 1,
+       which can be invalidated independently of the surrounding lines. */
+    .org cir_body + 0x14
+    mfc0   $t0,$9
+    .org cir_body + CIR_STORE_PC
+    or     $zero,$a1,$a2
+    .org cir_body + CIR_LAST_PC
+    .rept 7
+    or     $zero,$a0,$zero
+    .endr
+    .org cir_body + 0x38
+    mfc0   $t1,$9
+    nop
+    nop
+    jr     $ra
+     ori   $v0,$zero,CIR_MARKER
+    .org cir_body + CIR_BODY_BYTES
+
+cir_store:
+    sw     $a2,0($a1)
+cir_mixed:
+    cache  0x09,CST_D_INDEX-CST_I_INDEX($a0)
+    cache  0x08,CST_I_INDEX-CST_D_INDEX($a0)
+
+    .balign 32
+    .set CIR_RUN,ACCU_SCRATCH_BASE+CIR_RUN_OFFSET
+cir_runner:
+    addiu  $sp,$sp,-80
+    sd     $ra,64($sp)
+    sd     $s0,0($sp)
+    sd     $s1,8($sp)
+    sd     $s2,16($sp)
+    sd     $s3,24($sp)
+    sd     $s4,32($sp)
+    sd     $s5,40($sp)
+    sd     $s6,48($sp)
+    sd     $s7,56($sp)
+    move   $s0,$a0
+    lw     $s1,CIR_ORIGIN($s0)
+    lw     $a3,CIR_PHASE($s0)
+    lw     $s7,CIR_ENTRY($s0)
+    lw     $a0,CIR_INDEX($s0)
+    lw     $s4,CIR_COLD($s0)
+    li     $a1,(CIR_RUN+CIR_RUN_BYTES+4)|0x20000000
+    ori    $a2,$zero,CIR_WRITTEN
+    li     $t9,CIR_RUN+CIR_RUN_ENTRY
+    move   $t4,$t9
+    li     $t5,CIR_RUN+CIR_RUN_BYTES
+1:  cache  0x14,0($t4)
+    addiu  $t4,$t4,32
+    bne    $t4,$t5,1b
+     nop
+    jr     $t9
+     nop
+
+    .org cir_runner + CIR_RUN_ENTRY
+    move   $s5,$zero
+    move   $s6,$zero
+    srl    $t0,$s7,29
+    andi   $t0,$t0,1
+    bnez   $t0,3f
+     nop
+    cache  0x14,0($s7)
+    cache  0x14,32($s7)
+    cache  0x14,64($s7)
+    beqz   $s4,2f
+     nop
+    cache  0x00,32($s7)
+2:  cache  0x04,0($s7)
+    nop
+    nop
+    mfc0   $s5,$28
+    nop
+    nop
+    cache  0x04,32($s7)
+    nop
+    nop
+    mfc0   $s6,$28
+    nop
+    nop
+    cache  0x04,64($s7)
+    nop
+    nop
+    mfc0   $t0,$28
+    nop
+    nop
+    sw     $t0,CIR_PRE_CODE+8($s0)
+
+3:  lui    $t0,2
+    ori    $t0,$t0,0x7000
+    mtc0   $t0,$28
+    mtc0   $zero,$29
+    nop
+    nop
+    nop
+    sru_refresh_poll
+    move   $s2,$v0
+    move   $s3,$t7
+    move   $s4,$v1
+    ori    $t0,$zero,192
+4:  mfc0   $t1,$9
+    subu   $t1,$t1,$s3
+    sltu   $t1,$t1,$t0
+    bnez   $t1,4b
+     nop
+    li     $t9,CIR_RUN
+    addiu  $t9,$t9,.Lcir_runway-cir_runner+20
+    accu_count_phase_jump $s1
+.Lcir_runway:
+    .rept 5
+    nop
+    .endr
+    b      .Lcir_open
+     nop
+.Lcir_open:
+    cst_count3 $t2,$t3,$t4,1
+    jalr   $s7
+     nop
+    cst_count3 $t5,$t6,$t7
+
+    sw     $s2,CIR_BANK($s0)
+    sw     $s3,CIR_BANK+4($s0)
+    sw     $s4,CIR_FOUND($s0)
+    sw     $t2,CIR_TIMED($s0)
+    sw     $t3,CIR_TIMED+4($s0)
+    sw     $t4,CIR_TIMED+8($s0)
+    sw     $t5,CIR_TIMED+12($s0)
+    sw     $t6,CIR_TIMED+16($s0)
+    sw     $t7,CIR_TIMED+20($s0)
+    sw     $t0,CIR_INNER($s0)
+    sw     $t1,CIR_INNER+4($s0)
+    sw     $s5,CIR_PRE_CODE($s0)
+    sw     $s6,CIR_PRE_CODE+4($s0)
+    sw     $v0,CIR_RETURN($s0)
+    srl    $t0,$s7,29
+    andi   $t0,$t0,1
+    bnez   $t0,5f
+     nop
+    cache  0x04,0($s7)
+    nop
+    nop
+    mfc0   $s5,$28
+    nop
+    nop
+    cache  0x04,32($s7)
+    nop
+    nop
+    mfc0   $s6,$28
+    nop
+    nop
+    sw     $s5,CIR_POST_CODE($s0)
+    sw     $s6,CIR_POST_CODE+4($s0)
+    cache  0x04,64($s7)
+    nop
+    nop
+    mfc0   $t0,$28
+    nop
+    nop
+    sw     $t0,CIR_POST_CODE+8($s0)
+5:  ld     $ra,64($sp)
+    ld     $s0,0($sp)
+    ld     $s1,8($sp)
+    ld     $s2,16($sp)
+    ld     $s3,24($sp)
+    ld     $s4,32($sp)
+    ld     $s5,40($sp)
+    ld     $s6,48($sp)
+    ld     $s7,56($sp)
+    jr     $ra
+     addiu $sp,$sp,80
+    .org cir_runner + CIR_RUN_BYTES
     .set pop

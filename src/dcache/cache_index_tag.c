@@ -216,6 +216,7 @@ void grade_cached(volatile struct packet *p, struct accu_result *result)
 }
 
 #include "cache_index_train.inc"
+#include "cache_index_recovery.inc"
 
 static void test(struct accu_result *result)
 {
@@ -284,11 +285,15 @@ static void test(struct accu_result *result)
     if (!quiet(p->after))
         p->flags |= BAD_DEVICE;
     accu_exact(result, p->flags, 0);
-    if (!p->flags)
+    if (!p->flags) {
         grade_cached(p, result);
+        cir_grade_legacy(p, result);
+    }
 }
 
 ACCU_TEST_TABLE(accu_cache_index_tag_tests) = {
     {CST_ID, "cpu.cache-index-tag-by-issuer", test, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_reciprocal_scope},
+    {CIR_ID, "cpu.cache-index-tag-fetch-recovery (CPU clocks)", cir_test,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_reciprocal_scope},
     {0},
 };

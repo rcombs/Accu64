@@ -1,0 +1,32 @@
+#ifndef ACCU64_CACHE_INDEX_RECOVERY_LAYOUT_H
+#define ACCU64_CACHE_INDEX_RECOVERY_LAYOUT_H
+
+#include "cache_index_tag_layout.h"
+
+#define CIR_BODY_OFFSET CST_CODE_OFFSET
+#define CIR_BODY_BYTES 0x60
+#define CIR_RUN_OFFSET CST_TRAIN_CODE_OFFSET
+#define CIR_RUN_ENTRY 0x80
+#define CIR_RUN_BYTES 0x400
+#define CIR_GUARD_OFFSET (CIR_RUN_OFFSET + CIR_RUN_BYTES)
+#define CIR_IMEM 0xa4001200
+#define CIR_STORE_PC 0x18
+#define CIR_LAST_PC 0x1c
+#define CIR_FIRST_PC 0x20
+#define CIR_MARKER 0x7b31
+#define CIR_WRITTEN 0x5678
+
+#define CIR_ORIGIN 0
+#define CIR_PHASE 4
+#define CIR_ENTRY 8
+#define CIR_INDEX 12
+#define CIR_COLD 16
+#define CIR_BANK 20
+#define CIR_FOUND 28
+#define CIR_TIMED 32
+#define CIR_INNER 56
+#define CIR_PRE_CODE 64
+#define CIR_POST_CODE 76
+#define CIR_RETURN 88
+
+#endif

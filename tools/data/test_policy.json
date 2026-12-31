@@ -1794,6 +1794,7 @@
     {"id": 4071, "name": "sp.local-store-lanes", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4072, "name": "si.dma-across-count-change", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4073, "name": "pi.dma-across-count-change", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4074, "name": "cpu.cache-index-tag-fetch-recovery (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

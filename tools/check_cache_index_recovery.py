@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Export CIR1 visits and store-minus-sham intervals in CPU clocks."""
+
+import argparse
+import json
+from pathlib import Path
+import struct
+
+from scope_mailbox import decode
+
+HEADER = struct.Struct(">4s82I")
+ROW = struct.Struct(">49I")
+GROUPS = (
+    "dmem-last", "dmem-train", "imem-last", "imem-train",
+    "kseg1-last", "kseg1-train", "cached-last", "cached-train",
+    "cached-next-cold", "cached-first", "cached-current-cold",
+    "invalidate-warm", "invalidate-next-cold",
+    "dmem-kseg1-operand", "cached-kseg1-operand", "dmem-post", "imem-post",
+    "dmem-spaced", "cached-spaced", "dmem-mixed",
+)
+BUS = (
+    "control", "h_start", "v_start", "current", "sp_status", "sp_full", "sp_busy",
+    "ai_status", "ai_len", "dp_status", "pi_status", "si_status", "ri",
+)
+
+
+def capture(path):
+    raw = path.read_bytes()
+    mailbox = None
+    if raw[:4] != b"CIR1":
+        mailbox, raw = decode(raw)
+        if mailbox["id"] != 4074:
+            raise ValueError("expected a #4074 mailbox")
+    head = HEADER.unpack_from(raw)
+    if head[:3] != (b"CIR1", 1, ROW.size) or len(raw) != HEADER.size + head[3] * ROW.size:
+        raise ValueError("invalid CIR1 header or size")
+    rows = []
+    pairs = {}
+    for row in ROW.iter_unpack(raw[HEADER.size:]):
+        group, data, active, flags, clocks = row[23:28]
+        key = (GROUPS[group], "D" if data else "I", row[1])
+        sample = dict(
+            group=key[0], cache=key[1], phase=key[2], active=bool(active),
+            flags=flags, clocks=clocks, origin=row[0], entry=f"{row[2]:08x}",
+            index=f"{row[3]:08x}", cold=bool(row[4]), bank=row[5:7],
+            found=bool(row[7]), timed=row[8:14], inner=row[14:16],
+            code_before=row[16:19], code_after=row[19:22], marker=row[22],
+            before=row[28:34], after=row[34:40], stored=row[40:43],
+            mixed_before=row[43:46], mixed_after=row[46:49],
+        )
+        rows.append(sample)
+        arms = pairs.setdefault(key, {})
+        if active in arms:
+            raise ValueError(f"CIR1 cell repeated: {key}, active={active}")
+        arms[active] = sample
+    contrasts = []
+    for (group, cache, phase), arms in sorted(pairs.items()):
+        if set(arms) != {0, 1}:
+            raise ValueError(f"CIR1 cell missing its pair: {group}, {cache}, {phase}")
+        sham, active = arms[0], arms[1]
+        valid = not (sham["flags"] or active["flags"])
+        contrasts.append(dict(
+            group=group, cache=cache, phase=phase, sham=sham["clocks"], active=active["clocks"],
+            excess=active["clocks"] - sham["clocks"] if valid else None,
+            inner_count_excess=((active["inner"][1] - active["inner"][0]) -
+                                (sham["inner"][1] - sham["inner"][0])) if valid else None,
+        ))
+    return dict(path=str(path), mailbox=mailbox, flags=head[4], selector=head[5],
+                runner=f"{head[6]:08x}", saved_tag=head[7:9],
+                bus_before=dict(zip(BUS, head[9:22], strict=True)),
+                bus_after=dict(zip(BUS, head[22:35], strict=True)),
+                contrasts=contrasts, rows=rows)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("captures", nargs="+", type=Path)
+    args = parser.parse_args()
+    print(json.dumps([capture(path) for path in args.captures], indent=2))
+
+
+if __name__ == "__main__":
+    main()

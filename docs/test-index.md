@@ -1672,7 +1672,7 @@ ID | Test | Run | Registration
 ---:|---|---|---
 2500 | cpu.sp-issuer-annulled-slot (Count) | [`sal_test`](../src/sp/sp_issuer_annulled_slot.inc#L179) | [`sp_cpu_issuer.c`](../src/sp/sp_cpu_issuer.c#L343)
 2501 | boot.rdram-current-trials | [`accu_boot_current_test`](../tests/boot_rdram/guest.c#L62) | [`boot_probe.c`](../src/boot/boot_probe.c#L188)
-2502 | cpu.cache-index-tag-by-issuer | [`test`](../src/dcache/cache_index_tag.c#L220) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L292)
+2502 | cpu.cache-index-tag-by-issuer | [`test`](../src/dcache/cache_index_tag.c#L221) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L295)
 2503 | cpu.sp-installed-ram-turnaround | [`test`](../src/sp/sp_ram_turnaround.c#L300) | [`sp_ram_turnaround.c`](../src/sp/sp_ram_turnaround.c#L393)
 2504 | memory.sp-installed-mode-read | [`mode_read`](../src/sp/sp_mode_read.c#L277) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L408)
 2505 | pi.bulk-return-cadence (Count) | [`pbr_test`](../src/pi/pi_bulk_return_cadence.inc#L144) | [`pi_staging.c`](../src/pi/pi_staging.c#L559)
@@ -1949,6 +1949,7 @@ ID | Test | Run | Registration
 4071 | sp.local-store-lanes | [`sll_test`](../src/sp/sp_local_store_lanes.c#L246) | [`sp_local_store_lanes.c`](../src/sp/sp_local_store_lanes.c#L309)
 4072 | si.dma-across-count-change | [`si_dma_count`](../src/si/si_dma_count.c#L310) | [`si_dma_count.c`](../src/si/si_dma_count.c#L389)
 4073 | pi.dma-across-count-change | [`pi_dma_count`](../src/pi/pi_dma_count.inc#L279) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L540)
+4074 | cpu.cache-index-tag-fetch-recovery (CPU clocks) | [`cir_test`](../src/dcache/cache_index_recovery.inc#L284) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L296)
 
 ## 65500–65599
 
