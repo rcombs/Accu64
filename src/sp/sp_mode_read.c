@@ -274,6 +274,7 @@ static void score_timing(volatile struct report *p, unsigned visits)
 #include "sp_dram_register_return.inc"
 #include "sp_dram_register_pair.inc"
 #include "sp_mode_operand.inc"
+#include "sp_mode_store_train.inc"
 
 static void mode_read(struct accu_result *result)
 {
@@ -284,7 +285,8 @@ static void mode_read(struct accu_result *result)
     const unsigned argument = accu_test_argument();
     const bool operand_sweep = argument == MOP_FORWARD || argument == MOP_REVERSE;
     const bool consumer_sweep = argument >= MOP_USER_FORWARD && argument <= MOP_USER_COMPACT;
-    if ((operand_sweep || consumer_sweep || !argument) && (mi[0] & MI_REPEAT)) {
+    const bool train_sweep = argument >= MST_FORWARD && argument <= MST_COMPACT;
+    if ((operand_sweep || consumer_sweep || train_sweep || !argument) && (mi[0] & MI_REPEAT)) {
         accu_skip(result, ACCU_SKIP_BOOT_DEVICE_STATE);
         return;
     }
@@ -301,11 +303,13 @@ static void mode_read(struct accu_result *result)
     volatile struct mrg_report *pairs = NULL;
     struct mop_report *operands = NULL;
     struct mop_report *consumers = NULL;
+    struct mst_report *trains = NULL;
     p->magic = MAGIC;
     p->version = 1;
     p->profile = accu_test_argument();
     const bool pair_sweep = p->profile == MRP_FORWARD || p->profile == MRP_REVERSE;
-    const bool sweep = operand_sweep || consumer_sweep || pair_sweep || p->profile == MRG_FORWARD || p->profile == MRG_REVERSE;
+    const bool sweep = operand_sweep || consumer_sweep || train_sweep || pair_sweep ||
+                       p->profile == MRG_FORWARD || p->profile == MRG_REVERSE;
     const unsigned visits = p->profile == FULL ? VISITS : COMPACT_VISITS;
     p->count = ISSUERS * visits * ARMS;
     if (!accu_probe_quiet_ntsc_video()) {
@@ -357,7 +361,7 @@ static void mode_read(struct accu_result *result)
         ((p->mode_before ^ p->mode_after) & ~0x00c0c0c0u))
         p->flags |= BAD_DATA;
 measure_gaps:
-    if (!p->flags && !operand_sweep && !consumer_sweep && !pair_sweep && p->profile != FULL) {
+    if (!p->flags && !operand_sweep && !consumer_sweep && !train_sweep && !pair_sweep && p->profile != FULL) {
         gaps = (volatile void *)(p + 1);
         mrg_sweep(gaps, p->profile, active_mi, p->type_before, p->mode_before);
         gaps->before = p->before;
@@ -376,7 +380,16 @@ measure_gaps:
         consumers = consumer_sweep ? (void *)(p + 1) : (void *)((char *)operands + mop_bytes(operands));
         mop_sweep(consumers, consumer_sweep ? argument : MOP_USER_COMPACT, active_mi);
     }
-    if (operands || consumers) {
+    if (!p->flags && (train_sweep || (!argument && consumers && !consumers->flags))) {
+        trains = train_sweep ? (void *)(p + 1) : (void *)((char *)consumers + mop_bytes(consumers));
+        if (!train_sweep && (uintptr_t)trains - (uintptr_t)p >
+            ACCU_probe_packet_BYTES - sizeof *trains - MST_COMPACT_ROWS * sizeof(struct mst_row)) {
+            p->flags |= BAD_SETUP;
+            trains = NULL;
+        } else
+            mst_sweep(trains, train_sweep ? argument : MST_COMPACT, active_mi);
+    }
+    if (operands || consumers || trains) {
         if (!read_installed(&p->type_after, &p->mode_after, active_mi) || p->type_before != p->type_after ||
             ((p->mode_before ^ p->mode_after) & ~0x00c0c0c0u))
             p->flags |= BAD_DATA;
@@ -386,14 +399,14 @@ export:
     p->after = devices();
     if (p->restored_mi != saved_mi)
         p->flags |= BAD_GATE;
-    if ((p->complete == p->count || gaps || pairs || operands || consumers) &&
+    if ((p->complete == p->count || gaps || pairs || operands || consumers || trains) &&
         (!quiet(&p->after) || p->before.sp != p->after.sp || p->before.pc != p->after.pc ||
          p->before.ri_mode != p->after.ri_mode || p->before.ri_select != p->after.ri_select ||
          ((p->before.refresh ^ p->after.refresh) & ~REFRESH_BANK)))
         p->flags |= BAD_SETUP;
 
     if (!p->flags && !sweep && (!gaps || !gaps->flags) && (!pairs || !pairs->flags) &&
-        (!operands || !operands->flags) && (!consumers || !consumers->flags))
+        (!operands || !operands->flags) && (!consumers || !consumers->flags) && (!trains || !trains->flags))
         score_timing(p, visits);
     if (gaps) {
         gaps->after = p->after;
@@ -421,7 +434,15 @@ export:
             mop_score(consumers);
         p->flags |= consumers->flags;
     }
-    if (consumer_sweep && consumers) {
+    if (trains) {
+        trains->flags |= p->flags & (BAD_SETUP | BAD_GATE);
+        if (!trains->flags)
+            mst_score(trains);
+        p->flags |= trains->flags;
+    }
+    if (train_sweep && trains) {
+        accu_probe_capture(ID, trains, mst_bytes(trains));
+    } else if (consumer_sweep && consumers) {
         accu_probe_capture(ID, consumers, mop_bytes(consumers));
     } else if (operand_sweep && operands) {
         accu_probe_capture(ID, operands, mop_bytes(operands));
@@ -430,8 +451,8 @@ export:
     } else if (sweep && gaps) {
         accu_probe_capture(ID, (const void *)gaps, mrg_bytes(gaps));
     } else {
-        /* Keep the legacy Default packet shape. Selector A exports the
-           same compact consumer visits with their separate raw taps. */
+        /* Keep the legacy Default packet shape. Selectors A and D export
+           the compact consumer and store-train samples independently. */
         accu_probe_capture(ID, (const void *)p, sizeof *p + (gaps ? mrg_bytes(gaps) : 0) +
                            (pairs ? mrg_bytes(pairs) : 0) + (operands ? mop_bytes(operands) : 0));
     }
@@ -445,6 +466,8 @@ static const struct accu_parameter_range ranges[] = {
     {MOP_FORWARD, MOP_REVERSE, 1, "Posted control and local operand pairs, forward and reverse"},
     {MOP_USER_FORWARD, MOP_USER_REVERSE, 1, "Local load consumer spacing, forward and reverse"},
     {MOP_USER_COMPACT, MOP_USER_COMPACT, 1, "Compact local load consumer spacing"},
+    {MST_FORWARD, MST_REVERSE, 1, "MI store trains, forward and reverse"},
+    {MST_COMPACT, MST_COMPACT, 1, "Compact MI store train discriminator"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2504 = {.parameters = &parameters};

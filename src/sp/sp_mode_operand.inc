@@ -173,15 +173,10 @@ static void mop_select_user(uint32_t *image, struct mop_case q, unsigned gap)
         image[mop_user_cut - mop_user_image] = mop_ops[2];
 }
 
-static void mop_install(uint32_t *image, struct mop_case q, uintptr_t entry)
+static void mop_put_image(const uint32_t *image, unsigned issuer, uintptr_t entry)
 {
-    static const unsigned spacing[] = {0, 1, 6};
-    if (q.consume >= MOP_USE_0)
-        mop_select_user(image, q, spacing[q.gap]);
-    else
-        mop_select_pair(image, q, spacing[q.gap]);
     volatile uint32_t *const code = UncachedAddr((void *)entry);
-    if (q.issuer == MOP_DMEM || q.issuer == MOP_IMEM)
+    if (issuer == MOP_DMEM || issuer == MOP_IMEM)
         for (unsigned i = 0; i < MOP_IMAGE_BYTES / 4; ++i)
             code[i] = image[i];
     else
@@ -234,12 +229,12 @@ static unsigned mop_check(const struct mop_report *p, struct mop_row *r, uint32_
     return flags;
 }
 
-static void mop_visit(const struct mop_report *p, struct mop_row *r, uint32_t active_mi)
+static void mop_visit_image(const struct mop_report *p, struct mop_row *r, uint32_t active_mi,
+                            const uint32_t *image)
 {
     static const uintptr_t stores[] = {0xa4300000u, 0xa4300000u, 0xa430000cu, MOP_SINK, 0xa4300000u};
     const uintptr_t entry = p->entry[r->q.issuer];
-    uint32_t image[MOP_IMAGE_BYTES / 4];
-    mop_install(image, r->q, entry);
+    mop_put_image(image, r->q.issuer, entry);
     mop_sink[-1] = mop_sink[1] = WORD_GUARD;
     mop_sink[0] = MOP_SINK_OLD;
     mop_plan->target = p->targets[r->q.observer];
@@ -280,6 +275,18 @@ static void mop_visit(const struct mop_report *p, struct mop_row *r, uint32_t ac
         if (code[i] != image[i])
             r->flags |= BAD_GUARD;
     r->flags |= mop_check(p, r, active_mi);
+}
+
+static void mop_visit(const struct mop_report *p, struct mop_row *r, uint32_t active_mi)
+{
+    static const unsigned spacing[] = {0, 1, 6};
+    uint32_t image[MOP_IMAGE_BYTES / 4];
+    const struct mop_case q = r->q;
+    if (q.consume >= MOP_USE_0)
+        mop_select_user(image, q, spacing[q.gap]);
+    else
+        mop_select_pair(image, q, spacing[q.gap]);
+    mop_visit_image(p, r, active_mi, image);
 }
 
 static void mop_sweep(struct mop_report *p, unsigned profile, uint32_t active_mi)

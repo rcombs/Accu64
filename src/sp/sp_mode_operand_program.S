@@ -130,9 +130,11 @@ mop_tail:
 
     .balign 32
     .globl mop_user_image, mop_user_store, mop_user_load, mop_user_slots, mop_user_cut, mop_user_ops, mop_user_tail
+    .globl mop_user_open_last, mop_user_first_stamp
 mop_user_image:
     mop_open
 mop_user_store:
+    .set mop_user_open_last,mop_user_store-4
     .rept 7
     or      $zero,$t1,$zero
     .endr
@@ -142,6 +144,7 @@ mop_user_slots:
     .rept 4
     or      $zero,$a2,$zero
     .endr
+mop_user_first_stamp:
     mfc0    $t5,$9
 mop_user_cut:
     nop
