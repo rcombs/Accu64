@@ -6054,6 +6054,37 @@ python3 -B tools/check_dcache_dense_word.py 2415.bin > decoded.json
 
 [Qualification](qualification/memory.md#sustained-dense-word-stores-under-scanout)
 
+### Paired closed launches at 1,024 lines
+
+#2415 profiles 7 and 8 run DCP1 in opposite orders. They keep the
+DWS1 target, victims, first store PC, loop slots and scanout plane.
+Two closed-H launches start near the production early and late
+gates, at 48 and 5,120 CPU clocks after the DCF1 Cause witness.
+Add zero to five clocks of padding at each gate to cover both Count
+halves and all three CPU/RCP phases. A second sweep adds 384 CPU
+clocks to both gates. That translation preserves the CPU/RCP residue
+while moving the launch within the line and relative to refresh.
+The 512-line closed prefix and an untranslated visible pair use
+the same observer.
+
+The copied worker surveys RI BANK before CURRENT 192, then gates
+on the VI compare with a six-CPU-clock Cause aperture and records
+exact Count triplets. RI reads and trace writes sit outside the
+store train. Each closed sparse/dense pair has a common age
+within the two measured BANK brackets. BANK polarity is retained
+in each order. The ROM checks the closing beam, absolute spans,
+late-minus-early shifts and the change in dense-minus-sparse span.
+The decoder gives signed differences in CPU clocks. BANK brackets
+locate the observed edge before the train and leave individual
+refresh grants during the train unresolved.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dcp1.z64 2415 7
+python3 -B tools/check_dcache_dense_word_pair.py --check mailbox.bin
+```
+
+[Qualification](qualification/memory.md#dcp1-paired-closed-launches-at-1024-lines)
+
 ### Phase cuts in the first 512-line sweep
 
 #2415 parameters 5 and 6 collect DCF1 in reciprocal order. The
