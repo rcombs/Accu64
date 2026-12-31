@@ -72,8 +72,8 @@ image. The 64-byte semantic log follows. Each 4,136-byte sample holds ten
 words (instruction, full base, signed address, unsigned address, completion,
 mismatching-word count, first bad word, actual, expected, reserved zero),
 then the full 1,024-word DMEM image. A complete packet is 248,256 bytes,
-within the existing shared capture capacity. Interrupted runs retain the
-completed sample prefix and a failing completion/count verdict.
+within the existing shared capture capacity. A stopped guest retains its
+recorded sample prefix and a failing completion/count verdict.
 
 The native test compiles the actual ROM guest builder and grader. Its
 execution adapter decodes the instruction's seven-bit field independently;
@@ -83,3 +83,5 @@ a stopped guest cannot pass. The adapter can replay original-console
 images, first requiring that its correct execution reproduces every captured
 word, then feeding a coherent unsigned-address counterpart through the same
 ROM checks. See `tests/rsp_offset_native.c` and `tests/test_rsp_offsets.py`.
+
+[Original-console qualification and counterexample evidence](qualification/rsp-signed-offsets.md)
