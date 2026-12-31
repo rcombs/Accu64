@@ -4626,6 +4626,17 @@ phase with the production scorer.
 
 [Scoped ROMs, console packets, native comparisons and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/pbc1-dependent-reject-latency-d7141c674b25-scoped/README.md>)
 
+During PCD1 integration the Default row reported 37 clocks at an opening
+that had taken 32 on the prior main ROM. The opening stamp, MI_VERSION
+control, retained reply and last-word value matched. An isolated
+parameter-zero capture reproduced the same 12 timing flags without
+dispatching PCD1. A matched control with the priming load omitted
+reproduced all 12 flags. Reading the destination row advanced
+publication beyond the old bracket. Reading the adjacent 2 KiB row in
+the same bank established a closed destination row and passed the
+original bracket and return grade at the same offer and read PCs. The
+dense recovery and dependent return paths share this preparation.
+
 ## RTC1 reciprocal three-client and sustained holdout
 
 Two independent direct SummerCart64 NTSC Expansion Pak cold boots

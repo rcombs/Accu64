@@ -3845,8 +3845,10 @@ The grade also requires the
 original payload, terminal DMA cursor and guards.
 
 The warmed worker rounds the rising BANK bracket and lead to
-a guarded DPC phase-zero epoch. Its Count-half stamp and
-resident NOP runway set the last opening stamp at successive
+a guarded DPC phase-zero epoch. Late in that lead it reads the
+next 2 KiB row in the destination bank, giving DMA a closed
+destination row regardless of the preceding CPU access. The
+Count-half stamp and resident NOP runway set successive opening
 CPU clocks without moving the tested LW. The DMA offer can
 move three clocks while the visitor keeps its opening. The
 parked PIO and unprobed MI.PI visits supply the reference
