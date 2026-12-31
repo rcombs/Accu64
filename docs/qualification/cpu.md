@@ -11443,3 +11443,45 @@ untouched destination word, post-map changes and an extra CPU clock
 in the issue window.
 
 [Scoped ROMs, receipts and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-source-witness-9dc826f988ee-scoped/README.md>)
+
+## P2W1 packet-two source and GRT1 ordered return
+
+The original NTSC console with Expansion Pak and direct SummerCart64
+boot passed P2W1 #4112 Default in 154.730 ms for 276 visits and GRT1
+#4113 Default in 173.865 ms for 360 visits. P2W1 passed 456 visits per
+order at both packet-two offsets and 468 per control order. GRT1
+passed 882 visits per placement and order. GSW1 /0, /5 and /7 and
+SBB1 /0 passed their scoped holdouts.
+
+Both new rows use the guarded DPC origin, a rising RI BANK bracket,
+a fixed pre-offer primer and six realized opening phases. P2W1 uses
+the parked GSW1 setup and the original 320-byte incoming transfer.
+The +152 and +248 packet-two words first copy their original value at
+11/11/12 CPU clocks with both posts issued and 20/21/21 with the gap
+alone, in residues 0/1/2. They copy the CPU word at lead zero.
+Packet one at +24 already returns its old value at zero. Packet three
+at +280 preserves the 40/39/40 and 49/50/49 controls. The +320
+nonalias preserves the full payload.
+
+GRT1 replaces B with a dependent read while keeping A and the RDRAM
+gap in the original slots. SP_STATUS, MI_INTR and a stopped VI_V_INTR
+read all enter the later return regime at 11/11/12 and 40/39/40.
+SP_STATUS remains BUSY at the first edge. When matched by launch
+residue, adding runway length to the measured cut identifies a first
+jump of 28–29 CPU clocks across every receiver and placement. At the
+second edge the same-page SP and VI jump is 13–14 clocks and the MI
+jump is 16–17. The conflicting-page jump is 18 clocks for all.
+The exact active score uses a no-DMA baseline with the same realized
+phase, receiver and RAM placement. The observations leave individual
+packet grants, read preparation and write-service clocks unresolved.
+
+The compiled source score rejects an old +152 word at isolated lead
+zero in all six Default phases. In the 228 compact loaded alias visits,
+a whole-transfer offer snapshot fails 108 and a copy rule independent
+of the posts fails 72. GRT1's quiet-relative scorer rejects all 48
+tested Default same-page SP return cuts moved 12 clocks earlier. A
+model giving the other receivers the SP return shift fails in 76 of
+192 Default active MI/VI visits. The individual return words and SP
+BUSY check remain independently scored, and SP IO_FULL remains recorded.
+
+[Scoped ROMs, receipts and compiled replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-second-return-049d8e14d81d-scoped/README.md>)
