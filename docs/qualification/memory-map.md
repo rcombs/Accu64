@@ -215,6 +215,51 @@ endpoint was at least 460 Count from its nominal horizontal
 boundary. The original failure, crossover, and repaired exact ROMs
 are in the PZF1 archive below.
 
+## PCH1 locked PIF word chain
+
+The [#4087 chain](../memory-map.md#locked-pif-word-chain-cadence)
+passed 150 visits in each reciprocal order and 150 in cold Default
+on the original NTSC Expansion Pak console. The ordinary Default
+menu run passed in 179.981 ms from USB command to test end.
+Both orders and the Default packet agree on every exact interval and
+corrected phase. The three address patterns agree at all six realized
+openings. PRR1 #1286/01 and PWS1 #1286/05 passed on the same candidate.
+
+The shared warmed PRR1 prefix takes a settled PIF RAM close after
+8,192 Count with idle SI. The branch runway and Count loop produce
+successive opening offsets of 16,896–16,901 CPU clocks. The final
+close is measured at one fixed PC, so the trace can retain its
+absolute grid position and remove the known register-only tail
+independently. Closing residue modulo 96 for the four tail-corrected
+late-placement responses is 72, 42, 12, 78. The early-placement
+residues are 72, 48, 18, 84. The one-read response agrees, and
+the six-clock displacement first appears on the second read and
+persists through the fourth. The last placement's enclosing
+increments are 352, 352 and 352 clocks. The first placement's
+increments are 357, 352 and 352 before tail correction.
+
+| Replay perturbation | Visits rejected in each order and Default |
+| --- | ---: |
+| Add six clocks to first service while preserving the continuation increments | 144 |
+| Add six clocks on every continuation | 108 |
+| Add six clocks only at the first continuation | 108 |
+| Apply m942's matched even-phase single-read displacements | 36, including 18 changed single reads and 18 following increments |
+| Shift the closing half by one clock | 144 |
+| Remove the early-insertion shift from the response | 54 |
+| Add a continuation penalty only on alternating addresses | 36 |
+| Shift one settled anchor off the common reference grid | 1 |
+| Return a nonzero word or use value | 144 each |
+| Change the inherited SI error state | 1 |
+
+The guest grades all 150 enclosing durations exactly, including the
+six ALU shams. The first contrast and three continuation increments
+are exact for each route and position. The settling and horizontal
+apertures use bounded guards. Internal serial service and arbitration
+edges remain observational. On the archived PRR1 ROM, m938 agrees
+with all 48 matched single-read durations and phases and adds six
+clocks to all 48 pairs. The m942 duration set agrees for singles
+while every matched closing residue moves by two clocks modulo six.
+
 ## PZF1 post-boot PIF zero-window fetch
 
 Both [#1286 PZF1 orders](../memory-map.md#instruction-fetch-through-the-post-boot-pif-zero-window)
