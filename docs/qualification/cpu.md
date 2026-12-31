@@ -10428,6 +10428,61 @@ The addressed request SHA-256 is
 `9cadd8f80108afeaf4d4ef55bfddb4009a31ba09a7303a57971ae343503a19d6`.
 [Scoped ROMs, raw packets and first-zero timing](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-read-at-buffer-capacity-9cadd8f80108-scoped/README.md>)
 
+## SDP1 SP post publication across DMA release
+
+[#4103](../cpu.md#which-sp-write-survives-a-dma-overlap) uses the
+original NTSC Expansion Pak console in ordinary SummerCart64 direct
+boot. The fixed SIP1 image offers 320 DMA bytes from physical
+`0x246010`. The first post slot is at `0x802165a8`. The two
+DMA destinations are `0x0400` and `0x1400`. The guarded DPC Count
+origin, launch triplets and rising RI BANK bracket qualify the
+opening on all six phases. The last opening tap is 12 CPU clocks
+plus the cached runway after the trailing offer tap. The test
+checks this age before applying its post map.
+
+While DMA is live early in the sweep, the later data and address
+survive in DD, DI, ID and II. Every single-post control publishes
+its own word, and quiet and settled pairs publish both. At the
+56-clock runway, the RAM store between the SP posts makes both
+SP words visible in DI and ID. With the NOP gap the first word
+retains its seed. At the 32-clock runway both RAM-store pairs
+still retain the first seed.
+
+| Cached runway | DMEM-first plain or gap pair | IMEM-first plain or gap pair |
+| --- | --- | --- |
+| 74 | Last data at last address | Last data at last address |
+| 76 | Last data at first address | ID retains both seeds. II publishes its last word and copies the lower neighboring seed to the upper neighbor. |
+| 78 | First word. Both words at opening residue 1 modulo 3. | Same as runway 76 |
+| 80 | Both words | Last data at first address. At residue 2 modulo 3, the same result as runway 76. |
+| 82 | Both words | First word |
+| 84 | Both words | Both words |
+
+These runways bracket the first-slot ages across release at
+86–102 CPU clocks from the DMA offer. The two status cuts are
+independent visits at the first and third slots. At runway 82
+only the first status cut reports BUSY. At 84 both are clear.
+The alternate DMA bank gives the same word and status map.
+The score checks all ten SP words, the RAM word and its guards,
+the DMA payload and cursors, and both status cuts. The full
+address and data pin sequence remains unmeasured.
+
+Default retains 378 visits and passed in 165.472 ms from USB
+dispatch to result. Each expanded order covers 1932 visits.
+Compiled scorer replay rejects the publish-both counterexample
+in 144 of 162 active compact pair visits and 450 of 624 per
+full order. Removing the release address mix fails all 30
+affected visits in each profile. Preserving the IMEM neighbor
+at release fails all eight relevant Default visits and all 14
+per expanded order. Erasing the RAM effect on SP publication
+fails 12 of 48 paired Default controls and 118 of 276 per full
+order.
+
+The exact Default scope on pinned ares a962 fails the SP word
+map in 144 of 378 visits while matching the BUSY cuts and RAM
+data. Raw packets, inverse orders for both DMA placements,
+and the #4098/0, #4099/1 and #4100/0 holdouts are in
+`Accu64Validation/runs/sp-dma-post-survivor-7a49371f92af-scoped/`.
+
 ## SRW1 cached demand after older DMEM posts
 
 [SRW1 selectors 0x0f and 0x10](../cpu.md#allocating-demand-after-older-dmem-posts)
