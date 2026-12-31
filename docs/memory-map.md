@@ -4013,6 +4013,39 @@ python3 -B tools/scope_mailbox.py select accu64.z64 mixed-reverse.z64 1457 161
 python3 -B tools/check_ifetch_sp_two_edge.py --check forward/mailbox.bin reverse/mailbox.bin
 ```
 
+#### Paired horizontal opportunities and RAM restoration
+
+SLT1 version 3 fixes shape 2, slot 15 and DPC-relative opening phase 5.
+The dependent, displaced and store-sham arms each take the same
+twelve-instruction register-only continuation with restoration enabled
+and with restoration paused. Both treatments keep the subject BANK
+edge falling. The forward and reverse selectors reverse the whole
+matrix, including the restoration order.
+
+| H_SYNC and both LEAP halves | Edges at the subject cut | Selectors |
+| --- | --- | --- |
+| 3093 | Two | `176/177` |
+| 3091 | Two | `178/179` |
+| 3095 | Two | `17a/17b` |
+| 3093 | One | `17c/17d` |
+
+The two-edge scopes re-aim the launch using the observed line period.
+Separate stopped-prefix visits measure the first opportunity with the
+same phase and rising BANK polarity. The translated subject moves
+from pair 8 to pair 2, keeping the position within the pair and the
+falling subject polarity. Its normalized coordinate subtracts six
+quiet pair strides relative to the two-edge subject.
+
+Each visit constrains its clock from three enabled RI witnesses before
+launch and three after restoration. The prelaunch BANK state forecasts
+a rise. The observed rising guard selects the launch that gives the
+intended subject polarity, and the six witnesses enclose both edges.
+The guard's quiet-write window and restoration budget apply in both
+treatments. The timed train uses the fixed warmed caller and IMEM
+program. The ROM checks elapsed clocks, the quiet-suffix and terminal
+Count taps on enclosed timing plateaus, and SP data and restored state
+on every visit. The raw captures retain the transition intervals.
+
 #### SP instruction and data memory turnaround
 
 #1457 SIP1 reuses the ten-trip straight instruction layout from
