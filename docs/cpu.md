@@ -2830,6 +2830,48 @@ python3 -B tools/scope_mailbox.py select accu64.z64 srw-width.z64 4062 0000000B
 python3 -B tools/check_sysad_read_write.py --check --reciprocal --json width.json forward/mailbox.bin reverse/mailbox.bin
 ```
 
+### MI local read reply cadence
+
+**MRR1 #4089–#4091** uses the warmed SRW1 caller to time a
+train of MI_VERSION word reads. The first demand is held at
+`0x801a635c`. Zero through four independent demands use distinct
+destination registers. Unused demand slots execute ALU shams.
+The gaps contain zero through three ALU slots and every arm has
+the same instruction count and the same opening and closing PCs.
+There are no stores or intermediate timer reads in the train.
+
+| Row | Qualified check |
+| --- | --- |
+| #4089 | An all-ALU span takes 108 CPU clocks. Each MI_VERSION load adds 11, 11, or 10 clocks by its projected issue phase. The ROM checks the absolute span and the difference from the train with one fewer load. |
+| #4090 | Consuming the first MI_VERSION word in the next instruction to calculate the second address adds 1, 1, or 2 clocks by opening phase. The independent control uses the same two address-generation instructions with a preloaded word. A separate adjacent-pair control adds one clock when it consumes the second word immediately, reproducing the SRW1 sham pair. |
+| #4091 | Substituting halted SP_STATUS for the final MI_VERSION adds 11, 11, or 10 clocks by the final read's projected issue phase. The same delta applies with zero through three preceding MI_VERSION reads. |
+
+The guarded DPC origin and rising RI BANK bracket align the
+opening while refresh remains enabled. VI is stopped after
+an empty field. Both Count triplets identify the CPU Count
+halves, and the ROM checks all four result registers, the row
+primers, I-cache tags, and the untouched DMEM words. An
+overlapping BANK-age bracket is required for each contrast.
+The phase projection adds the delays of preceding reads to
+the nominal instruction position. The checked differences
+separate a per-demand cadence from an extra delay on operand
+use. The Count observations measure the ends of the CPU
+instruction span. EValid assertion and interface handback
+remain outside the individual observations.
+[VR4300 User's Manual §4.6.5](https://hack64.net/docs/VR43XX.pdf#page=110) · [§12.6.8](https://hack64.net/docs/VR43XX.pdf#page=317)
+
+Default runs all visits. Selectors 1 and 2 sweep the same
+visits in reciprocal orders. The decoder retains the raw Count
+triplets, the realized opening phase, the BANK ages, the
+readbacks and the adjacent-length or paired differences.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mrr1.z64 4089 1
+python3 -B tools/check_sysad_mi_read_reply.py --check forward/mailbox.bin
+```
+
+[Original-console qualification](qualification/cpu.md#mrr1-mi-local-read-reply-cadence)
+
 ### RDRAM row turns and the next CPU read
 
 **#4063 SRT1** uses the SWR1 cache-warmed sampler, including the same
