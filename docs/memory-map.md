@@ -4979,6 +4979,30 @@ to the qualified cold matrix separately from parked-state checks.
 Supply two `--reference` packets to compare a new console matrix.
 [Console qualification](qualification/memory-map.md#mi-init_mode-command-readback)
 
+### INIT-clear length latch
+
+The #1438 MIL1 matrix primes lengths 0, 7, 15 and 31 with the RDK
+repeat fill in an aligned private buffer. Length 0 is the one-byte
+tail of a 129-byte fill, which takes the same repeat path as the
+other primes. Each visit records the resulting mode with INIT clear.
+Bare commands and commands carrying a different length cover zero,
+DP ACK, selector set and clear, combined DP ACK and selector set,
+and explicit CLEAR_INIT. DP is idle with its interrupt clear.
+
+Each command runs from halted SP IMEM. The next CPU instruction
+reads MI, then a second read checks settled state. Both must retain
+the primed length and report the commanded selector state. The
+resident close must deselect and preserve the length. A private
+repeat fill restores the incoming length if needed, and two ordinary
+MI reads verify the restoration on every visit. The ordered uncached
+read is the observation boundary. [VR4300 User's Manual §4.9 and SYNC](https://hack64.net/docs/VR43XX.pdf#page=524)
+
+Use #1438 `0x05` for the forward matrix and `0x06` for the reverse
+matrix. These selectors export the MIL1 packet, including both mode
+reads and each visit's failure bits. Default scores both orders after
+the legacy command matrix and retains the MIM1 packet, with bit 7 of
+its failure word indicating a MIL1 mismatch.
+
 ### INIT-consuming uncached word store
 
 #1438 selectors `0x01` and `0x02` run MIX1 in opposite orders. The
