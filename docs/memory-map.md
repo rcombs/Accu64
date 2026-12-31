@@ -5573,6 +5573,42 @@ python3 -B tools/scope_mailbox.py select accu64.z64 mi-drain.z64 2504 0e
 python3 -B tools/check_mi_store_train.py forward/mailbox.bin reverse/mailbox.bin
 ```
 
+##### MI writes and instruction demand
+
+Selectors `11` and `12` run MFD1 in reciprocal orders. The fixed
+MOP1 body runs from DMEM, warm cached RDRAM or uncached RDRAM.
+A no-action MI_MASK write or its ALU sham precedes an SP scratch
+or MI_VERSION word load by zero, one or two instructions. Each
+load is used immediately or retained untouched until the cached
+tail records it. A no-LW arm fills the same slot with an ALU
+instruction. The first cut closes after the consumer slots. The
+restore cut also includes the ordered MI readback.
+
+Separate cached placements use a one-instruction gap. One placement
+puts the instruction immediately after the store at the start of an
+I-cache line. The other puts the LW there. Each has a warm control at
+the same address and a cold visit that invalidates only the selected
+line after warming the runner, body and exit. Index Load Tag samples
+check the initial and final line states outside the cached Count
+triplets. The DPC phase gate releases inside a fresh rising RI BANK
+interval with refresh enabled and VI quiet.
+
+The held-pending Cause.IP2 aperture in [#2681](cpu.md#mode-and-mask-writes-within-mi)
+supplies the independent CPU-visible publication control. MFD1's
+first and restore cuts measure elapsed instruction, operand and
+readback behavior. Default compares the first-cut unused MI_VERSION
+load from DMEM and uncached RDRAM, and the same-address warm and cold
+MI_VERSION cases at both I-cache placements. Selector `13` exports
+these 12 visits. Default shares the preceding MWD1 guarded DPC origin
+and still brackets a fresh BANK opening for each visit.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mi-instruction-demand.z64 2504 11
+python3 -B tools/check_mi_instruction_demand.py forward/mailbox.bin reverse/mailbox.bin
+```
+
+[Original-console qualification](qualification/memory-map.md#mfd1-mi-writes-and-instruction-demand)
+
 ## Manual RDRAM current and bit survival
 
 #1504 is a separate on-demand, post-loader probe for NTSC Expansion Pak
