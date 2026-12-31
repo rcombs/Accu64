@@ -3180,6 +3180,44 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sbb1.z64 4110 3
 python3 -B tools/decode_sp_post_packet_boundary.py --check mailbox.bin
 ```
 
+### Which SP DMA source word samples the interposed CPU write
+
+GSW1 (#4111) reuses AOW1's fixed CPU slots, RSP sampler and guarded
+pre-offer prime at `0x1b0a10`. The incoming transfer still copies 320
+bytes from `0x246010` to DMEM `0x0400`. The middle CPU slot writes
+`0x2468acf1` to the original RAM word, a same-source-page nonalias at
+offset +320, a packet-two word at +152, or a packet-three word at +256,
++280 or +312. All variants use the same source setup sequence and leave
+the two optional DMEM posts at their original disjoint addresses.
+
+The packet-two control copies the CPU value at runway zero and the old
+value from 32 onward in the sampled schedule. At all three packet-three
+offsets the first runway that copies the old word is 40/39/40 for
+opening residues 0/1/2 with CPU posts, or 49/50/49 with the gap alone.
+The earlier visits copy the CPU value and retain the longer RSP BUSY
+history. With posts, A starts surviving at the same runway as the old
+DMA word. At lead 32, the gap-only visitor still sees prolonged BUSY at
+both packet-two and packet-three targets. The second packet has already
+sampled its old word while the third can sample the new word.
+
+The ROM checks the entire DMA destination and its sentinels, the CPU
+source write and the untouched source words, the A/B publication map,
+five CPU issue clocks, and the separate sampled BUSY bands. Parked RSP
+visits give an independent payload and publication control. The active
+observer samples BUSY concurrently and retains its history beside the
+settled payload. The checks leave individual RI grants and arrival
+times unresolved. See the [qualification record](qualification/cpu.md#gsw1-incoming-sp-dma-source-witness).
+
+Parameter pairs 1/2 through 11/12 use the six gap targets above in order,
+with each pair running reciprocal visits. Default retains both sides of
+the measured transitions, the packet-two comparator, and the original
+DMA geometry with representative parked, quiet and settled views.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 gsw1.z64 4111 7
+python3 -B tools/decode_sp_gap_source.py --check mailbox.bin
+```
+
 ### Which SP write survives a DMA overlap
 
 **SDP1 #4103** uses SIP1's cached offer and 320-byte DMA into
