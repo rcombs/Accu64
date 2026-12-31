@@ -2341,6 +2341,44 @@ used for those holdouts.
 
 [Fixture and decoder](../memory-map.md#mapped-read-with-a-store-prefix)
 
+### LCS1 external load-use and instruction supply
+
+The reciprocal direct-SummerCart64 cold visits use the guarded DPC
+origin and a rising RI BANK bracket. The two Count triplets resolve
+exact CPU clocks from opening to return. Single Count observations
+grade the body, ordered point and mapped readback apertures. Each
+dependent/sham pair shares a phase and a BANK age bracket.
+Both boots passed all 2,304 visits. The 1,152 normalized signed
+pairs agree between orders, and both original RIP1 selectors
+passed on the same build.
+
+| Instruction source | SP DMEM load, immediate consumer | Mapped load, immediate consumer |
+| --- | ---: | ---: |
+| Hot KSEG0 | +1 | +1 |
+| Cold KSEG0 next line | +1 | +1 |
+| KSEG1 RDRAM | 0 | 0 |
+| Halted SP DMEM | 0 | +3 |
+
+These CPU-clock deltas hold for both the ALU and branch consumers, with
+and without the disjoint mapped lead store. A one-slot gap in the ALU
+arm gives zero across the matrix. The cold line adds 42–45 CPU clocks
+over matched warm code at the cuts after the LW. It adds 43–44 at the
+earliest outer closure because that cut's epilogue reaches the cold
+line. The immediate dependency survives the added refill cost in this
+layout. The results distinguish instruction supply treatments and
+leave internal instruction arrival and data-forwarding events unresolved.
+
+The ROM grader rejects treating the cold line as resident in all
+576 cold visits per boot. Omitting the positive immediate delta fails
+120/120 hot, 120/120 cold and 60/60 SP mapped visits. Applying the
+hot mapped-load interlock to the external instruction issuers fails
+60/60 SP and 60/60 KSEG1 visits. Applying the immediate cost to
+one-slot-spaced cached use fails 96/96. The data grader rejects a stale
+consumer signature on 672/672 executed dependent visits. The ordered
+readback rejects a two-Count late return on all 2,304 visits.
+
+[Fixture and decoder](../memory-map.md#external-load-use-and-instruction-supply)
+
 ### SRT1 installed RDRAM turnaround
 
 [SRT1](../memory-map.md#installed-rdram-store-to-load-turnaround)
