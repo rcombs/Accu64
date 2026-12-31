@@ -5404,12 +5404,38 @@ specifies the half-rate Count clock.
 Selectors `02` and `03` run the reciprocal all-issuer sweep.
 Default preserves MRD1's timing grade and appends the MRG1 data and
 launch guards for the adjacent and one-slot gaps in both SP issuers.
-Selector `01` remains the independent full MRD1 control. MRG1's
-durations and signed differences are diagnostic.
+Selector `01` remains the independent full MRD1 control.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 register-gaps.z64 2504 2
 python3 -B tools/check_sp_dram_register_return.py capture.bin
+```
+
+#### Paired register spacing and word lane selection
+
+MRP1 uses the same #2504 sampler, with a fixed adjacent MI command
+before each load. It inserts either zero or six NOPs before the
+second command. The dependent uses and both Count brackets move with
+the second load. Within each schedule, the gated MODE and SP-local
+quartets execute both loads, only the first, only the second, or two
+register-only shams. The sham slots retain the same MI commands.
+The packet reports signed intervals and the pair interaction
+`both − first-only − second-only + sham` for each phase and spacing.
+
+The installed TYPE word is measured with LW and LWU under the same
+gate schedule and with the gate closed. The ROM grades the low word
+and the separate 32-bit sign or zero extension. The zero-extended
+byte reads use offsets 0 and 3 and the aligned halfword reads use
+offsets 0 and 2 in that same word. They use the read-only gate and a
+separately measured full-word reference. Matching SP-local loads
+use a word with its sign bit set. All of these instructions use the
+same dependent-consumer slot. The full sweep uses selectors `04`
+and `05` in reciprocal order. Default also runs a compact MRP1
+cohort and retains the original MRD1 and MRG1 captures.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 register-pairs.z64 2504 4
+python3 -B tools/check_sp_dram_register_return.py mailbox.bin
 ```
 
 ## Manual RDRAM current and bit survival

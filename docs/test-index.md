@@ -1674,7 +1674,7 @@ ID | Test | Run | Registration
 2501 | boot.rdram-current-trials | [`accu_boot_current_test`](../tests/boot_rdram/guest.c#L62) | [`boot_probe.c`](../src/boot/boot_probe.c#L188)
 2502 | cpu.cache-index-tag-by-issuer | [`test`](../src/dcache/cache_index_tag.c#L220) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L292)
 2503 | cpu.sp-installed-ram-turnaround | [`test`](../src/sp/sp_ram_turnaround.c#L300) | [`sp_ram_turnaround.c`](../src/sp/sp_ram_turnaround.c#L393)
-2504 | memory.sp-installed-mode-read | [`mode_read`](../src/sp/sp_mode_read.c#L276) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L388)
+2504 | memory.sp-installed-mode-read | [`mode_read`](../src/sp/sp_mode_read.c#L277) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L408)
 2505 | pi.bulk-return-cadence (Count) | [`pbr_test`](../src/pi/pi_bulk_return_cadence.inc#L144) | [`pi_staging.c`](../src/pi/pi_staging.c#L559)
 2506 | pi.buffer-visible-prefix (Count) | [`pvp_test`](../src/pi/pi_buffer_visible_prefix.inc#L114) | [`pi_staging.c`](../src/pi/pi_staging.c#L561)
 2507 | pi.mi-equal-period (Count) | [`pep_test`](../src/pi/pi_mi_equal_period.inc#L157) | [`pi_staging.c`](../src/pi/pi_staging.c#L563)

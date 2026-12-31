@@ -272,6 +272,7 @@ static void score_timing(volatile struct report *p, unsigned visits)
 }
 
 #include "sp_dram_register_return.inc"
+#include "sp_dram_register_pair.inc"
 
 static void mode_read(struct accu_result *result)
 {
@@ -289,10 +290,12 @@ static void mode_read(struct accu_result *result)
 
     volatile struct report *const p = UncachedAddr(PACKET);
     volatile struct mrg_report *gaps = NULL;
+    volatile struct mrg_report *pairs = NULL;
     p->magic = MAGIC;
     p->version = 1;
     p->profile = accu_test_argument();
-    const bool sweep = p->profile == MRG_FORWARD || p->profile == MRG_REVERSE;
+    const bool pair_sweep = p->profile == MRP_FORWARD || p->profile == MRP_REVERSE;
+    const bool sweep = pair_sweep || p->profile == MRG_FORWARD || p->profile == MRG_REVERSE;
     const unsigned visits = p->profile == FULL ? VISITS : COMPACT_VISITS;
     p->count = ISSUERS * visits * ARMS;
     if (!accu_probe_quiet_ntsc_video()) {
@@ -344,35 +347,51 @@ static void mode_read(struct accu_result *result)
         ((p->mode_before ^ p->mode_after) & ~0x00c0c0c0u))
         p->flags |= BAD_DATA;
 measure_gaps:
-    if (!p->flags && p->profile != FULL) {
+    if (!p->flags && !pair_sweep && p->profile != FULL) {
         gaps = (volatile void *)(p + 1);
         mrg_sweep(gaps, p->profile, active_mi, p->type_before, p->mode_before);
         gaps->before = p->before;
+    }
+    if (!p->flags && (pair_sweep || (!p->profile && gaps && !gaps->flags))) {
+        pairs = pair_sweep ? (volatile void *)(p + 1) :
+                             (volatile void *)((volatile char *)gaps + mrg_bytes(gaps));
+        mrp_sweep(pairs, p->profile, active_mi, p->type_before, p->mode_before);
+        pairs->before = p->before;
     }
 export:
     p->restored_mi = restore_mi();
     p->after = devices();
     if (p->restored_mi != saved_mi)
         p->flags |= BAD_GATE;
-    if ((p->complete == p->count || gaps) &&
+    if ((p->complete == p->count || gaps || pairs) &&
         (!quiet(&p->after) || p->before.sp != p->after.sp || p->before.pc != p->after.pc ||
          p->before.ri_mode != p->after.ri_mode || p->before.ri_select != p->after.ri_select ||
          ((p->before.refresh ^ p->after.refresh) & ~REFRESH_BANK)))
         p->flags |= BAD_SETUP;
 
-    if (!p->flags && !sweep)
+    if (!p->flags && !sweep && (!gaps || !gaps->flags) && (!pairs || !pairs->flags))
         score_timing(p, visits);
     if (gaps) {
         gaps->after = p->after;
         gaps->flags |= p->flags & (BAD_SETUP | BAD_GATE);
+        if (!gaps->flags)
+            mrg_score(gaps);
         p->flags |= gaps->flags;
-        const size_t bytes = sizeof *gaps + gaps->visits * sizeof(struct mrg_row);
-        if (sweep)
-            accu_probe_capture(ID, (const void *)gaps, bytes);
-        else
-            accu_probe_capture(ID, (const void *)p, sizeof *p + bytes);
+    }
+    if (pairs) {
+        pairs->after = p->after;
+        pairs->flags |= p->flags & (BAD_SETUP | BAD_GATE);
+        if (!pairs->flags)
+            mrp_score(pairs);
+        p->flags |= pairs->flags;
+    }
+    if (pair_sweep && pairs) {
+        accu_probe_capture(ID, (const void *)pairs, mrg_bytes(pairs));
+    } else if (sweep && gaps) {
+        accu_probe_capture(ID, (const void *)gaps, mrg_bytes(gaps));
     } else {
-        accu_probe_capture(ID, (const void *)p, sizeof *p);
+        accu_probe_capture(ID, (const void *)p, sizeof *p + (gaps ? mrg_bytes(gaps) : 0) +
+                           (pairs ? mrg_bytes(pairs) : 0));
     }
     accu_exact_scored(result, p->flags, BAD_TIMING);
 }
@@ -380,8 +399,9 @@ export:
 static const struct accu_parameter_range ranges[] = {
     {FULL, FULL, 1, "Both RI launch offsets"},
     {MRG_FORWARD, MRG_REVERSE, 1, "Register return gaps, forward and reverse"},
+    {MRP_FORWARD, MRP_REVERSE, 1, "Paired register return spacing and lanes, forward and reverse"},
 };
-static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 2};
+static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 3};
 const struct accu_test_meta accu_meta_2504 = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_sp_mode_read_tests) = {

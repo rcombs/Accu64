@@ -9,6 +9,13 @@ enum {
     MRG_MANUFACTURER_ADDR = TYPE_ADDR + 36,
 };
 enum { MRG_MODE, MRG_TYPE, MRG_MANUFACTURER, MRG_LOCAL, MRG_SHAM, MRG_LOCAL_FREE, MRG_SHAM_FREE, MRG_ARMS };
+enum { MRG_WORD, MRG_BYTE, MRG_HALF, MRG_UWORD };
+
+struct mrg_shape {
+    unsigned gate_gap, pair_gap, reads, width;
+    uint32_t local;
+    bool gated;
+};
 
 extern const uint32_t mrg_image[], mrg_ops[], mrg_set_first[], mrg_set_second[];
 extern const uint32_t mrg_lw_first[], mrg_lw_second[], mrg_clear_first[], mrg_clear_second[];
@@ -21,17 +28,20 @@ struct mrg_plan {
     uint32_t target, sham, set, clear;
     struct mrg_stamp stamp;
     uint32_t lower_guard, local, upper_guard;
+    uint32_t high[2];
 };
 struct mrg_row {
     uint32_t issuer, phase, gap, arm, target, outer_lo, outer_hi;
     struct edge edge;
     struct mrg_stamp stamp;
     uint32_t after_local, mi_before, mi_after, flags;
+    uint32_t high[2];
 };
 struct mrg_report {
     uint32_t magic, version, profile, flags, expected, visits, origin, origin_known;
     uint32_t reference[3], final[3];
     struct state before, after;
+    uint32_t closed_type;
     struct mrg_row rows[];
 };
 struct mrg_edge {
@@ -44,49 +54,71 @@ static volatile struct mrg_plan *const mrg_plan = (void *)MRG_PLAN;
 _Static_assert(offsetof(struct mrg_plan, stamp.open) == MRG_OPEN &&
                offsetof(struct mrg_plan, stamp.guard) == MRG_GUARD &&
                offsetof(struct mrg_plan, stamp.release) == MRG_RELEASE &&
+               offsetof(struct mrg_plan, high) == MRG_HIGH &&
+               offsetof(struct mrg_report, rows) == 188 && sizeof(struct mrg_row) == 124 &&
                offsetof(struct mrg_edge, entry) == MRG_LAUNCH_ENTRY &&
                offsetof(struct mrg_edge, origin) == MRG_LAUNCH_ORIGIN &&
                offsetof(struct mrg_edge, phase) == MRG_LAUNCH_PHASE &&
                MRG_PLAN + sizeof(struct mrg_plan) < DMEM_CODE - 4 &&
-               IMEM_CODE + MIX_GATE_CODE_BYTES < 0xa4002000 &&
+               IMEM_CODE + MRG_CODE_BYTES < 0xa4002000 &&
                MIX_GATE_LAUNCH + MIX_GATE_LAUNCH_BYTES + sizeof(struct mrg_edge) <= MRG_PHASE_CODE &&
                MRG_PHASE_CODE + MRG_PHASE_CODE_BYTES < MRG_CACHED_CODE - 4 &&
-               MRG_CACHED_CODE + MIX_GATE_CODE_BYTES + 4 <= MIX_GATE_LAUNCH + ACCU_semantic_code_BYTES,
+               MRG_CACHED_CODE + MRG_CODE_BYTES + 4 <= MIX_GATE_LAUNCH + ACCU_semantic_code_BYTES,
                "MRG1 guards, plan and copied images are disjoint");
 _Static_assert(sizeof(struct mrg_report) + MRG_PHASES * MRG_ISSUERS * MRG_GAPS * MRG_ARMS *
                sizeof(struct mrg_row) + sizeof(struct report) <= ACCU_probe_packet_BYTES,
                "MRG1 sweep fits the shared capture packet");
 
+static bool mrg_data_valid(const volatile struct mrg_row *r, struct mrg_shape shape, uint32_t expected)
+{
+    if (r->after_local != shape.local)
+        return false;
+    for (unsigned slot = 0; slot < 2; ++slot) {
+        const bool read = shape.reads & (1u << slot);
+        const uint32_t mask = read && r->target == MODE_ADDR ? ~0x00c0c0c0u : UINT32_MAX;
+        const uint32_t high = read && shape.width == MRG_WORD && (expected >> 31) ? UINT32_MAX : 0;
+        if (((r->stamp.values[slot] ^ (read ? expected : LOCAL_WORD)) & mask) || r->high[slot] != high)
+            return false;
+    }
+    return true;
+}
+
 __attribute__((section(".text.accu64.after_scopes.final.8.sp_dram_register_return")))
-static unsigned mrg_visit(volatile struct mrg_row *r, uintptr_t entry, unsigned arm,
-                          unsigned gap, uint32_t origin, uint32_t active_mi, uint32_t expected,
+static unsigned mrg_visit(volatile struct mrg_row *r, uintptr_t entry, struct mrg_shape shape,
+                          uint32_t origin, uint32_t active_mi, uint32_t expected,
                           uint32_t initial_ri)
 {
-    uint32_t image[MIX_GATE_CODE_BYTES / 4];
+    uint32_t image[MRG_CODE_BYTES / 4];
     memcpy(image, mrg_image, sizeof image);
-    if (arm < MRG_LOCAL_FREE) {
-        image[(mrg_set_first - mrg_image) + 6 - gap] = mrg_ops[0];
-        image[(mrg_set_second - mrg_image) + 6 - gap] = mrg_ops[0];
+    if (shape.gated) {
+        image[(mrg_set_first - mrg_image) + 6 - shape.gate_gap] = mrg_ops[0];
+        image[(mrg_set_second - mrg_image) + 6 - shape.gate_gap] = mrg_ops[0];
         image[mrg_clear_first - mrg_image] = mrg_ops[1];
         image[mrg_clear_second - mrg_image] = mrg_ops[1];
     }
-    if (arm != MRG_SHAM && arm != MRG_SHAM_FREE) {
-        image[mrg_lw_first - mrg_image] = mrg_ops[2];
-        image[mrg_lw_second - mrg_image] = mrg_ops[2];
+    if (shape.reads & 1)
+        image[mrg_lw_first - mrg_image] = mrg_ops[2 + shape.width];
+    if (shape.reads & 2)
+        image[mrg_lw_second - mrg_image] = mrg_ops[2 + shape.width];
+    if (shape.pair_gap) {
+        const size_t slot = mrg_set_second - mrg_image;
+        const size_t tail_words = MRG_CODE_BYTES / 4 - slot - shape.pair_gap;
+        memmove(image + slot + shape.pair_gap, image + slot, tail_words * sizeof *image);
+        memset(image + slot, 0, shape.pair_gap * sizeof *image);
     }
 
     volatile uint32_t *const code = UncachedAddr((void *)entry);
     if (entry == MRG_CACHED_CODE)
         accu_install_code((void *)entry, image, sizeof image);
     else
-        for (unsigned i = 0; i < MIX_GATE_CODE_BYTES / 4; ++i)
+        for (unsigned i = 0; i < MRG_CODE_BYTES / 4; ++i)
             code[i] = image[i];
-    code[-1] = code[MIX_GATE_CODE_BYTES / 4] = WORD_GUARD;
+    code[-1] = code[MRG_CODE_BYTES / 4] = WORD_GUARD;
     mrg_plan->target = r->target;
     mrg_plan->sham = LOCAL_WORD;
     mrg_plan->set = active_mi | SET_UPPER;
     mrg_plan->clear = active_mi | CLR_UPPER;
-    mrg_plan->local = LOCAL_WORD;
+    mrg_plan->local = shape.local;
     mrg_plan->lower_guard = mrg_plan->upper_guard = WORD_GUARD;
     mrg_plan->stamp.guard = 0;
     enum { LEAD = 384 };
@@ -106,13 +138,15 @@ static unsigned mrg_visit(volatile struct mrg_row *r, uintptr_t entry, unsigned 
     volatile uint32_t *const to = (volatile void *)&r->stamp;
     for (unsigned i = 0; i < sizeof r->stamp / 4; ++i)
         to[i] = from[i];
+    r->high[0] = mrg_plan->high[0];
+    r->high[1] = mrg_plan->high[1];
 
     unsigned flags = 0;
     if (r->stamp.guard != MRG_GUARD_VALUE || code[-1] != WORD_GUARD ||
-        code[MIX_GATE_CODE_BYTES / 4] != WORD_GUARD || mrg_plan->lower_guard != WORD_GUARD ||
+        code[MRG_CODE_BYTES / 4] != WORD_GUARD || mrg_plan->lower_guard != WORD_GUARD ||
         mrg_plan->upper_guard != WORD_GUARD)
         flags |= BAD_GUARD;
-    for (unsigned i = 0; i < MIX_GATE_CODE_BYTES / 4; ++i)
+    for (unsigned i = 0; i < MRG_CODE_BYTES / 4; ++i)
         if (code[i] != image[i])
             flags |= BAD_GUARD;
     if (r->mi_before != active_mi || r->stamp.mi != active_mi || r->mi_after != active_mi)
@@ -125,9 +159,7 @@ static unsigned mrg_visit(volatile struct mrg_row *r, uintptr_t entry, unsigned 
     if (release_span < 1 || release_span > 2 ||
         (2 * ((r->stamp.release[0] - origin) % 3) + release_span - 1) % 6 != r->phase)
         flags |= BAD_SETUP;
-    const uint32_t mask = arm == MRG_MODE ? ~0x00c0c0c0u : UINT32_MAX;
-    if (r->after_local != LOCAL_WORD || ((r->stamp.values[0] ^ expected) & mask) ||
-        ((r->stamp.values[1] ^ expected) & mask))
+    if (!mrg_data_valid(r, shape, expected))
         flags |= BAD_DATA;
     if (r->stamp.first[0] == start || r->stamp.first[0] - start >= r->stamp.second[0] - start ||
         r->stamp.second[0] - start >= r->stamp.ordered - start ||
@@ -146,6 +178,54 @@ static bool mrg_manufacturer(uint32_t *manufacturer, uint32_t active_mi)
     return *manufacturer && *manufacturer != UINT32_MAX;
 }
 
+static const uintptr_t mrg_entries[] = {DMEM_CODE, IMEM_CODE, MRG_CACHED_CODE};
+
+__attribute__((section(".text.accu64.after_scopes.final.8.sp_dram_register_return")))
+static bool mrg_prepare(volatile struct mrg_report *p, unsigned magic, unsigned profile, unsigned expected,
+                        uint32_t active_mi, uint32_t type, uint32_t mode)
+{
+    accu_probe_clear_buffers(CachedAddr((void *)p), sizeof *p + expected * sizeof p->rows[0]);
+    p->magic = magic;
+    p->version = 3;
+    p->profile = profile;
+    p->expected = expected;
+    p->before = devices();
+
+    uint32_t manufacturer;
+    p->reference[MRG_MODE] = mode;
+    p->reference[MRG_TYPE] = type;
+    if (!mrg_manufacturer(&manufacturer, active_mi)) {
+        p->flags = BAD_SETUP;
+        return false;
+    }
+    p->reference[MRG_MANUFACTURER] = manufacturer;
+    uint32_t origin = 0;
+    p->origin_known = accu_rdp_entry_phase(&origin);
+    p->origin = origin;
+    accu_install_code((void *)MRG_PHASE_CODE, mrg_phase_launch, MRG_PHASE_CODE_BYTES);
+    if (!p->origin_known) {
+        p->flags = BAD_SETUP;
+        return false;
+    }
+    return true;
+}
+
+__attribute__((section(".text.accu64.after_scopes.final.8.sp_dram_register_return")))
+static void mrg_finish(volatile struct mrg_report *p, uint32_t active_mi)
+{
+    uint32_t manufacturer;
+    if (!read_installed(&p->final[MRG_TYPE], &p->final[MRG_MODE], active_mi) ||
+        !mrg_manufacturer(&manufacturer, active_mi)) {
+        p->flags |= BAD_SETUP;
+        return;
+    }
+    p->final[MRG_MANUFACTURER] = manufacturer;
+    if (p->final[MRG_TYPE] != p->reference[MRG_TYPE] ||
+        ((p->final[MRG_MODE] ^ p->reference[MRG_MODE]) & ~0x00c0c0c0u) ||
+        p->final[MRG_MANUFACTURER] != p->reference[MRG_MANUFACTURER])
+        p->flags |= BAD_DATA;
+}
+
 __attribute__((section(".text.accu64.after_scopes.final.8.sp_dram_register_return")))
 static void mrg_sweep(volatile struct mrg_report *p, unsigned profile, uint32_t active_mi,
                       uint32_t type, uint32_t mode)
@@ -155,31 +235,12 @@ static void mrg_sweep(volatile struct mrg_report *p, unsigned profile, uint32_t 
     const unsigned issuers = compact ? ISSUERS : MRG_ISSUERS;
     const unsigned phases = compact ? 1 : MRG_PHASES;
     const unsigned gaps = compact ? 2 : MRG_GAPS;
-    accu_probe_clear_buffers(CachedAddr((void *)p), sizeof *p);
-    p->magic = MRG_MAGIC;
-    p->version = 2;
-    p->profile = profile;
-    p->flags = p->visits = 0;
-    p->expected = issuers * phases * gaps * MRG_ARMS;
-    p->before = devices();
-
-    uint32_t manufacturer;
-    p->reference[MRG_MODE] = mode;
-    p->reference[MRG_TYPE] = type;
-    if (!mrg_manufacturer(&manufacturer, active_mi)) {
-        p->flags = BAD_SETUP;
+    if (!mrg_prepare(p, MRG_MAGIC, profile, issuers * phases * gaps * MRG_ARMS, active_mi, type, mode))
         return;
-    }
-    p->reference[MRG_MANUFACTURER] = manufacturer;
-    uint32_t origin = 0;
-    p->origin_known = accu_rdp_entry_phase(&origin);
-    p->origin = origin;
-    accu_install_code((void *)MRG_PHASE_CODE, mrg_phase_launch, MRG_PHASE_CODE_BYTES);
 
-    const uintptr_t entries[] = {DMEM_CODE, IMEM_CODE, MRG_CACHED_CODE};
     const uint32_t local = (uintptr_t)&mrg_plan->local;
     const uint32_t targets[] = {MODE_ADDR, TYPE_ADDR, MRG_MANUFACTURER_ADDR, local, local, local, local};
-    const uint32_t values[] = {mode, type, manufacturer, LOCAL_WORD, LOCAL_WORD, LOCAL_WORD, LOCAL_WORD};
+    const uint32_t values[] = {mode, type, p->reference[MRG_MANUFACTURER], LOCAL_WORD, LOCAL_WORD, LOCAL_WORD, LOCAL_WORD};
     const unsigned slots[] = {0, 1, 2, 6};
     for (unsigned i = 0; i < issuers; ++i) {
         const unsigned issuer = reverse ? issuers - 1 - i : i;
@@ -195,7 +256,11 @@ static void mrg_sweep(volatile struct mrg_report *p, unsigned profile, uint32_t 
                     r->gap = gap;
                     r->arm = arm;
                     r->target = targets[arm];
-                    r->flags = mrg_visit(r, entries[issuer], arm, gap, origin,
+                    const struct mrg_shape shape = {
+                        .gate_gap = gap, .gated = arm < MRG_LOCAL_FREE, .local = LOCAL_WORD,
+                        .reads = arm == MRG_SHAM || arm == MRG_SHAM_FREE ? 0 : 3,
+                    };
+                    r->flags = mrg_visit(r, mrg_entries[issuer], shape, p->origin,
                                          active_mi, values[arm], p->before.refresh);
                     p->flags |= r->flags;
                     if (p->flags)
@@ -204,13 +269,10 @@ static void mrg_sweep(volatile struct mrg_report *p, unsigned profile, uint32_t 
             }
         }
     }
-    if (!read_installed(&p->final[MRG_TYPE], &p->final[MRG_MODE], active_mi) ||
-        !mrg_manufacturer(&manufacturer, active_mi)) {
-        p->flags |= BAD_SETUP;
-        return;
-    }
-    p->final[MRG_MANUFACTURER] = manufacturer;
-    if (p->final[MRG_TYPE] != type || ((p->final[MRG_MODE] ^ mode) & ~0x00c0c0c0u) ||
-        p->final[MRG_MANUFACTURER] != p->reference[MRG_MANUFACTURER])
-        p->flags |= BAD_DATA;
+    mrg_finish(p, active_mi);
+}
+
+static size_t mrg_bytes(const volatile struct mrg_report *p)
+{
+    return sizeof *p + p->visits * sizeof p->rows[0];
 }

@@ -70,14 +70,24 @@ mrg_clear_second:
     sw    $v0,MRG_MI($a0)
     sw    $t3,MRG_RELEASE($a0)
     sw    $a3,MRG_RELEASE+4($a0)
+    dsrl32 $v1,$v1,0
+    sw    $v1,MRG_HIGH($a0)
+    dsrl32 $t9,$t9,0
+    sw    $t9,MRG_HIGH+4($a0)
     ori   $v0,$zero,MRG_GUARD_VALUE
     jr    $ra
      sw   $v0,MRG_GUARD($a0)
-    .org mrg_image + MIX_GATE_CODE_BYTES
+    /* The pair scope can move the entire second gate, load and
+       observation block while preserving its internal slot spacings. */
+    .org mrg_image + MRG_CODE_BYTES - 4 * MRG_PAIR_SPACING
+    .org mrg_image + MRG_CODE_BYTES
 mrg_ops:
     sw    $t1,0($t0)
     sw    $t2,0($t0)
     lw    $v0,0($a1)
+    lbu   $v0,0($a1)
+    lhu   $v0,0($a1)
+    lwu   $v0,0($a1)
 
     .balign 32
     .globl mrg_phase_launch
@@ -97,7 +107,7 @@ mrg_phase_launch:
     xori    $t0,$t0,4
     bnez    $t0,2f
      or     $t0,$a2,$zero
-    addiu   $t1,$t0,MIX_GATE_CODE_BYTES
+    addiu   $t1,$t0,MRG_CODE_BYTES
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,1b
