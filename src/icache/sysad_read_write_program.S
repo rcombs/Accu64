@@ -37,7 +37,7 @@
     mfc0    \third,$9
     .endm
 
-    .macro srw_image image,end,store,early,late,fill=0,victim=0,base=SRW_CODE,opening=SRW_OPEN_OFF,width=0,release=0,settle=0,fetch=0,reply=0
+    .macro srw_image image,end,store,early,late,fill=0,victim=0,base=SRW_CODE,opening=SRW_OPEN_OFF,width=0,release=0,settle=0,fetch=0,reply=0,compete=0
 \image:
     lw      $a3,SRW_PHASE($a0)
     lw      $a1,SRW_SINK($a0)
@@ -49,7 +49,7 @@ accu_sri_witness_address:
 accu_srq_witness_address:
     .elseif \victim
 accu_srv_witness_address:
-    .elseif \fill && (\width == 0) && !\release
+    .elseif \fill && (\width == 0) && !\release && !\compete
 accu_srf_witness_address:
     .endif
     lui     $v0,0xa430
@@ -58,6 +58,10 @@ accu_srf_witness_address:
     lw      $zero,SRW_PRIME($a0)
     lw      $zero,SRW_BANK+8($a0)
     lw      $zero,SRW_SEEDS($a0)
+    .if \compete
+    lw      $zero,SRC_LAUNCH($a0)
+    lw      $zero,SRC_ORDERED+4($a0)
+    .endif
     .if \width
     sdc1    $f0,SRX_SAVED_FPR($a0)
     dmtc1   $zero,$f0
@@ -283,7 +287,40 @@ accu_srv_prime_address:
 .Lopening\@:
     srw_stamp $t1,$t2,$t3
 
-    .if \reply
+    .if \compete
+    /* Release the RSP at a known CPU/RCP phase. SP_STATUS readback
+       orders that store before the cached runway and the DMA offer. */
+    lui     $t0,0xa404
+    ori     $t4,$zero,1
+    sw      $t4,16($t0)
+    lw      $t5,16($t0)
+    mfc0    $t4,$9
+    sw      $t1,SRC_LAUNCH($a0)
+    sw      $t2,SRC_LAUNCH+4($a0)
+    sw      $t3,SRC_LAUNCH+8($a0)
+    sw      $t4,SRC_ORDERED($a0)
+    sw      $t5,SRC_ORDERED+4($a0)
+    .rept SRC_RUNWAY
+    nop
+    .endr
+    srw_stamp $t1,$t2,$t3
+\store:
+    lw      $t8,0($a2)
+\early:
+    or      $v1,$t8,$zero
+    or      $v1,$v1,$zero
+    nop
+    nop
+\late:
+    srw_stamp $t4,$t5,$t6
+    /* The latest independent RSP BUSY tap can outlive a CPU hit.
+       Keep RI, SP and the host caller off the bus through that tap. */
+    li      $t7,48
+.Lsrc_quiet\@:
+    addiu   $t7,$t7,-1
+    bnez    $t7,.Lsrc_quiet\@
+     nop
+    .elseif \reply
     /* Keep the first SRW1 read PC and the closing triplet. The
        patched loads and ALU shams retire into four distinct GPRs. */
     .rept MRR_FIRST_SLOT-7
@@ -353,7 +390,7 @@ accu_srd_record:
     or      $t8,$t8,$zero
     srw_stamp $t4,$t5,$t6
     .endif
-    .if !\settle && !\release
+    .if !\settle && !\release && !\compete
     .if (. - .Lopening\@ + 31) / 32 != SRW_TAG_LINES
     .error "SRW1 tag coverage"
     .endif
@@ -373,7 +410,9 @@ accu_srx_post:
     nop
     .endif
     sw      $t8,SRW_VALUE($a0)
-    .if \reply
+    .if \compete
+    sw      $v1,SRW_VALUE+4($a0)
+    .elseif \reply
     sw      $a1,SRW_VALUE+4($a0)
     sw      $a3,MRR_TAIL($a0)
     sw      $v1,MRR_TAIL+4($a0)
@@ -465,6 +504,11 @@ accu_srv_return:
      nop
     .endif
 
+    .if \compete
+    .if (. - .Lopening\@) < SRW_TAG_LINES * 32
+    .org .Lopening\@ + SRW_TAG_LINES * 32
+    .endif
+    .endif
     .balign 32,0
 \end:
     .endm
@@ -472,6 +516,41 @@ accu_srv_return:
     srw_image accu_srw_image,accu_srw_end,accu_srw_store,accu_srw_early,accu_srw_late
     .globl accu_mrr_image, accu_mrr_end, accu_mrr_first, accu_mrr_close
     srw_image accu_mrr_image,accu_mrr_end,accu_mrr_first,.Lmrr_drain,accu_mrr_close,reply=1
+
+    .globl accu_src_image, accu_src_end, accu_src_demand, accu_src_follow, accu_src_close
+    srw_image accu_src_image,accu_src_end,accu_src_demand,accu_src_follow,accu_src_close,fill=1,compete=1
+    .globl accu_src_ops
+accu_src_ops:
+    or      $t8,$a2,$zero       /* CPU parked at the fill slot. */
+    lw      $v1,0($v0)          /* Independent ordered MI_VERSION. */
+    lw      $v1,0($t8)          /* Load through the first word. */
+
+    .balign 8
+    .globl accu_src_rsp, accu_src_offer, accu_src_observe, accu_src_rsp_end
+    .globl accu_src_save, accu_src_restore, accu_src_helper_end, accu_src_busy
+accu_src_rsp:
+    .space 4 * SRC_RSP_PREFIX,0
+    ori     $t0,$zero,7
+accu_src_offer:
+    mtc0    $t0,$2               /* SP_RD_LEN. One eight-byte DMA. */
+    or      $t0,$zero,$zero
+accu_src_observe:
+    .space 4 * SRC_RSP_TAIL,0
+    sw      $t0,SRC_RSP_WORD($zero)
+    break   0
+    nop
+accu_src_rsp_end:
+accu_src_save:
+    sw      $t0,SRC_RSP_SAVE($zero)
+    break   0
+    nop
+accu_src_restore:
+    lw      $t0,SRC_RSP_SAVE($zero)
+    break   0
+    nop
+accu_src_helper_end:
+accu_src_busy:
+    mfc0    $t0,$6               /* SP_DMA_BUSY. */
 
     .macro mrr_ops dest
     or      \dest,$zero,$zero

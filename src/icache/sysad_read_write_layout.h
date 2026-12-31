@@ -86,4 +86,12 @@
 #define MRR_TRAIN_SLOTS 13
 #define MRR_TAIL        ((SRI_REDIRECT_TAP + 11) & -8)
 
+#define SRC_LAUNCH      SRQ_TAGS
+#define SRC_ORDERED    (SRC_LAUNCH + 12)
+#define SRC_RUNWAY     48
+#define SRC_RSP_PREFIX 104
+#define SRC_RSP_TAIL   112
+#define SRC_RSP_WORD   0xef0
+#define SRC_RSP_SAVE   0xef4
+
 #endif

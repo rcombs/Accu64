@@ -1103,6 +1103,7 @@ static const struct accu_parameters parameters = {.ranges = ranges, .range_count
 const struct accu_test_meta accu_meta_4062 = {.parameters = &parameters};
 
 #include "sysad_mi_read_reply.inc"
+#include "sysad_refill_compete.inc"
 
 ACCU_TEST_TABLE(accu_sysad_read_write_tests) = {
     {ID, "cpu.read-to-store-handback (CPU clocks)", sysad_read_write,
@@ -1113,5 +1114,11 @@ ACCU_TEST_TABLE(accu_sysad_read_write_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4090},
     {MRR_ENDPOINT_ID, "cpu.mi-read-reply-sp-successor (CPU clocks)", mrr_endpoint,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4091},
+    {SRC_FIRST_ID, "cpu.sp-dma-clean-fill-first-use (CPU clocks)", src_first,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4092},
+    {SRC_FOLLOW_ID, "cpu.sp-dma-clean-fill-successor (CPU clocks)", src_follow,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4093},
+    {SRC_ENDPOINT_ID, "sp.dma-endpoint-during-clean-fill (RSP slots)", src_endpoint,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4094},
     {0},
 };
