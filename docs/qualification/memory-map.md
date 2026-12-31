@@ -2251,6 +2251,53 @@ describe different sequences.
 
 [Fixture and decoder](../memory-map.md#continuing-sp-fetch-after-a-posted-write)
 
+### STL1 store train during SP fetch
+
+Each reciprocal direct SummerCart64 cold boot passed 2,160 visits.
+Each of the 180 phase-matched cohorts retained a common rising RI
+BANK age across all three sources and all four store controls.
+The opening Count triplet checks the phase against the protected
+DPC origin. A closing triplet resolves exact elapsed CPU clocks.
+The remaining single Count samples retain two-clock apertures.
+
+| Matched change | Immediate closure | Downstream closure |
+| --- | ---: | ---: |
+| Leading DMEM store enabled | +6 | +6 |
+| Mapped or absent LW versus DMEM LW | +3 | +3 |
+| Immediate dependent ALU versus independent ALU after either external LW | +3 | +3 |
+| Immediate dependent ALU versus independent ALU after DMEM LW | 0 | 0 |
+| Each later store enabled | +4 | +3 |
+
+The deltas are in CPU clocks. The ALU comparison starts at its own
+cut. Each later store is compared with the same prefix and a sham
+at that store's slot. One clock of its immediate excess disappears
+at the next cut. The result holds with one or two later stores,
+adjacent slots or one intervening ALU slot, all three read targets
+and both fetch paths. Resolving a branch before the group changes
+none of the elapsed or ordered tuples. Internal fetch admission
+and store publication remain unobserved.
+
+The on-demand ROM scorer rejects a hidden extra immediate clock on
+324/324 affected visits and charging that clock downstream on
+396/396 visits per boot. Treating an external LW as local fails
+1,056/1,056 visits before any dependency charge, and omitting the
+external load-use cost fails 384/384 visits after its cut. Removing
+the leading store cost fails 540/540 DMEM-source visits with that
+store. A two-Count slip in the separate late DMEM read fails
+2,160/2,160 visits. The challenge replays the ROM grader through
+numeric timing results and retains the original data guards.
+
+The same candidate repeats the original SFH1 selectors `0x0b` and
+`0x0c` and SAM1 selectors `0x01` and `0x03`. On the archived SAM1
+ROMs, the fresh m855 replay gives absent-minus-local load contrasts
+of −4 and +2 Count over 64 and 256 groups. The console gives
++97 and +493, and archived m862 gives +93 and +382. On archived
+SFH1, m855 matches all 576 timings. m862 is one CPU clock late on
+288 visits. STL1 measures the intermediate edges in a separate
+instruction sequence.
+
+[Fixture and decoder](../memory-map.md#store-train-during-sp-fetch)
+
 ### SRT1 installed RDRAM turnaround
 
 [SRT1](../memory-map.md#installed-rdram-store-to-load-turnaround)
