@@ -1544,14 +1544,38 @@ to its verdict. The sample intervals bound points visible to
 software. A precise PI data-ready time or an internal data-bus
 grant would require a separate witness. Parameters 1 and 2 run
 both orders with opposite starting order. Default and selector
-3 run the same 80-visit compact matrix across both release phases.
+3 run the same 160-visit compact matrix across both release phases.
 At pre-offer 324 and CPU delay 104 Count, Default checks the
 incoming DMEM word at cuts 12 and 24 and the outbound DMA_BUSY
 bit at cuts 4 and 24. Each tap has its own launch with both
 stock LAT and LAT +4. The old and new words and the asserted
 and clear BUSY values are exact checks. Each launch also checks
-the final qword, DMA cursors and guards. The intervening cuts
-remain in the expanded matrix.
+the final qword, DMA cursors and guards.
+
+Parameters 4 and 5 begin in opposite orders and examine the outbound
+release with one RSP issue slot between successive cuts. BUSY, WR_LEN
+and the SP DRAM cursor each get a separate launch. Matched no-DMA
+marker and register-read launches bound the cost of the RSP tap.
+At cuts 4 and 24 the outbound WR_LEN reads `0xff8` and the DRAM cursor
+has advanced eight bytes, even though the early BUSY tap is asserted.
+
+A separate visit stages a second pair of guarded addresses after the
+initial offer. It writes another WR_LEN at the tap PC and samples FULL
+in the next slot. Both destination qwords must contain their distinct
+source tags, both cursor increments must be visible after completion,
+and FULL must be asserted at the cut 4 and 24 anchors. Intermediate
+FULL and BUSY cuts locate the observable transition windows. The FULL
+sample also reflects the new request at a cut where the earlier DMA
+can already be idle.
+
+The CPU backing control replaces the cartridge read with an uncached
+load from the destination. The same Count phase gate and BANK bracket
+align it with a no-DMA read. The early and late anchors grade old and
+new words. Intermediate return stamps show when a read took longer
+with DMA active. A new word after an extended read gives a visibility
+bound at the return and leaves its arrival during that read unresolved.
+Default includes the WR_LEN, cursor, successor and CPU backing anchors
+alongside the original BUSY and LOCAL checks.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 drt1.z64 4040 1
