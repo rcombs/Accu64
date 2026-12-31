@@ -2211,6 +2211,46 @@ The scored cold packets are
 `fb8d3bf913e1db4ec9308cc396c52092f76651290af4be45ef205f4e4dd4b3a2`
 and `8ad7e05a401d3cad44bf318b4fbe26101a07957615ac23b3ca738a40952bc6dd`.
 
+### SFH1 continuing SP fetch
+
+Two reciprocal direct SummerCart64 cold boots on the NTSC Expansion Pak
+console passed all 576 visits in each order. All 144 four-way
+comparisons per boot share a rising RI BANK age. The guarded DPC origin
+sets the CPU/RCP phase, and the two Count triplets recover elapsed CPU
+clocks from their opening and closing Count halves.
+
+| Issuer | DMEM minus sham | IMEM minus sham | MODE minus sham | MODE minus DMEM |
+| --- | ---: | ---: | ---: | ---: |
+| SP DMEM or IMEM | +3 | +9 | +9 | +6 |
+| Warm KSEG0 | 0 | 0 | 0 | 0 |
+
+The signed opening-to-close differences are in CPU clocks and hold at
+each path, matched phase and matched gap. For either SP issuer, the
+sham takes 337–339 CPU clocks at gap zero and each extra word adds 30.
+The cached sham takes 20 CPU clocks at gap zero and each extra word
+adds one. The dependent DMEM LW returns 15–16 Count after its own tap.
+The comparison isolates a CPU-visible cost during continuing fetch.
+The taps leave the internal write grant and publication edges unresolved.
+
+The ROM grades every opening, body, closure, ordered and dependent-read
+tuple. Single Count taps admit their two-CPU-clock aperture and the
+triplet closure is exact. Coherent mutations of either cold packet
+reject charging MODE as DMEM on 96/96 SP visits, charging it only on
+redirect on 48/48 sequential visits, hiding the IMEM write penalty for
+a DMEM issuer on 48/48 visits, and applying the SP penalty to cached
+MODE on 48/48 visits. Moving just the dependent return by two Count
+fails 576/576 visits. These failures reach the timing result with
+signed CPU-clock errors.
+
+The MODE matrix runs on demand using the SAM1 selector preflight and
+recovery path. The same ROM passes SAM1 selectors 1 and 5. The earlier
+64-group interleaved DMEM receipt measured MODE minus local at +207
+Count on the console, −1 on ares and +193 on Mupen64Plus. Those
+grouped-stream measurements and the SFH1 single-write comparison
+describe different sequences.
+
+[Fixture and decoder](../memory-map.md#continuing-sp-fetch-after-a-posted-write)
+
 ### SRT1 installed RDRAM turnaround
 
 [SRT1](../memory-map.md#installed-rdram-store-to-load-turnaround)
