@@ -5399,6 +5399,36 @@ earlier 1,007-interval boot observer remains unattributed.
 
 [Exact ROM, console and native receipts, and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-horizontal-sustained-slip-d3108a0db2a9-qualified/README.md>)
 
+## SCE1 uncached control-dependent Count returns
+
+[#1457 selectors `0x166`–`0x16d`](../memory-map.md#uncached-control-writes-and-dependent-count-consumers)
+passed both visit orders at three uncached placements and the warmed
+cached alias, using the guarded SCE1 DPC opening and RI BANK bracket
+on the original NTSC TAS-Mini console.
+
+The eight cold sweeps passed 8,064 exact elapsed, held Count and
+publication checks. They also checked 2,688 written epochs and graded
+the early Count in 4,032 dependent-consumer visits. Internal execution
+and grant placement remain observational.
+
+At phase zero and gap one, the uncached Count and Compare controls
+close in 642 clocks for both store consumers and 636 clocks for both
+register consumers. The matching NOP arms close in 642/639 and
+636/633 clocks. The Count epoch is clock 138 for all four consumers.
+A three-clock immediate dependency reappears at gaps two and four
+with either control write. One intervening slot after MFC0 makes
+the forwarded and held values agree in the gap-one arms. The three
+uncached placements agree across the full measured grid.
+
+Coherent replay rejected 144 Count and 144 Compare cases charging
+another three clocks at gap one, 3,456 swapped dependent elapsed
+results, and 1,872 substitutions of the held value for the forwarded
+Count.
+Both legacy holdouts passed 1,512 visits. The compact #1457 row passed
+in 15,807.095 ms from the USB command to test completion.
+
+[Scoped ROMs, exact tuples, and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/uncached-control-dependent-return-2f7058968892-scoped/README.md>)
+
 ## SLT1 mixed SP return cuts
 
 [#1457 selectors `0x160`–`0x165`](../memory-map.md#mixed-sp-return-cuts-and-quiet-continuations)
