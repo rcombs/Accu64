@@ -5476,6 +5476,35 @@ python3 -B tools/check_sp_mode_operand.py --check mailbox.bin
 
 [Original-console qualification](qualification/memory-map.md#mop1-posted-mi-commands-and-operand-use)
 
+##### Single load and first consumer
+
+Selectors `08` and `09` retain MOP1's phase-locked release, BANK
+bracket, and cached timing exit. They use one fixed LW of an SP
+DMEM word or MI_VERSION, with a zero MI_MASK command or a matched
+ALU slot at store gaps zero and one. At each gap, the store and LW
+PCs remain fixed. The first use is an ALU operation after zero to
+three independent instructions. The unused load is checked after
+the timing triplet. The no-LW arm uses the same-sized window with
+an ALU copy supplying the word. An address-use subset follows the
+loaded SP address to a separately guarded word.
+
+Separate launches record the first-load window and the ordered MI
+restore window. The guest scores each exact MASK-minus-ALU contrast
+at its observed release residue and checks the loaded value, used
+result and device state. On the tested SP issuers, adjacent SP-local
+loads show three extra clocks with immediate use and zero with any
+independent slot or with the result unused. Cached first-load cuts
+at phases 0 and 3 retain a cost even for an unused load, and the
+MI_VERSION and address-use controls have distinct contrasts. The
+observations distinguish a consumer-dependent component from time
+that remains with an unused load. They bound the instruction windows
+without assigning an internal bus grant or exact data-ready cycle.
+
+Default also scores the 112-visit single-load subset, including cached
+SP-local controls at release phases 0 and 1. Selector `0A`
+exports that subset's arm clocks and signed contrasts. The Default
+packet retains the original paired-load records.
+
 ## Manual RDRAM current and bit survival
 
 #1504 is a separate on-demand, post-loader probe for NTSC Expansion Pak
