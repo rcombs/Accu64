@@ -4572,6 +4572,60 @@ Mupen64Plus rejects 172. The native timings, exact ROMs,
 component identities and original-console packets are in
 `Accu64Validation/runs/pbc1-pio-recovery-dense-phase-scoped/`.
 
+## PBC1 dependent PI return qualification
+
+[#4034 selectors `06` and `07`](../memory.md#pbc1-dependent-return-timing)
+each pass 276 visits on original NTSC Expansion Pak direct SC64 boots.
+The 200 independent observations paired with MI_VERSION in each packet
+match the actual opening, offer phase and RI BANK interval. The grade
+checks exact CPU-clock apertures for 144 PIO replies and 76 register
+peers per order. The compact Default row retains eight original visits
+and adds 240 visits, including 120 PIO and 64 register timing checks.
+The compact row passes in 118.321 and 120.278 ms after the dense and
+reverse return scopes in a warm session.
+
+The two early openings reject in 32 CPU clocks with either primer, in
+either geometry. The parked and post-drain reads pass in 221 or 222
+clocks at their respective Count phases. At the end of DMA, successive
+rejected openings take 37, 36, 35, 34, 33 and 32 clocks and share one
+dependent closing stamp. The last-word publication and the return
+sequence move by three clocks between the dense and short schedules on
+the same ROM. Separate last-word visits at the reference recovery age
+minus 9, 6 and 3 distinguish the publication phase. Both outer markers
+must bracket the change. The middle marker selects the exact rejected
+latency in the final packet.
+
+| Geometry | Offer phase | First/last openings of 37→32 sequence | Shared dependent close | First serviced issue |
+| --- | ---: | ---: | ---: | ---: |
+| Within page | 0 | 2529 / 2534 | 2563 | 2535 |
+| Within page | 3 | 2532 / 2537 | 2566 | 2538 |
+| Cross page | 0 | 2647 / 2652 | 2681 | 2653 |
+| Cross page | 3 | 2650 / 2655 | 2684 | 2656 |
+
+Issue times are relative to the guarded DPC epoch. The aperture starts
+three clocks before the LW. The fixed closing stamp shows that the last
+rejected replies wait for an edge coupled to DMA progress. The register,
+publication and interrupt brackets leave the internal grant and receiver
+ordering unresolved. The near-edge tag and PI_ERROR are retained
+together. The clock verdict uses the observed response class, and
+the separated controls independently require the expected class.
+
+On the exact forward ROM, a888 and a891 take 33 CPU clocks on all
+16 early rejected visits, m887 takes 41, and m891 takes 17. All four
+also miss the later recovered flank. The packet preserves the timed
+misses alongside the independent phase and recovery failures. Their
+original tested-1 packets reproduce byte for byte.
+
+Scorer replay rejects all 16 shortened and all 16 overcharged early
+replies per order, and 36 final-packet replies forced to a fixed
+duration. It also rejects a common offset to the PIO and register
+returns, incorrect rejection and primer responses, and a missing
+last-word bracket. The same checks cover the compact row. A replay of
+196 unaltered dense-path observations verifies the earlier publication
+phase with the production scorer.
+
+[Scoped ROMs, console packets, native comparisons and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/pbc1-dependent-reject-latency-d7141c674b25-scoped/README.md>)
+
 ## RTC1 reciprocal three-client and sustained holdout
 
 Two independent direct SummerCart64 NTSC Expansion Pak cold boots
