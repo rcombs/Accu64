@@ -1008,6 +1008,35 @@ The raw packets, exact ROMs, and signed comparisons are under
 `Accu64Validation/runs/sp-posted-store-distance-475a21e08da2-scoped/`.
 [Fixture and decoder](../memory-map.md#halted-sp-byte-halfword-and-word-load-timing)
 
+## SLL1 CPU store lanes in halted SP memory
+
+[#4071 selectors 0, 1 and 2](../memory-map.md#cpu-store-lanes-in-halted-sp-memory)
+ran on the original TAS-Mini NTSC Expansion Pak console with
+SummerCart64 direct boot and four neutral controllers.
+
+All 1,176 reciprocal visits and 12 compact visits passed their exact
+data checks on TAS-Mini. The full matrix agrees through direct and
+uncached TLB aliases. The fixture restored and verified the device
+windows and TLB entry.
+
+Aligned SD, SDC1 and full-mask SDL/SDR preserved the trailing word in
+both SP banks. Partial SDL masks at offsets 1–3 and SDR masks at
+offsets 4–6 wrote both selected words. The whole shifted SP words
+differed from the byte-masked RDRAM controls at the relevant offsets.
+The two canonical readbacks matched in every visit.
+
+The in-ROM scorer rejected 66 full-mask writes that clobbered the
+neighbor, 96 partial masks that lost their second word, and 320
+substitutions of ordinary RAM lane handling at a mapped SP destination.
+The specific m822 IMEM SD neighbor overwrite failed in eight
+expanded visits and one compact visit.
+
+The existing SNF1 #4008/4 holdout passed all 132 visits. The
+ordinary-menu compact #4071 row passed in 35.344 ms from the USB command
+to test completion.
+
+[Scoped ROMs, exact readbacks, and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-local-store-lanes-0aab3e2c54173-scoped/README.md>)
+
 ## Cross-bank SP store timing
 
 Both scored #4008 STT1 orders passed all 1,104 visits on direct SC64
