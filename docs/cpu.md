@@ -3015,6 +3015,43 @@ python3 -B tools/check_sysad_indexed_writeback.py --check forward/mailbox.bin
 
 [Original-console qualification](qualification/cpu.md#ivw1-single-indexed-writeback-and-follower-release)
 
+### SP writes around an interposed RAM store
+
+SIG1 (#4107) uses SDP1's aligned A, gap and B instruction slots during
+the same 320-byte incoming DMA. It sweeps every CPU-clock runway from
+28 through 64 at all six guarded opening phases. Selectors 1 and 2 use
+DMEM then IMEM in reciprocal order. Selectors 3 and 4 reverse the
+destination banks and repeat both orders. Default runs the DMEM-first
+transition, representative live cuts and the quiet controls.
+
+The gap is a NOP, a VI compare write, or one uncached RDRAM write. The
+original RAM arm has no deliberate prime. Three more RAM arms read
+and verify the word at physical `0x1b0a10` after the rising RI BANK
+edge. They then write `0x1b0a00` (same page), `0x1b1200` (different
+2 KiB page) or `0x201a00` (a different RDRAM region). The addresses
+describe the experiment without assuming a device mapping.
+
+In the live sweep, NOP and VI retain only B. All four RAM arms first
+retain both writes at runway 39 for opening residue 1 and 40 for
+residues 0 and 2. The exact score checks both words, their neighbors,
+the RAM and VI gap effects and the DMA payload. The A-only and B-only
+controls check independent publication. All store pairs and singles
+take five CPU clocks between the Count cuts.
+
+Separate visits replace B with a dependent SP_STATUS read. This
+visitor sees BUSY through 32 in the RAM arms and sees it clear at 40.
+It can wait behind A and the gap, so its return brackets the status
+sample without dating the B store's acceptance. The ROM checks BUSY
+separately and records raw IO_FULL. Placement moves some of these read
+returns even though it leaves the pair publication boundary fixed.
+See the VR4300 User's Manual §§12.6.3–4 and 12.7.1–2 for write
+requests and the separate read protocol.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sig1.z64 4107 1
+python3 -B tools/decode_sp_post_interleaved.py forward/mailbox.bin
+```
+
 ### Which SP write survives a DMA overlap
 
 **SDP1 #4103** uses SIP1's cached offer and 320-byte DMA into
