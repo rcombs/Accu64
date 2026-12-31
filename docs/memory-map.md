@@ -177,6 +177,60 @@ and the return's offset from the RAM reference grid. ROM values in
 the scoped packet are zero/nonzero witnesses.
 [Original-console qualification](qualification/memory-map.md#post-boot-pif-rom-read-service)
 
+### Locked PIF word-chain cadence
+
+#4087 runs PCH1 after ordinary boot. It reuses the PRR1 cached
+worker's settling and Count taps. The final PIF RAM word supplies
+the 48-Count serial reference. A register-only gap and a one-clock
+runway choice place the same first LW at all six CPU/RCP opening
+phases relative to that reference. The ROM checks the realized opening
+and that every reference belongs to the same grid. Automatic refresh
+stays enabled. Blank VI windows and a fresh VI_CURRENT bracket keep
+the timing observations clear of the horizontal boundary.
+
+The worker has four adjacent LW/use pairs and one independent ALU
+instruction. It reads one through four words and fills the other
+pairs with ALU shams at the same cadence. It repeats the same aligned
+address at either end of the locked window and also alternates the
+first and last aligned addresses. The independent instruction sits
+after the first active use or after the last. The first LW and the
+closing Count triplet keep their addresses. The no-load control has
+the same nine cached instructions.
+
+The packet keeps the absolute closing offset from the PIF RAM
+reference and the response phase after removal of the authored
+register-only tail. The tail is two clocks per unused pair plus
+one clock when the independent instruction follows the last LW
+use. Each slot exports its own zero/nonzero value and consumer
+witness, together with the original SI/MI state and the line
+bracket. The experiment leaves the PIF RAM command word and the
+refresh setting unchanged.
+
+| Independent instruction | Enclosing CPU clocks at phase zero for 1, 2, 3, 4 reads | Tail-corrected clocks at phase zero |
+| --- | --- | --- |
+| After last use | 367, 719, 1071, 1423 | 360, 714, 1068, 1422 |
+| After first use | 367, 724, 1076, 1428 | 360, 720, 1074, 1428 |
+
+Each successive opening phase shortens the enclosing interval by
+one clock and hits the same closing offset relative to the anchor.
+The ten-clock sham is fixed. The exact late-placement increment is
+352 enclosing clocks for each added read. The early placement adds
+six clocks to the second response after tail correction, and that
+offset stays constant for three and four reads. The ROM grades the
+absolute brackets, the first contrast against the sham, every
+adjacent length increment, and the corrected response phase.
+Default runs the same 150 visits as the forward selector. The
+opposite order uses selector `02`.
+
+[VR4300 User's Manual §§4.6.7, 6.3.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf) ·
+[Original-console qualification](qualification/memory-map.md#pch1-locked-pif-word-chain)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-chain-forward.z64 4087 01
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-chain-reverse.z64 4087 02
+python3 -B tools/check_pif_word_chain.py --check forward/mailbox.bin reverse/mailbox.bin
+```
+
 ### Instruction fetch through the post-boot PIF zero window
 
 Cold #1286 selectors `3` and `4` run PZF1 in opposite orders.
