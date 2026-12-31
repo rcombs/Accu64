@@ -146,7 +146,9 @@ static void aow_visit(struct aow_packet *p, unsigned lead, unsigned peer_idx, bo
         s->flags |= BAD_DMA;
 
     if ((s->end_status & (HALT | DMA_FLAGS)) == HALT) {
-        sig_readback(&r->sig, peer, dma);
+        sig_readback_peers(&r->sig, peer);
+        if (verify_dma(DMA_DEST, dma ? DMA_MAX : 0))
+            s->flags |= BAD_DMA;
         const volatile uint32_t *const out = words(0xa4000000u + AOW_REPORT);
         for (unsigned i = 0; i < 4; ++i)
             r->report[i] = out[i];

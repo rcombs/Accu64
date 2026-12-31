@@ -93,26 +93,35 @@ static void sig_patch_prime(uint32_t *image, const uint32_t *prefix, unsigned pr
         gate[i] = 0;
 }
 
-static void sig_install(bool dma, bool reverse_banks, unsigned form, unsigned bytes)
+static void sig_install_train(bool dma, bool reverse_banks, enum sig_peer peer,
+                              unsigned posts, bool gap_store, int observer, unsigned bytes)
 {
     uint32_t image[ACCU_grant_release_code_BYTES / 4];
     sig_init_image(image, dma, bytes);
     uint32_t *const slots = image + (accu_sip_first - accu_sip_start);
-    const enum sig_peer peer = sig_peer(form);
     if (peer >= SIG_SAME)
         sig_patch_prime(image, NULL, 0);
 
-    if (form != SIG_B_ONLY)
+    if (posts & SDP_FIRST)
         slots[0] = accu_sdp_ops[2] | (reverse_banks ? SDP_IMEM : 0);
-    if (peer != SIG_NOP)
+    if (gap_store)
         slots[1] = accu_sdp_ops[4];
-    if (sig_status_cut(form)) {
-        slots[2] = accu_sdp_ops[5];
-        slots[3] = accu_sip_ops[9];
-    } else if (form != SIG_A_ONLY) {
+    if (posts & SDP_LAST)
         slots[2] = accu_sdp_ops[3] | (reverse_banks ? 0 : SDP_IMEM);
+    if (observer >= 0) {
+        slots[observer] = accu_sdp_ops[5];
+        slots[observer + 1] = accu_sip_ops[9];
     }
     install_cut(image, slots + 4, bytes);
+}
+
+static void sig_install(bool dma, bool reverse_banks, unsigned form, unsigned bytes)
+{
+    const enum sig_peer peer = sig_peer(form);
+    const bool read = sig_status_cut(form);
+    const unsigned posts = form == SIG_B_ONLY ? SDP_LAST :
+                           form == SIG_A_ONLY || read ? SDP_FIRST : SDP_PAIR;
+    sig_install_train(dma, reverse_banks, peer, posts, peer != SIG_NOP, read ? 2 : -1, bytes);
 }
 
 static void sig_prepare(void)
@@ -136,15 +145,12 @@ static void sig_seed(void)
     *words(SIG_PRIME) = seed(0x680);
 }
 
-static void sig_readback(struct sig_row *r, unsigned form, bool dma)
+static void sig_readback_peers(struct sig_row *r, enum sig_peer peer)
 {
     struct sdp_sample *const s = &r->post.sample;
     for (unsigned bank = 0; bank < 2; ++bank)
         for (unsigned lane = 0; lane < 5; ++lane)
             r->post.local[bank][lane] = sdp_bank(bank)[lane];
-    if (verify_dma(DMA_DEST, dma ? DMA_MAX : 0))
-        s->flags |= BAD_DMA;
-    const enum sig_peer peer = sig_peer(form);
     for (unsigned target = 0; target < 3; ++target)
         for (unsigned word = 0; word < 8; ++word) {
             const uint32_t got = words(sig_ram_targets[target] - 16)[word];
@@ -191,18 +197,20 @@ static void sig_check_open(struct sig_row *r, unsigned origin, bool primed)
         s->flags |= SIG_BAD_PRIME;
 }
 
-static void sig_visit(struct sig_packet *p, unsigned lead, unsigned f, unsigned phase)
+struct sig_fixture {
+    unsigned origin, halted, source, length;
+};
+
+static void sig_acquire(struct sig_row *r, const struct sig_fixture *fixture,
+                        unsigned lead, unsigned f, unsigned phase, enum sig_peer peer)
 {
     const bool dma = lead != SDP_NO_DMA;
     const unsigned runway = dma ? lead : 0;
-    const enum sig_peer peer = sig_peer(f);
-    sig_prepare();
     const uint32_t begin_mem = sp[0], begin_dram = sp[1];
-    LIVE = (struct live){.origin = p->origin, .phase = phase,
-        .runway = pc(accu_sip_open) - 4 * runway, .length = DMA_MAX - 1,
+    LIVE = (struct live){.origin = fixture->origin, .phase = phase,
+        .runway = pc(accu_sip_open) - 4 * runway, .length = fixture->length - 1,
         .peer_addr = sig_registers[peer], .peer_data = peer == SIG_VI ? SIG_VI_WRITE : SDP_RAM_WORD};
     ((void (*)(struct live *))SIP_CODE)(&LIVE);
-    struct sig_row *const r = &p->rows[p->count++];
     struct sdp_sample *const s = &r->post.sample;
     *r = (struct sig_row){.post.sample = {.lead = lead, .form = f, .requested_phase = phase,
         .value = LIVE.value, .begin_mem = begin_mem, .begin_dram = begin_dram},
@@ -215,14 +223,26 @@ static void sig_visit(struct sig_packet *p, unsigned lead, unsigned f, unsigned 
     s->end_status = sp[4];
     s->end_mem = sp[0];
     s->end_dram = sp[1];
-    if (!(s->end_status & DMA_FLAGS)) {
+    if (!(s->end_status & DMA_FLAGS))
         s->bank[3] = *ri;
-        sig_readback(r, f, dma);
-    }
-    sig_check_open(r, p->origin, peer >= SIG_SAME);
-    if (s->end_status != p->halted || s->end_mem != (dma ? DMA_DEST + DMA_MAX : begin_mem) ||
-        s->end_dram != (dma ? (DMA_SOURCE & PHYS_MASK) + DMA_MAX : begin_dram))
+    sig_check_open(r, fixture->origin, peer >= SIG_SAME);
+    if (s->end_status != fixture->halted || s->end_mem != (dma ? DMA_DEST + fixture->length : begin_mem) ||
+        s->end_dram != (dma ? fixture->source + fixture->length : begin_dram))
         s->flags |= BAD_DMA;
+}
+
+static void sig_visit(struct sig_packet *p, unsigned lead, unsigned f, unsigned phase)
+{
+    struct sig_row *const r = &p->rows[p->count++];
+    const enum sig_peer peer = sig_peer(f);
+    const struct sig_fixture fixture = {p->origin, p->halted, DMA_SOURCE & PHYS_MASK, DMA_MAX};
+    sig_prepare();
+    sig_acquire(r, &fixture, lead, f, phase, peer);
+    if (!(r->post.sample.end_status & DMA_FLAGS)) {
+        sig_readback_peers(r, peer);
+        if (verify_dma(DMA_DEST, lead == SDP_NO_DMA ? 0 : DMA_MAX))
+            r->post.sample.flags |= BAD_DMA;
+    }
 }
 
 /* BEGIN SIG1 SCORE */

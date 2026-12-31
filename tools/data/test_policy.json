@@ -1830,6 +1830,7 @@
     {"id": 4107, "name": "cpu.sp-post-interleaved-grant", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4108, "name": "cpu.index-writeback-preceding-store-gap (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": true, "observation": false},
     {"id": 4109, "name": "sp.dma-busy-during-posted-stores", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4110, "name": "cpu.sp-post-packet-boundary", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }
