@@ -3015,6 +3015,43 @@ python3 -B tools/check_sysad_indexed_writeback.py --check forward/mailbox.bin
 
 [Original-console qualification](qualification/cpu.md#ivw1-single-indexed-writeback-and-follower-release)
 
+### Moving a preceding store before indexed writeback
+
+**PGV1 #4108** keeps IVW1's CACHE and immediate follower at fixed
+PCs and moves a single uncached SW backward through zero to sixteen
+intervening instruction clocks. A 32-clock cut checks a settled
+predecessor. The three destinations are a halted SP DMEM word, the
+origin register of stopped VI, and a RDRAM word below the victim's
+Expansion Pak address. The no-store control uses the same CACHE and
+follower positions. Clean, dirty and no-CACHE visits each have an
+issue-only or an immediate MI_VERSION cut. A separate dirty ALU
+cut measures the same register-only suffix without the MI access.
+
+The DPC Count origin and rising RI BANK gate qualify each opening.
+Independent primers select the victim's own row or its sibling.
+The checked backing words and tag demonstrate the effect of CACHE.
+Readbacks after the closing timer check the SW destination and the
+untouched destinations and guards. VI crosses an empty field with
+its comparator parked before scanout stops.
+
+DMEM and VI give the same timing curve. Their adjacent SW moves
+the dirty MI close three to five CPU clocks later, with the last
+affected cases at a gap of three. The adjacent RDRAM SW moves that
+close sixteen to eighteen clocks later. At a gap of sixteen, some
+RDRAM cases still show a delay. All three stores leave the measured
+CACHE issue and dirty ALU cuts unchanged. The exact close follows
+the predecessor's phase-conditioned timing until the ordinary
+follower close is later. Internal bus handshakes remain unmeasured.
+[VR4300 User’s Manual §§12.2.3–5 and §§12.6–7](https://hack64.net/docs/VR43XX.pdf#page=292)
+
+Parameters 1 and 2 use the sibling row in opposite order.
+Parameters 3 and 4 use the victim row in opposite order.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pgv1.z64 4108 1
+python3 -B tools/check_sysad_pre_victim_gap.py --check mailbox.bin
+```
+
 ### SP writes around an interposed RAM store
 
 SIG1 (#4107) uses SDP1's aligned A, gap and B instruction slots during
