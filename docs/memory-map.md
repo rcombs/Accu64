@@ -5467,7 +5467,8 @@ control. The decoder retains absolute CPU clocks, RAM-store contrasts,
 and the excess after subtracting the matched no-LW command effect.
 The fixture checks both words, the RAM sink, code and data guards,
 MI_MASK, the readback at the restore cut and the inherited MI state.
-Default adds 28 visits. Select `06` and `07` for reciprocal full sweeps.
+Default runs 14 cached visits in #4079 and 14 SP visits in #4080.
+Select #2504 `06` and `07` for reciprocal full sweeps.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 posted-operands.z64 2504 6
@@ -5500,10 +5501,11 @@ observations distinguish a consumer-dependent component from time
 that remains with an unused load. They bound the instruction windows
 without assigning an internal bus grant or exact data-ready cycle.
 
-Default also scores the 112-visit single-load subset, including cached
-SP-local controls at release phases 0 and 1. Selector `0A`
-exports that subset's arm clocks and signed contrasts. The Default
-packet retains the original paired-load records.
+Default scores the same 112 single-load visits across #4079 and #4080.
+The warm cached row includes the SP-local controls at release phases 0
+and 1. Selector #2504 `0A` exports the full subset. Each Default row
+exports its paired-load and single-load visits with independent component
+verdicts.
 
 ##### Posted MI store trains
 
@@ -5526,10 +5528,10 @@ bracket. The ROM checks the exact absolute ALU reference and the
 store-minus-ALU contrast for each cut. The early raw Count tap
 leaves up to one CPU clock of uncertainty at its endpoint.
 
-Default includes the 64-visit discriminator at phases 0 and 1.
-Selector `0D` exports these same groups on their own. Use the
+#4078 includes the 64-visit discriminator at phases 0 and 1.
+Selector #2504 `0D` exports these same groups on their own. Use the
 expanded selectors for all six phases, both destinations, and
-every trailing gap. The legacy Default export retains its format.
+every trailing gap.
 
 [`Count` half-rate clock in VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [MI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
@@ -5560,11 +5562,18 @@ Count stamps from inside the body retain their endpoint
 uncertainty. They bracket CPU-visible work through the fifth
 store without measuring the individual bus grants.
 
-Default adds 72 MWD1 visits. Selector `10` exports the identical
+#4078 includes 72 MWD1 visits. Selector #2504 `10` exports the identical
 subset on its own. It covers both sides of the three- and
 four-store boundaries, the split-four control, and the fifth
 store with both MI register destinations. Selectors `0B`–`0D`
 still run MLW1.
+
+MLW1 and MWD1 stay in one Default row because they measure the same
+posted write train through its drain boundary. Varying the train length,
+trailing gap, and split extends that boundary measurement. The loaded,
+no-load, and prefix cuts provide its matched controls. Each packet
+includes its own ROM component verdict. Both components must pass
+#4078.
 
 [Original-console qualification](qualification/memory-map.md#mwd1-mi-write-drain-boundaries)
 
@@ -5596,15 +5605,41 @@ interval with refresh enabled and VI quiet.
 The held-pending Cause.IP2 aperture in [#2681](cpu.md#mode-and-mask-writes-within-mi)
 supplies the independent CPU-visible publication control. MFD1's
 first and restore cuts measure elapsed instruction, operand and
-readback behavior. Default compares the first-cut unused MI_VERSION
-load from DMEM and uncached RDRAM, and the same-address warm and cold
-MI_VERSION cases at both I-cache placements. Selector `13` exports
-these 12 visits. Default shares the preceding MWD1 guarded DPC origin
-and still brackets a fresh BANK opening for each visit.
+readback behavior. The separate Default rows below each calibrate their
+own DPC origin and bracket a fresh BANK opening for every visit. The
+matched absolute ALU duration and signed MASK excess are scored
+independently within each visit pair.
+
+| Default row | Scored coverage |
+| --- | --- |
+| #2504 Installed register access | MRD1 direct, MRG1 gap, and MRP1 paired returns and their register-control arms. |
+| #4078 MI write train and drain | 64 MLW1 and 72 MWD1 visits with separate component verdicts. |
+| #4079 Warm cached instruction supply | 14 paired-load and 52 single-load MOP1 visits, plus 144 MFD1 visits from cache. |
+| #4080 SP instruction contention | 14 paired-load and 60 single-load MOP1 visits in SP DMEM and IMEM, plus 144 DMEM MFD1 visits. |
+| #4081 Uncached RDRAM instruction supply | 144 MFD1 visits from uncached RDRAM. |
+| #4082 Cold instruction refills | 24 MFD1 visits covering warm and cold versions of each I-cache placement at the same address. |
+
+The normal MFD1 subsets cover release phases 0–2, gaps zero and one,
+both load targets, immediate and unused results, the no-LW sham, and
+both timing cuts. The refill subset covers phases 0–2 and keeps the
+same-address warm controls beside the cold arms because the placement
+changes which instruction can miss. Tag sampling verifies residency at
+the selected line. The elapsed intervals leave the individual bus
+grant and the exact endpoint of each interior Count bracket unresolved.
+
+All explicit #2504 selectors keep their existing numbers and packet
+formats. Selector `13` still exports the original 12 MFD1 visits,
+including the adjacent DMEM and uncached unused MI_VERSION controls.
+The #2504 Default MRD1 packet ends after the nested MRG1 and MRP1
+reports. The former nested MOP1 paired-load reports now appear in the
+per-issuer MIT1 packets. Request `RAW 4078` through `RAW 4082` after
+running the corresponding row, or use a cold mailbox selection.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 mi-instruction-demand.z64 2504 11
 python3 -B tools/check_mi_instruction_demand.py forward/mailbox.bin reverse/mailbox.bin
+python3 -B tools/scope_mailbox.py select accu64.z64 mi-uncached-supply.z64 4081
+python3 -B tools/check_mi_timing_rows.py --check uncached/mailbox.bin
 ```
 
 [Original-console qualification](qualification/memory-map.md#mfd1-mi-writes-and-instruction-demand)
