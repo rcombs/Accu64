@@ -5945,3 +5945,43 @@ STL1 #1494 `0x0d/0x0e` passed both 2,160-visit holdouts. The compact
 parameter-zero #1457 row reported MATCH in 15,810.579 ms.
 
 [Scoped receipts and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-fetch-idle-owner-a53027066048-scoped/README.md>)
+
+## SDF1 SP instruction fetch during DMA
+
+[#1457 selectors `0x18a/0x18b`](../memory-map.md#halted-sp-instruction-fetch-during-dma)
+each exercise 2,016 visits on the direct-boot NTSC Expansion Pak console.
+The same disjoint 320- or 1,536-byte transfer delays the initial Count
+instruction in either SP code bank. The 24-instruction prefix adds 480 CPU
+clocks to the corresponding eight-instruction case, including under DMA.
+The paired BANK intervals overlap at every cut.
+
+| Lead before entry | Direction | 320-byte extra CPU clocks | 1,536-byte extra CPU clocks |
+| --- | --- | ---: | ---: |
+| Early | Into SP | 84 | 351–354 |
+| Early | Out of SP | 63–66 | 318–321 |
+| Middle | Into SP | 0 | 63–66 |
+| Middle | Out of SP | 0 | 30–33 |
+| Drained | Either | 0 | 0 |
+| Jump delay slot | Into SP | 93 | 363 |
+| Jump delay slot | Out of SP | 75 | 330 |
+
+The cached ALU control returns at 15 clocks even where its post-return
+BUSY read still sees the transfer. The cached SP-local LW holds the first
+Count tap fixed and shifts the return by 61–81 and 316–350 clocks at the
+early cut. The ROM grades openings, elapsed time, first Count and BUSY by
+phase. The single Count taps retain two-clock resolution. Internal DMA
+retirement and any prefetched response at the jump remain observational.
+
+Each boot rejects 384 instruction-fetch bypasses, 384 delays moved past
+the first opcode, 144 charges of the short-DMA cost to the long arm,
+192 cross-bank bypasses, 120 false idle BUSY samples, 120 waits on the
+cached ALU path, and 72 local LW bypasses in replay of the guest scorer.
+Both pinned emulator stacks complete the visits but fail the guest
+checks. The matched packets retain their signed phase-specific misses.
+
+SDF1 is a cold opt-in because the early uncached fetch or load can stall
+the CPU inside a single SP bus access. The post-return drain deadline
+cannot recover a blocked access. The reciprocal SPO1 scopes and the
+existing #1457 compact parameter-zero path pass on the same build.
+
+[Scoped ROMs, raw packets, and native comparison](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-dma-uncached-instruction-port-9ff018b99cfe-scoped/README.md>)
