@@ -28,6 +28,17 @@ without a host decoder or reference capture. Carry failed arm checks into
 the verdict even when the arm completed. A missing required sample, failed
 control, or insufficient phase match must prevent a passing result.
 
+Give each independently scored row one hardware behavior or one deliberate
+interaction. Exercise the relevant inputs together, including placement,
+phase, and matched shams. Treat the execution source as a possible
+interaction and hold it fixed when it is incidental. When execution from
+another source exposes an independently failing mechanism, give that
+mechanism its own row or a first-class subgroup verdict counted by the
+scorer. A trace with several groups and one worst-error verdict reports
+only one result. Reuse the measurement fixture and decoder across rows.
+When splitting a fixture, check that the union retains the existing cases
+and perturb one group at a time to verify that only its verdict changes.
+
 For timing, reproduce the result on independent original-console runs with
 documented starting state, controls, and sample requirements. Score the
 qualified absolute bands and signed contrasts that distinguish the behavior,

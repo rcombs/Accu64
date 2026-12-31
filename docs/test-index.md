@@ -1949,7 +1949,10 @@ ID | Test | Run | Registration
 4071 | sp.local-store-lanes | [`sll_test`](../src/sp/sp_local_store_lanes.c#L246) | [`sp_local_store_lanes.c`](../src/sp/sp_local_store_lanes.c#L309)
 4072 | si.dma-across-count-change | [`si_dma_count`](../src/si/si_dma_count.c#L310) | [`si_dma_count.c`](../src/si/si_dma_count.c#L389)
 4073 | pi.dma-across-count-change | [`pi_dma_count`](../src/pi/pi_dma_count.inc#L279) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L540)
-4074 | cpu.cache-index-tag-fetch-recovery (CPU clocks) | [`cir_test`](../src/dcache/cache_index_recovery.inc#L518) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L319)
+4074 | cpu.cache-index-tag-sp-fetch-recovery (CPU clocks) | [`cir_test`](../src/dcache/cache_index_recovery.inc#L733) → [`cir_run`](../src/dcache/cache_index_recovery.inc#L629) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L319)
+4075 | cpu.cache-tag-posted-predecessor (CPU clocks) | [`cir_predecessor_test`](../src/dcache/cache_index_recovery.inc#L738) → [`cir_run`](../src/dcache/cache_index_recovery.inc#L629) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L321)
+4076 | cpu.cache-index-tag-cached-fetch-recovery (CPU clocks) | [`cir_cached_test`](../src/dcache/cache_index_recovery.inc#L743) → [`cir_run`](../src/dcache/cache_index_recovery.inc#L629) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L323)
+4077 | cpu.cache-index-tag-uncached-fetch-recovery (CPU clocks) | [`cir_ram_test`](../src/dcache/cache_index_recovery.inc#L748) → [`cir_run`](../src/dcache/cache_index_recovery.inc#L629) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L325)
 
 ## 65500–65599
 

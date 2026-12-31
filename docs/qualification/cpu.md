@@ -10893,3 +10893,46 @@ remain observational at Count resolution. Legacy CIR1 and CST1
 profiles passed their existing grades.
 
 [Scoped evidence, native receipts and production scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/tag-port-sequence-phase-b1f73f1365f7-scoped/README.md>)
+
+### CIR1 fixed store predecessor and independent scores
+
+Both reciprocal #4075 fixed-position sweeps passed all 1,152 visits
+on independent direct NTSC SummerCart64 boots. The 96 SP gap-zero
+and store-free visits agree in exact clocks and guards with the
+original moving-store geometry. The absolute sham cost with a real
+uncached RDRAM store is +18 CPU clocks in either SP bank at every
+gap. The MI_MASK, D-cache hit, and cached-issuer controls have zero
+sham delta at every tested gap.
+
+| Issuer and store treatment | I tag minus ALU | D tag minus ALU |
+| --- | ---: | ---: |
+| SP, uncached RDRAM store, gap 0 | 0 | 0 |
+| SP, uncached RDRAM store, gaps 1, 2, 4 | 6 | 3 |
+| SP, no store, MI_MASK, or D-cache hit | 6 | 3 |
+| Cached RDRAM, all four store treatments | 6 | 5 |
+
+The resource interaction is already visible in the ALU sham. The
+gap-specific contrast also identifies recovery that is covered at
+the adjacent RDRAM store. These observations measure whole-call
+clocks and leave the outbound grant sequence unobserved.
+
+The pinned a907 and m910 builds each match 936 of the 1,152 fixed
+visits, with every functional guard intact. They are one clock early
+on every SP RDRAM-store ALU sham and two and three clocks early,
+respectively, on the adjacent active tag operations. Both also add
+two clocks on the SP MI_MASK/D-tag arms at gaps zero and one.
+
+The Default rows for SP, cached RDRAM, uncached RDRAM, and posted
+stores (IDs 4074, 4076, 4077, and 4075) passed twice in opposite
+USB dispatch orders, with 168, 96, 80, and 216 visits per dispatch.
+Their legacy union preserves all 400 original Default cases.
+Perturbing one exclusive group in the production scorer changes
+only that row's verdict. The exact #4075 scorer rejects the
+missing SP store charge in 192 visits per expanded sweep and 24
+per Default dispatch. Charging active gap-zero tag recovery
+separately is rejected in 24 and 8 visits, respectively. Treating
+MI_MASK or a warm D-cache hit as an uncached RAM store is rejected
+by 96 expanded or 12 Default sham visits per sink.
+
+The scope archive is indexed by
+`tag-posted-predecessor-36b70ba44f20-scoped`.

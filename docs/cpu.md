@@ -9518,7 +9518,7 @@ python3 -B tools/check_vi_restart_strobe.py mailbox.bin --check --json strobe.js
 
 ## Indexed CACHE recovery and instruction supply
 
-**#4074 CIR1** compares Index Store Tag with an ALU sham from fixed
+The **CIR1** family compares Index Store Tag with an ALU sham from fixed
 DMEM `0xa4000200`, IMEM `0xa4001200`, uncached RDRAM `0xa01cd200`,
 and cached RDRAM `0x801cd200`. In the cached body, the opcode at
 offset `0x1c` ends its line. The opcode at `0x20` starts the next
@@ -9545,9 +9545,18 @@ the effect of issuing the write. The state of the instruction
 buffer during CACHE remains unobserved.
 
 The ROM scores each absolute call at its measured phase, including
-the sham for every pair. Direct selectors `1` and `2` visit all six
-phases in opposite orders. Default uses two phases and the groups
-needed to score each distinct timing result. #2502 CST1 retains its
+the sham for every pair. Four Default rows share the measurement and
+decoder. Each has its own timing verdict.
+
+| Row | Default treatment | Direct diagnostics |
+| --- | --- | --- |
+| #4074 | SP DMEM and IMEM fetch, with no preceding store | `01/02`, `04/05`, `06/07`, and `08/09` retain the original cross-issuer scopes and all six phases in reciprocal orders. |
+| #4075 | Posted-store interaction, including the old real-SW cases and their controls | `01/02` run the full fixed-SW-PC matrix. `04/05` run the original SW placements and their no-store controls. Both use reciprocal order. |
+| #4076 | Cached instruction supply, including cold current and successor lines | `01/02`, `04/05`, `06/07`, and `08/09` select the cached subset. |
+| #4077 | Uncached RDRAM instruction fetch, including row placement | `01/02`, `04/05`, and `08/09` select the uncached RDRAM subset. |
+
+Selector `03` reproduces each row's Default checks with raw capture.
+Default uses two phases and the compact treatment groups. #2502 CST1 retains its
 72-visit selector 0 and both 96-visit train profiles. Selector 0 also
 scores the one- and 32-tag DMEM brackets against their control.
 
@@ -9582,8 +9591,8 @@ candidate store slot with its register-only instruction.
 
 The ROM grades exact arm clocks by the checked DPC-relative phase
 and rising RI BANK bracket. It also checks both tags in the pair,
-the store word and its neighbors, and the row anchor. Default adds
-136 grant-spacing visits to the original 128-visit recovery subset.
+the store word and its neighbors, and the row anchor. The four Default
+rows retain the original compact grant-spacing and recovery treatments.
 The body taps retain the coarser Count resolution.
 
 ```sh
@@ -9592,6 +9601,34 @@ python3 -B tools/check_cache_index_recovery.py mailbox.bin
 ```
 
 [Console and pinned native qualification](qualification/cpu.md#cir1-fetch-position-and-store-spacing)
+
+### Fixed store PC and tag issue spacing
+
+**#4075** fixes the `SW` at offset `0x28` in the same 96-byte body,
+then places the I or D tag operation and its ALU sham at offsets
+`0x2c`, `0x30`, `0x34`, and `0x3c`. The post-operation Count
+read at `0x40` and return at `0x44` stay fixed. Both SP banks and
+warm cached RDRAM use this layout.
+
+The same store slot targets `0xa01cd804` in uncached RDRAM,
+`0xa430000c` (MI interrupt mask, zero command), or `0x801cd804`
+after warming a separate D-cache index. A fourth arm uses an ALU
+instruction in the store slot. The checks preserve the MI state,
+tag sentinels and physical backing guards. The D-cache arm verifies
+its resident tag before and after the call, unchanged backing at
+return, and the updated word after explicit writeback. Index Load
+Tag reports a valid D-cache line with either dirty state.
+
+The decoder gives the signed store-minus-no-store contrast for the
+ALU arms and the signed tag-minus-ALU contrast for every store
+treatment. The ROM enforces both through exact absolute arm clocks
+at the guarded DPC and RI phase. See VR4300 User's Manual Figure
+5-18 for D-cache PState readback and §5.4.8 for the cache operations.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cir-posted.z64 4075 01
+python3 -B tools/check_cache_index_recovery.py forward/mailbox.bin reverse/mailbox.bin
+```
 
 ### D-tag train length and splits
 
