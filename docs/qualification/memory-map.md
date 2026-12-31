@@ -3821,6 +3821,43 @@ exit, and grades all absolute ALU controls. The TAS-Mini archive
 `mi-latch-store-train-21ff28923bf4-scoped` retains exact ROMs,
 raw taps, holdouts, the Default preflight and the scorer replay.
 
+### MWD1 MI write drain boundaries
+
+[MWD1](../memory-map.md#mi-write-drain-boundaries) uses the same
+cached LW and exit as MLW1. The nine-clock runway adds exactly
+nine clocks to all 120 matched MLW1 controls per expanded run
+and preserves their signed excesses. Both NTSC Expansion Pak
+cold orders cover 1,440 visits. Every MASK/MODE counterpart
+agrees at the corresponding cut and phase.
+
+| Read predecessor | Last affected gap, phases 0 and 3 | Last affected gap, phases 1, 2, 4 and 5 |
+| --- | ---: | ---: |
+| Two stores | 2 | 1 |
+| Three stores | 4 | 3 |
+| Four adjacent stores | 6 | 5 |
+| Four stores with a hole after store two | 5 | 4 |
+| Five adjacent stores | At least 10 | At least 10 |
+
+Both targets give these boundaries through four writes. Each
+additional write from two to four extends the observed edge by
+two slots. The split train advances that edge by one slot with
+the same last-store PC. The four-store MODE and MASK read
+contrast remains +3 at gap 4 in every phase. The results support
+separate service of the preceding writes within this aperture.
+
+The prefix and full no-LW excesses are zero through four stores
+and +1 or +2 with five. The additional time is visible before
+the normal read PC even when no LW follows the writes. With
+five stores at phases 1, 2, 4 and 5, the two live reads have zero
+excess at gap 8 and both show excess at gaps 9 and 10. That
+return of the excess leaves the final edge beyond the sweep.
+A store issue limit is consistent with the no-LW result. Individual
+admissions and exact queue occupancy remain unobserved.
+
+The TAS-Mini archive `mi-train-drain-boundary-799f9fc105ae-scoped`
+retains both scout layouts, exact scored ROMs and packets,
+the compact Default check, native comparisons and scorer replay.
+
 ## Manual RDRAM current and bit survival
 
 On-demand #1504 passed 252/252 arms on each of two independent

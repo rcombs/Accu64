@@ -5540,6 +5540,39 @@ python3 -B tools/scope_mailbox.py select accu64.z64 mi-store-train.z64 2504 0b
 python3 -B tools/check_mi_store_train.py forward/mailbox.bin reverse/mailbox.bin
 ```
 
+##### MI write drain boundaries
+
+Selectors `0E` and `0F` run MWD1 in reciprocal orders. MWD1 starts
+nine instruction words earlier than MLW1 and adds nine ALU slots
+before the fixed LW at `0x801a0314`. The extra slots preserve the
+RCP residue of the original load. The cached exit, result
+witnesses, DPC reference and rising RI BANK checks are shared.
+All arms use the same runway. The load remains unused through
+the exit stamps.
+
+The scope sweeps three, four and five no-action writes through
+gaps 3–10, with the original two-store edge and four-store gap 4
+as controls. A split four-store train inserts one ALU slot after
+store two while holding the last store in place. Both read
+targets have a matching no-LW and a prefix cut at the LW PC.
+The ROM scores the absolute ALU spans and exact excesses. Raw
+Count stamps from inside the body retain their endpoint
+uncertainty. They bracket CPU-visible work through the fifth
+store without measuring the individual bus grants.
+
+Default adds 72 MWD1 visits. Selector `10` exports the identical
+subset on its own. It covers both sides of the three- and
+four-store boundaries, the split-four control, and the fifth
+store with both MI register destinations. Selectors `0B`–`0D`
+still run MLW1.
+
+[Original-console qualification](qualification/memory-map.md#mwd1-mi-write-drain-boundaries)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mi-drain.z64 2504 0e
+python3 -B tools/check_mi_store_train.py forward/mailbox.bin reverse/mailbox.bin
+```
+
 ## Manual RDRAM current and bit survival
 
 #1504 is a separate on-demand, post-loader probe for NTSC Expansion Pak
