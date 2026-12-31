@@ -3411,6 +3411,41 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dlh1.z64 559 0x190
 
 [Original-console qualification](qualification/si.md#dlh1-direct-pif-admission-from-a-known-local-history)
 
+### SI DMA across a Count write
+
+SDC1 (#4072) offers an inert, tagged WR64 or RD64 on ordinary NTSC
+hardware. The worker uses the same warmed MTC0 slot with a NOP or
+three small Count displacements. It records the apparent Count on
+each side of the interlock and uses independent DPC CLOCK samples
+across the change. The guarded DPC origin, a rising RI BANK bracket,
+and a same-row read locate the opening. Each trial reacquires the
+DPC origin. VI stays stopped after crossing an empty field. The
+worker compensates for the displacement before returning to the
+caller and leaves Compare untouched.
+
+The early WR64 cut sees the initial RDRAM cursor with SI busy. The
+pickup cut sees the cursor eight bytes ahead while SI is still busy.
+RD64 keeps its old destination word and cursor at the same two cuts.
+Separate launches put the rewrite before the offer, during serial
+transfer or publication, late before IRQ, and after completion.
+The cut at the first RD64 publication records both the cursor and
+the returned word. A destination load may wait for that word, so its
+DPC return stamp bounds visibility at the return.
+
+The guest checks the cursor at the early and pickup cuts, terminal
+payload and guards, and the separate raw SI and MI completion and
+acknowledgement states. It bounds completion in DPC ticks and polls
+Cause with an instruction budget independent of Count. The expanded
+scopes retain the intermediate publication observations and run both
+orders with opposite starting order. Default includes the before,
+early, pickup, late and after cases for both directions.
+[VR4300 User's Manual §§6.3.3–6.3.4](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 si-dma-count.z64 4072 1
+python3 -B tools/check_si_dma_count.py mailbox.bin --check
+```
+
 ### Direct PIF reply across a Count write
 
 Cold #559 selectors `0x30` and `0x34` run SCB1 in reciprocal
