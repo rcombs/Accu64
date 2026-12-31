@@ -3,14 +3,19 @@
 enum {
     MOP_MAGIC = 0x4d4f5031, /* MOP1 */
     MOP_FORWARD = 6, MOP_REVERSE = 7, MOP_ISSUERS = 4,
+    MOP_USER_FORWARD = 8, MOP_USER_REVERSE = 9, MOP_USER_COMPACT = 10,
     MOP_RAM_CODE = 0xa0000020 | ((ACCU_SCRATCH_BASE + ACCU_semantic_phase_code_OFFSET) & 0x1fffffffu),
     MOP_SINK = 0xa0000040 | ((ACCU_SCRATCH_BASE + ACCU_semantic_data_OFFSET) & 0x1fffffffu),
     MOP_SINK_OLD = 0x1c5025ba, MOP_SINK_NEW = 0x3157ab68,
-    MOP_MAX_ROWS = 1464,
+    MOP_MAX_ROWS = 1856,
 };
 enum { MOP_GATE, MOP_MODE, MOP_MASK, MOP_RAM, MOP_ALU, MOP_COMMANDS };
 enum { MOP_LOCAL, MOP_VERSION, MOP_PI, MOP_TARGETS };
 enum { MOP_DEPENDENT, MOP_INDEPENDENT, MOP_NO_LOAD, MOP_CONSUMERS };
+enum {
+    MOP_USE_0 = MOP_CONSUMERS, MOP_USE_1, MOP_USE_2, MOP_USE_3, MOP_UNUSED, MOP_NO_LW,
+    MOP_ADDRESS_0, MOP_ADDRESS_1, MOP_ADDRESS_2, MOP_ADDRESS_3,
+};
 enum { MOP_CUT_FIRST, MOP_CUT_PAIR, MOP_CUT_RESTORE };
 enum { MOP_DMEM, MOP_IMEM, MOP_CACHED, MOP_UNCACHED };
 
@@ -41,6 +46,8 @@ static volatile uint32_t *const mop_sink = (void *)MOP_SINK;
 extern const uint32_t mop_image[], mop_tail[], mop_phase_launch[], mop_ops[];
 extern const uint32_t mop_store_first[], mop_store_second[], mop_load_first[], mop_load_second[];
 extern const uint32_t mop_consume_first[], mop_consume_second[], mop_cut_first[], mop_cut_second[];
+extern const uint32_t mop_user_image[], mop_user_store[], mop_user_load[], mop_user_slots[];
+extern const uint32_t mop_user_cut[], mop_user_ops[], mop_user_tail[];
 
 _Static_assert(offsetof(struct mop_plan, stamp.open) == MOP_OPEN &&
                offsetof(struct mop_plan, stamp.release) == MOP_RELEASE &&
@@ -51,10 +58,10 @@ _Static_assert(offsetof(struct mop_plan, stamp.open) == MOP_OPEN &&
                MOP_TAIL == ACCU_SCRATCH_BASE + ACCU_semantic_trap_OFFSET &&
                MOP_TAIL_BYTES <= ACCU_semantic_trap_BYTES && MOP_IMAGE_BYTES + 0x24 <= ACCU_semantic_phase_code_BYTES &&
                MOP_IMAGE_BYTES <= MRG_CODE_BYTES &&
-               sizeof(struct mop_report) + MOP_MAX_ROWS * sizeof(struct mop_row) <= ACCU_probe_packet_BYTES,
+               sizeof(struct report) + sizeof(struct mop_report) + MOP_MAX_ROWS * sizeof(struct mop_row) <= ACCU_probe_packet_BYTES,
                "MOP1 fixed store, tail, and wire layout");
 
-struct mop_block { uint8_t issuer, phase, gap, command, observer, consume, cut; };
+struct mop_block { uint8_t issuer, phase, gap, command, observer; uint16_t consume; uint8_t cut; };
 #define MOP_BIT(n) (1u << (n))
 enum {
     MOP_PRIMARY = MOP_BIT(MOP_DMEM) | MOP_BIT(MOP_CACHED),
@@ -77,6 +84,24 @@ static const struct mop_block mop_compact[] = {
     {MOP_PRIMARY, 1, 6, MOP_GATE_CONTROL, 1, 1, MOP_BIT(MOP_CUT_RESTORE)},
     {MOP_PRIMARY, 1, 1, MOP_GATE_CONTROL | MOP_BIT(MOP_MODE), 1, MOP_BIT(MOP_INDEPENDENT), MOP_BIT(MOP_CUT_RESTORE)},
     {MOP_PRIMARY, 1, 1, MOP_GATE_CONTROL, 1, MOP_BIT(MOP_NO_LOAD), MOP_BIT(MOP_CUT_RESTORE)},
+};
+enum {
+    MOP_MASK_CONTROL = MOP_BIT(MOP_MASK) | MOP_BIT(MOP_ALU),
+    MOP_USER_CUTS = MOP_BIT(MOP_CUT_FIRST) | MOP_BIT(MOP_CUT_RESTORE),
+    MOP_EVERY_USE = MOP_BIT(MOP_ADDRESS_0) - MOP_BIT(MOP_USE_0),
+    MOP_EVERY_ADDRESS = MOP_BIT(MOP_ADDRESS_3 + 1) - MOP_BIT(MOP_ADDRESS_0),
+    MOP_FIXED_ISSUERS = MOP_PRIMARY | MOP_BIT(MOP_IMEM),
+};
+static const struct mop_block mop_user_full[] = {
+    {MOP_FIXED_ISSUERS, MOP_PHASE_ALL, 3, MOP_MASK_CONTROL, 3, MOP_EVERY_USE, MOP_USER_CUTS},
+    {MOP_PRIMARY, MOP_PHASE_PAIR, 3, MOP_MASK_CONTROL, 1, MOP_EVERY_ADDRESS, MOP_USER_CUTS},
+};
+static const struct mop_block mop_user_compact[] = {
+    {MOP_FIXED_ISSUERS, 1, 1, MOP_MASK_CONTROL, 1, MOP_EVERY_USE, MOP_USER_CUTS},
+    {MOP_BIT(MOP_CACHED), MOP_BIT(1), 1, MOP_MASK_CONTROL, 1, MOP_BIT(MOP_USE_0) | MOP_BIT(MOP_UNUSED), MOP_USER_CUTS},
+    {MOP_PRIMARY, 1, 2, MOP_MASK_CONTROL, 1, MOP_BIT(MOP_USE_0) | MOP_BIT(MOP_UNUSED), MOP_BIT(MOP_CUT_RESTORE)},
+    {MOP_PRIMARY, 1, 3, MOP_MASK_CONTROL, 2, MOP_BIT(MOP_USE_0) | MOP_BIT(MOP_UNUSED), MOP_BIT(MOP_CUT_RESTORE)},
+    {MOP_BIT(MOP_CACHED), 1, 1, MOP_MASK_CONTROL, 1, MOP_BIT(MOP_ADDRESS_0) | MOP_BIT(MOP_ADDRESS_3), MOP_USER_CUTS},
 };
 
 static unsigned mop_pick(unsigned mask, unsigned *index)
@@ -110,10 +135,8 @@ static unsigned mop_count(const struct mop_block *b)
            __builtin_popcount((unsigned)b->cut);
 }
 
-static void mop_install(uint32_t *image, struct mop_case q, uintptr_t entry)
+static void mop_select_pair(uint32_t *image, struct mop_case q, unsigned gap)
 {
-    static const unsigned spacing[] = {0, 1, 6};
-    const unsigned gap = spacing[q.gap];
     memcpy(image, mop_image, MOP_IMAGE_BYTES);
     if (q.command != MOP_ALU) {
         image[mop_store_first - mop_image + 6 - gap] = mop_ops[0];
@@ -133,7 +156,30 @@ static void mop_install(uint32_t *image, struct mop_case q, uintptr_t entry)
         image[mop_cut_first - mop_image] = mop_ops[2];
     if (q.cut == MOP_CUT_PAIR)
         image[mop_cut_second - mop_image] = mop_ops[2];
+}
 
+static void mop_select_user(uint32_t *image, struct mop_case q, unsigned gap)
+{
+    memcpy(image, mop_user_image, MOP_IMAGE_BYTES);
+    if (q.command == MOP_MASK)
+        image[mop_user_store - mop_user_image + 6 - gap] = mop_ops[0];
+    if (q.consume != MOP_NO_LW)
+        image[mop_user_load - mop_user_image] = mop_ops[1];
+    if (q.consume <= MOP_USE_3)
+        image[mop_user_slots - mop_user_image + q.consume - MOP_USE_0] = mop_user_ops[0];
+    else if (q.consume >= MOP_ADDRESS_0)
+        image[mop_user_slots - mop_user_image + q.consume - MOP_ADDRESS_0] = mop_user_ops[1];
+    if (q.cut == MOP_CUT_FIRST)
+        image[mop_user_cut - mop_user_image] = mop_ops[2];
+}
+
+static void mop_install(uint32_t *image, struct mop_case q, uintptr_t entry)
+{
+    static const unsigned spacing[] = {0, 1, 6};
+    if (q.consume >= MOP_USE_0)
+        mop_select_user(image, q, spacing[q.gap]);
+    else
+        mop_select_pair(image, q, spacing[q.gap]);
     volatile uint32_t *const code = UncachedAddr((void *)entry);
     if (q.issuer == MOP_DMEM || q.issuer == MOP_IMEM)
         for (unsigned i = 0; i < MOP_IMAGE_BYTES / 4; ++i)
@@ -161,7 +207,12 @@ static unsigned mop_check(const struct mop_report *p, struct mop_row *r, uint32_
     if (!(s->open[0] - s->release[0] < s->open[1] - s->release[0] &&
           s->open[1] - s->release[0] < open_age && open_age < first_age && first_age < end_age))
         flags |= BAD_SETUP;
-    if (r->q.cut != MOP_CUT_FIRST) {
+    const bool single = r->q.consume >= MOP_USE_0;
+    if (single && r->q.cut == MOP_CUT_RESTORE) {
+        const uint32_t ordered_age = s->ordered - s->release[0];
+        if (!(first_age < ordered_age && ordered_age < end_age))
+            flags |= BAD_SETUP;
+    } else if (!single && r->q.cut != MOP_CUT_FIRST) {
         const uint32_t pair_age = s->pair - s->release[0];
         const uint32_t ordered_age = s->ordered - s->release[0];
         if (!(first_age < pair_age && pair_age < end_age) ||
@@ -172,9 +223,13 @@ static unsigned mop_check(const struct mop_report *p, struct mop_row *r, uint32_
     if (r->mask_before != r->mask_after || r->mi_before != active_mi || r->mi_after != active_mi ||
         (r->q.cut == MOP_CUT_RESTORE && s->mi != active_mi))
         flags |= BAD_GATE;
-    const uint32_t expected = r->q.consume == MOP_NO_LOAD ? LOCAL_WORD : p->words[r->q.observer];
-    if (r->local != LOCAL_WORD || r->ram != (r->q.command == MOP_RAM ? MOP_SINK_NEW : MOP_SINK_OLD) ||
-        s->values[0] != expected || (r->q.cut != MOP_CUT_FIRST && s->values[1] != expected))
+    const bool address = r->q.consume >= MOP_ADDRESS_0;
+    const bool used = single ? r->q.consume <= MOP_USE_3 || address : r->q.cut != MOP_CUT_FIRST;
+    const uint32_t local = address ? (uintptr_t)&mop_plan->upper_guard : LOCAL_WORD;
+    const bool sham = r->q.consume == MOP_NO_LOAD || r->q.consume == MOP_NO_LW;
+    const uint32_t expected = sham || address ? local : p->words[r->q.observer];
+    if (r->local != local || r->ram != (r->q.command == MOP_RAM ? MOP_SINK_NEW : MOP_SINK_OLD) ||
+        s->values[0] != expected || (used && s->values[1] != (address ? WORD_GUARD : expected)))
         flags |= BAD_DATA;
     return flags;
 }
@@ -193,7 +248,7 @@ static void mop_visit(const struct mop_report *p, struct mop_row *r, uint32_t ac
                             r->q.command == MOP_MODE ? active_mi : r->q.command == MOP_RAM ? MOP_SINK_NEW : 0;
     mop_plan->clear = active_mi | CLR_UPPER;
     mop_plan->store_address = stores[r->q.command];
-    mop_plan->local = LOCAL_WORD;
+    mop_plan->local = r->q.consume >= MOP_ADDRESS_0 ? (uintptr_t)&mop_plan->upper_guard : LOCAL_WORD;
     mop_plan->lower_guard = mop_plan->upper_guard = WORD_GUARD;
     mop_plan->done = 0;
     const unsigned lead = 384;
@@ -229,11 +284,20 @@ static void mop_visit(const struct mop_report *p, struct mop_row *r, uint32_t ac
 
 static void mop_sweep(struct mop_report *p, unsigned profile, uint32_t active_mi)
 {
-    const bool reverse = profile == MOP_REVERSE;
-    const struct mop_block *const blocks = profile ? mop_full : mop_compact;
-    const unsigned count = profile ? sizeof mop_full / sizeof *mop_full : sizeof mop_compact / sizeof *mop_compact;
+    const bool reverse = profile == MOP_REVERSE || profile == MOP_USER_REVERSE;
+    const bool single = profile >= MOP_USER_FORWARD;
+    const bool full = profile && profile != MOP_USER_COMPACT;
+    const struct mop_block *blocks;
+    unsigned count;
+    if (single) {
+        blocks = full ? mop_user_full : mop_user_compact;
+        count = full ? sizeof mop_user_full / sizeof *blocks : sizeof mop_user_compact / sizeof *blocks;
+    } else {
+        blocks = full ? mop_full : mop_compact;
+        count = full ? sizeof mop_full / sizeof *blocks : sizeof mop_compact / sizeof *blocks;
+    }
     *p = (struct mop_report){
-        .magic = MOP_MAGIC, .version = 1, .profile = profile, .ri = ri[4],
+        .magic = MOP_MAGIC, .version = single ? 2 : 1, .profile = profile, .ri = ri[4],
         .entry = {DMEM_CODE, IMEM_CODE, MRG_CACHED_CODE, MOP_RAM_CODE},
         .targets = {(uintptr_t)&mop_plan->local, 0xa4300004u, (uintptr_t)pi},
         .words = {LOCAL_WORD, mi[1], *pi},
@@ -247,7 +311,7 @@ static void mop_sweep(struct mop_report *p, unsigned profile, uint32_t active_mi
     }
     p->origin = origin;
     accu_install_code((void *)MRG_PHASE_CODE, mop_phase_launch, MRG_PHASE_CODE_BYTES);
-    accu_install_code((void *)MOP_TAIL, mop_tail, MOP_TAIL_BYTES);
+    accu_install_code((void *)MOP_TAIL, single ? mop_user_tail : mop_tail, MOP_TAIL_BYTES);
     for (unsigned i = 0; i < count; ++i) {
         const struct mop_block *const b = &blocks[reverse ? count - 1 - i : i];
         const unsigned cells = mop_count(b);
@@ -305,6 +369,30 @@ static int mop_mi_excess(struct mop_case q)
     return dependent ? 3 - (q.phase % 3 != 0) : 0;
 }
 
+static int mop_user_excess(struct mop_case q)
+{
+    /* These are signed MASK-minus-ALU observations at the fixed PCs.
+       Each issuer and cut has its own reference with the same slots. */
+    if (q.gap || q.consume == MOP_NO_LW)
+        return 0;
+    const bool immediate = q.consume == MOP_USE_0;
+    if (q.issuer != MOP_CACHED) {
+        if (q.observer == MOP_VERSION)
+            return immediate ? 0 : 3;
+        return immediate || q.consume == MOP_ADDRESS_0 ? 3 : 0;
+    }
+    if (q.phase % 3 != 0)
+        return 0;
+    const bool ordered = q.cut == MOP_CUT_RESTORE;
+    if (q.observer == MOP_VERSION)
+        return 2 + (ordered && immediate);
+    if (q.consume >= MOP_ADDRESS_0) {
+        static const uint8_t prefix[] = {0, 0, 1, 2};
+        return prefix[q.consume - MOP_ADDRESS_0] - (ordered && q.consume == MOP_ADDRESS_3);
+    }
+    return !(ordered && immediate);
+}
+
 static void mop_score(struct mop_report *p)
 {
     for (unsigned i = 0; i < p->visits;) {
@@ -320,7 +408,7 @@ static void mop_score(struct mop_report *p)
             p->flags |= BAD_SETUP;
             return;
         }
-        const int expected = mop_mi_excess(q);
+        const int expected = p->version == 1 ? mop_mi_excess(q) : mop_user_excess(q);
         for (unsigned cmd = MOP_GATE; cmd <= MOP_MASK; ++cmd) {
             struct mop_row *const r = arms[cmd];
             if (!r)

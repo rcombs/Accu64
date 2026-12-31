@@ -10,7 +10,7 @@
     .balign 32
     .globl mop_image, mop_store_first, mop_store_second, mop_load_first, mop_load_second
     .globl mop_consume_first, mop_consume_second, mop_cut_first, mop_cut_second, mop_ops
-mop_image:
+    .macro mop_open
     lw      $a1,MOP_TARGET($a0)
     lw      $a2,MOP_SHAM_VALUE($a0)
     lw      $t1,MOP_STORE_VALUE($a0)
@@ -28,6 +28,9 @@ mop_image:
     nop
     nop
     mfc0    $t4,$9
+    .endm
+mop_image:
+    mop_open
 mop_store_first:
     .rept 7
     or      $zero,$t1,$zero
@@ -70,9 +73,7 @@ mop_ops:
     lw      $v0,0($a1)
     jr      $t8
 
-    .balign 32
-    .globl mop_tail
-mop_tail:
+    .macro mop_close consumer=0
     mfc0    $a1,$9
     nop
     nop
@@ -83,13 +84,22 @@ mop_tail:
     sw      $a1,MOP_CLOSE($a0)
     sw      $a2,MOP_CLOSE+4($a0)
     sw      $t0,MOP_CLOSE+8($a0)
+    .if \consumer
+    sw      $t9,MOP_MI($a0)
+    .else
     sw      $v0,MOP_MI($a0) /* Readback at the restore cut. */
+    .endif
     /* Prefix cuts return here before the body's restore. Verify
        the actual MI state before writing the uncached SP ledger. */
     sw      $t2,0($t6)
     sync
+    .if \consumer
+    lw      $a1,0($t6)
+    or      $a1,$a1,$zero
+    .else
     lw      $v0,0($t6)
     or      $v0,$v0,$zero
+    .endif
     sw      $k0,MOP_OPEN($a0)
     sw      $k1,MOP_OPEN+4($a0)
     sw      $t4,MOP_OPEN+8($a0)
@@ -98,12 +108,60 @@ mop_tail:
     sw      $t5,MOP_FIRST($a0)
     sw      $t7,MOP_PAIR($a0)
     sw      $t1,MOP_ORDERED($a0)
+    .if \consumer
+    /* Export the original LW after the cached timing triplet, even
+       when the measured body had no dependency on that register. */
+    sw      $v0,MOP_VALUES($a0)
+    sw      $v1,MOP_VALUES+4($a0)
+    .else
     sw      $v1,MOP_VALUES($a0)
     sw      $t9,MOP_VALUES+4($a0)
+    .endif
     ori     $v0,$zero,MOP_DONE_VALUE
     jr      $ra
      sw     $v0,MOP_DONE($a0)
+    .endm
+
+    .balign 32
+    .globl mop_tail
+mop_tail:
+    mop_close
     .org mop_tail + MOP_TAIL_BYTES
+
+    .balign 32
+    .globl mop_user_image, mop_user_store, mop_user_load, mop_user_slots, mop_user_cut, mop_user_ops, mop_user_tail
+mop_user_image:
+    mop_open
+mop_user_store:
+    .rept 7
+    or      $zero,$t1,$zero
+    .endr
+mop_user_load:
+    or      $v0,$a2,$zero
+mop_user_slots:
+    .rept 4
+    or      $zero,$a2,$zero
+    .endr
+    mfc0    $t5,$9
+mop_user_cut:
+    nop
+    nop
+    sw      $t2,0($t6)
+    sync
+    lw      $t9,0($t6)
+    or      $t9,$t9,$zero
+    mfc0    $t1,$9
+    jr      $t8
+     nop
+    .org mop_user_image + MOP_IMAGE_BYTES
+mop_user_ops:
+    or      $v1,$v0,$zero
+    lw      $v1,0($v0)
+
+    .balign 32
+mop_user_tail:
+    mop_close 1
+    .org mop_user_tail + MOP_TAIL_BYTES
 
     .balign 32
     .globl mop_phase_launch

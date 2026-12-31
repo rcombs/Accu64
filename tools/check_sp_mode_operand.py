@@ -17,7 +17,9 @@ ROW = Struct('>34I')
 ISSUERS = ('dmem', 'imem', 'cached', 'uncached-ram')
 COMMANDS = ('gate', 'mode-no-change', 'mask-no-action', 'ram', 'alu')
 OBSERVERS = ('sp-local', 'mi-version', 'pi-status')
-CONSUMERS = ('dependent', 'independent-slot', 'no-load')
+LEGACY_CONSUMERS = ('dependent', 'independent-slot', 'no-load')
+CONSUMERS = LEGACY_CONSUMERS + ('alu-0', 'alu-1', 'alu-2', 'alu-3', 'unused', 'no-lw',
+                                'address-0', 'address-1', 'address-2', 'address-3')
 CUTS = ('first', 'pair', 'restore')
 GAPS = (0, 1, 6)
 
@@ -30,8 +32,8 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError('Truncated MOP1 header')
     magic, version, profile, flags, expected, visits, origin, ri, *metadata = HEADER.unpack_from(raw)
-    if ((magic, version) != (0x4d4f5031, 1) or profile not in (0, 6, 7) or
-            expected != (1464 if profile else 28) or visits > expected or
+    schedules = {(1, 0): 28, (1, 6): 1464, (1, 7): 1464, (2, 8): 1856, (2, 9): 1856, (2, 10): 112}
+    if (magic != 0x4d4f5031 or expected != schedules.get((version, profile)) or visits > expected or
             len(raw) != HEADER.size + visits * ROW.size):
         raise ValueError('Invalid MOP1 header or size')
     entry, targets, words = metadata[:4], metadata[4:7], metadata[7:10]
@@ -39,8 +41,9 @@ def decode(raw):
     seen = set()
     for index, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         issuer, phase, gap, command, observer, consumer, cut, bad = w[:8]
+        legal_consumer = consumer < len(LEGACY_CONSUMERS) if version == 1 else len(LEGACY_CONSUMERS) <= consumer < len(CONSUMERS)
         if (issuer >= len(ISSUERS) or phase >= 6 or gap >= len(GAPS) or command >= len(COMMANDS) or
-                observer >= len(OBSERVERS) or consumer >= len(CONSUMERS) or cut >= len(CUTS)):
+                observer >= len(OBSERVERS) or not legal_consumer or cut >= len(CUTS)):
             raise ValueError(f'Invalid MOP1 controls at row {index}')
         key = w[:7]
         if key in seen:
@@ -55,15 +58,16 @@ def decode(raw):
         phase_valid = (release_half in (0, 1) and close_half in (0, 1) and delta(close[2], close[0]) == 3 and
                        (2 * delta(release[0], origin) + release_half) % 6 == phase and
                        clocks == 2 * delta(close[0], release[0]) + close_half - release_half)
+        used = cut != 0 if version == 1 else CONSUMERS[consumer] not in ('unused', 'no-lw')
         rows.append(dict(index=index, issuer=ISSUERS[issuer], phase=phase, gap=GAPS[gap], command=COMMANDS[command],
                          observer=OBSERVERS[observer], consumer=CONSUMERS[consumer], cut=CUTS[cut], flags=bad,
                          clocks=clocks, phase_valid=phase_valid, release=release, open=opening, close=close,
-                         first=first, pair=pair if cut != 0 else None, ordered=ordered if cut == 2 else None,
-                         values=[got_first, got_second] if cut else [got_first], bank=[bank_lo, bank_hi, bank], lead=lead,
+                         first=first, pair=pair if version == 1 and cut != 0 else None, ordered=ordered if cut == 2 else None,
+                         values=[got_first, got_second] if used else [got_first], bank=[bank_lo, bank_hi, bank], lead=lead,
                          bank_age=[delta(release[0], bank_hi), delta(release[0], bank_lo)],
                          mi=[mi_before, mi if cut == 2 else None, mi_after], mask=[mask_before, mask_after],
                          local=local, ram=ram, outer=outer))
-    return dict(profile=profile, flags=flags, expected=expected, visits=visits, origin=origin, ri=ri,
+    return dict(version=version, profile=profile, flags=flags, expected=expected, visits=visits, origin=origin, ri=ri,
                 entry=entry, targets=targets, words=words, rows=rows)
 
 
@@ -80,13 +84,14 @@ def pairs(report):
             control = arms.get(('alu', consumer))
             if not control:
                 continue
-            sham = arms.get((command, 'no-load'))
-            sham_alu = arms.get(('alu', 'no-load'))
+            no_load = 'no-load' if report['version'] == 1 else 'no-lw'
+            sham = arms.get((command, no_load))
+            sham_alu = arms.get(('alu', no_load))
             diff = row['clocks'] - control['clocks']
             reason = dict(issuer=issuer, phase=phase, gap=gap, observer=observer, cut=cut,
                           command=command, consumer=consumer, clocks=row['clocks'], alu=control['clocks'],
                           command_excess=diff)
-            if sham and sham_alu:
+            if sham and sham_alu and consumer != no_load:
                 measured = [row, control, sham, sham_alu]
                 reason['sham_excess'] = sham['clocks'] - sham_alu['clocks']
                 reason['interaction'] = diff - reason['sham_excess']

@@ -283,7 +283,8 @@ static void mode_read(struct accu_result *result)
     }
     const unsigned argument = accu_test_argument();
     const bool operand_sweep = argument == MOP_FORWARD || argument == MOP_REVERSE;
-    if ((operand_sweep || !argument) && (mi[0] & MI_REPEAT)) {
+    const bool consumer_sweep = argument >= MOP_USER_FORWARD && argument <= MOP_USER_COMPACT;
+    if ((operand_sweep || consumer_sweep || !argument) && (mi[0] & MI_REPEAT)) {
         accu_skip(result, ACCU_SKIP_BOOT_DEVICE_STATE);
         return;
     }
@@ -299,11 +300,12 @@ static void mode_read(struct accu_result *result)
     volatile struct mrg_report *gaps = NULL;
     volatile struct mrg_report *pairs = NULL;
     struct mop_report *operands = NULL;
+    struct mop_report *consumers = NULL;
     p->magic = MAGIC;
     p->version = 1;
     p->profile = accu_test_argument();
     const bool pair_sweep = p->profile == MRP_FORWARD || p->profile == MRP_REVERSE;
-    const bool sweep = operand_sweep || pair_sweep || p->profile == MRG_FORWARD || p->profile == MRG_REVERSE;
+    const bool sweep = operand_sweep || consumer_sweep || pair_sweep || p->profile == MRG_FORWARD || p->profile == MRG_REVERSE;
     const unsigned visits = p->profile == FULL ? VISITS : COMPACT_VISITS;
     p->count = ISSUERS * visits * ARMS;
     if (!accu_probe_quiet_ntsc_video()) {
@@ -355,7 +357,7 @@ static void mode_read(struct accu_result *result)
         ((p->mode_before ^ p->mode_after) & ~0x00c0c0c0u))
         p->flags |= BAD_DATA;
 measure_gaps:
-    if (!p->flags && !operand_sweep && !pair_sweep && p->profile != FULL) {
+    if (!p->flags && !operand_sweep && !consumer_sweep && !pair_sweep && p->profile != FULL) {
         gaps = (volatile void *)(p + 1);
         mrg_sweep(gaps, p->profile, active_mi, p->type_before, p->mode_before);
         gaps->before = p->before;
@@ -369,22 +371,29 @@ measure_gaps:
     if (!p->flags && (operand_sweep || (!p->profile && pairs && !pairs->flags))) {
         operands = operand_sweep ? (void *)(p + 1) : (void *)((volatile char *)pairs + mrg_bytes(pairs));
         mop_sweep(operands, p->profile, active_mi);
+    }
+    if (!p->flags && (consumer_sweep || (!argument && operands && !operands->flags))) {
+        consumers = consumer_sweep ? (void *)(p + 1) : (void *)((char *)operands + mop_bytes(operands));
+        mop_sweep(consumers, consumer_sweep ? argument : MOP_USER_COMPACT, active_mi);
+    }
+    if (operands || consumers) {
         if (!read_installed(&p->type_after, &p->mode_after, active_mi) || p->type_before != p->type_after ||
             ((p->mode_before ^ p->mode_after) & ~0x00c0c0c0u))
-            operands->flags |= BAD_DATA;
+            p->flags |= BAD_DATA;
     }
 export:
     p->restored_mi = restore_mi();
     p->after = devices();
     if (p->restored_mi != saved_mi)
         p->flags |= BAD_GATE;
-    if ((p->complete == p->count || gaps || pairs || operands) &&
+    if ((p->complete == p->count || gaps || pairs || operands || consumers) &&
         (!quiet(&p->after) || p->before.sp != p->after.sp || p->before.pc != p->after.pc ||
          p->before.ri_mode != p->after.ri_mode || p->before.ri_select != p->after.ri_select ||
          ((p->before.refresh ^ p->after.refresh) & ~REFRESH_BANK)))
         p->flags |= BAD_SETUP;
 
-    if (!p->flags && !sweep && (!gaps || !gaps->flags) && (!pairs || !pairs->flags) && (!operands || !operands->flags))
+    if (!p->flags && !sweep && (!gaps || !gaps->flags) && (!pairs || !pairs->flags) &&
+        (!operands || !operands->flags) && (!consumers || !consumers->flags))
         score_timing(p, visits);
     if (gaps) {
         gaps->after = p->after;
@@ -406,13 +415,23 @@ export:
             mop_score(operands);
         p->flags |= operands->flags;
     }
-    if (operand_sweep && operands) {
+    if (consumers) {
+        consumers->flags |= p->flags & (BAD_SETUP | BAD_GATE);
+        if (!consumers->flags)
+            mop_score(consumers);
+        p->flags |= consumers->flags;
+    }
+    if (consumer_sweep && consumers) {
+        accu_probe_capture(ID, consumers, mop_bytes(consumers));
+    } else if (operand_sweep && operands) {
         accu_probe_capture(ID, operands, mop_bytes(operands));
     } else if (pair_sweep && pairs) {
         accu_probe_capture(ID, (const void *)pairs, mrg_bytes(pairs));
     } else if (sweep && gaps) {
         accu_probe_capture(ID, (const void *)gaps, mrg_bytes(gaps));
     } else {
+        /* Keep the legacy Default packet shape. Selector A exports the
+           same compact consumer visits with their separate raw taps. */
         accu_probe_capture(ID, (const void *)p, sizeof *p + (gaps ? mrg_bytes(gaps) : 0) +
                            (pairs ? mrg_bytes(pairs) : 0) + (operands ? mop_bytes(operands) : 0));
     }
@@ -424,6 +443,8 @@ static const struct accu_parameter_range ranges[] = {
     {MRG_FORWARD, MRG_REVERSE, 1, "Register return gaps, forward and reverse"},
     {MRP_FORWARD, MRP_REVERSE, 1, "Paired register return spacing and lanes, forward and reverse"},
     {MOP_FORWARD, MOP_REVERSE, 1, "Posted control and local operand pairs, forward and reverse"},
+    {MOP_USER_FORWARD, MOP_USER_REVERSE, 1, "Local load consumer spacing, forward and reverse"},
+    {MOP_USER_COMPACT, MOP_USER_COMPACT, 1, "Compact local load consumer spacing"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2504 = {.parameters = &parameters};
