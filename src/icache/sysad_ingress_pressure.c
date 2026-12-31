@@ -380,6 +380,7 @@ static void test_ram(struct accu_result *r) { run(r, accu_test_argument(), RAM);
 #include "sysad_sp_post_interleaved.inc"
 #include "sysad_sp_post_witness.inc"
 #include "sysad_sp_packet_boundary.inc"
+#include "sysad_sp_gap_source.inc"
 
 static const struct accu_parameter_range ranges[] = {
     {FORWARD, REVERSE, 1, "Full stalled ingress and reciprocal order"},
@@ -409,5 +410,7 @@ ACCU_TEST_TABLE(accu_sysad_ingress_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4109},
     {SBB_ID, "cpu.sp-post-packet-boundary", test_sp_packet_boundary,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4110},
+    {GSW_ID, "sp.dma-gap-source-witness", test_sp_gap_source,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4111},
     {0},
 };

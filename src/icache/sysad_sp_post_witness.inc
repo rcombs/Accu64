@@ -101,22 +101,24 @@ static struct aow_irq aow_wait_irq(void)
     return tap;
 }
 
-static void aow_visit(struct aow_packet *p, unsigned lead, unsigned peer_idx, bool posts,
-                      enum aow_mode mode, unsigned phase)
+struct aow_fixture {
+    uint32_t origin, address, word;
+};
+
+static void aow_acquire(struct aow_row *r, const struct aow_fixture *fixture,
+                        unsigned lead, enum aow_mode mode, unsigned phase)
 {
     const bool dma = lead != SDP_NO_DMA;
     const unsigned runway = dma ? lead : 0;
-    const unsigned peer = aow_peers[peer_idx];
-    const unsigned form = (2 * mode + posts) * AOW_PEERS + peer_idx;
     aow_preload_report();
     *words(0xa4080000u) = 0;
     sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_BROKE |
             SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_SET_INTR_BREAK;
     sig_prepare();
     const uint32_t begin_mem = sp[0], begin_dram = sp[1], pending = *mi;
-    LIVE = (struct live){.origin = p->origin, .phase = phase,
+    LIVE = (struct live){.origin = fixture->origin, .phase = phase,
         .runway = pc(accu_sip_open) - 4 * runway, .length = DMA_MAX - 1,
-        .peer_addr = sig_registers[peer], .peer_data = peer == SIG_VI ? SIG_VI_WRITE : SDP_RAM_WORD,
+        .peer_addr = fixture->address, .peer_data = fixture->word,
         .launch = mode == AOW_PARKED ? SP_WSTATUS_SET_HALT : SP_WSTATUS_CLEAR_HALT};
     ((void (*)(struct live *))SIP_CODE)(&LIVE);
 
@@ -126,9 +128,8 @@ static void aow_visit(struct aow_packet *p, unsigned lead, unsigned peer_idx, bo
     const uint32_t post_status = sp[4];
     const uint32_t post_bank = post_status & DMA_FLAGS ? 0 : *ri;
     const struct aow_irq irq = mode == AOW_PARKED ? (struct aow_irq){.value = *mi} : aow_wait_irq();
-    struct aow_row *const r = &p->rows[p->count++];
     struct sdp_sample *const s = &r->sig.post.sample;
-    *r = (struct aow_row){.sig.post.sample = {.lead = lead, .form = form, .requested_phase = phase,
+    *r = (struct aow_row){.sig.post.sample = {.lead = lead, .requested_phase = phase,
         .value = post_status, .begin_mem = begin_mem, .begin_dram = begin_dram},
         .sig.prime = {LIVE.prime_lo, LIVE.prime_hi, LIVE.prime_word},
         .release = {LIVE.release_lo, LIVE.release_hi}, .mi_before = pending, .mi_final = irq.value,
@@ -146,16 +147,13 @@ static void aow_visit(struct aow_packet *p, unsigned lead, unsigned peer_idx, bo
         s->flags |= BAD_DMA;
 
     if ((s->end_status & (HALT | DMA_FLAGS)) == HALT) {
-        sig_readback_peers(&r->sig, peer);
-        if (verify_dma(DMA_DEST, dma ? DMA_MAX : 0))
-            s->flags |= BAD_DMA;
         const volatile uint32_t *const out = words(0xa4000000u + AOW_REPORT);
         for (unsigned i = 0; i < 4; ++i)
             r->report[i] = out[i];
         if (out[-1] != seed(0x700) || out[4] != seed(0x705))
             s->flags |= AOW_BAD_REPORT;
     }
-    sig_check_open(&r->sig, p->origin, true);
+    sig_check_open(&r->sig, fixture->origin, true);
     if (r->release[1] - r->release[0] != 2 ||
         r->release[0] - s->bank[1] < SIP_RI_AGE ||
         r->sig.prime[0] - r->release[1] > 20 ||
@@ -168,6 +166,23 @@ static void aow_visit(struct aow_packet *p, unsigned lead, unsigned peer_idx, bo
     sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR;
     if (*mi != pending)
         s->flags |= BAD_IRQ;
+}
+
+static void aow_visit(struct aow_packet *p, unsigned lead, unsigned peer_idx, bool posts,
+                      enum aow_mode mode, unsigned phase)
+{
+    const unsigned peer = aow_peers[peer_idx];
+    const struct aow_fixture fixture = {p->origin, sig_registers[peer],
+                                         peer == SIG_VI ? SIG_VI_WRITE : SDP_RAM_WORD};
+    struct aow_row *const r = &p->rows[p->count++];
+    aow_acquire(r, &fixture, lead, mode, phase);
+    struct sdp_sample *const s = &r->sig.post.sample;
+    s->form = (2 * mode + posts) * AOW_PEERS + peer_idx;
+    if ((s->end_status & (HALT | DMA_FLAGS)) == HALT) {
+        sig_readback_peers(&r->sig, peer);
+        if (verify_dma(DMA_DEST, lead == SDP_NO_DMA ? 0 : DMA_MAX))
+            s->flags |= BAD_DMA;
+    }
 }
 
 static bool aow_both_visible(const struct sdp_sample *s)
@@ -189,11 +204,9 @@ static uint64_t aow_history(const struct aow_row *r)
     return (uint64_t)r->report[0] << 32 | r->report[1];
 }
 
-static unsigned aow_grade_row(const struct aow_row *r)
+static unsigned aow_grade_report(const struct aow_row *r, enum aow_mode mode)
 {
     const struct sdp_sample *const s = &r->sig.post.sample;
-    const enum aow_mode mode = s->form / (2 * AOW_PEERS);
-    const bool posts = (s->form / AOW_PEERS) & 1;
     unsigned flags = 0;
     if (mode == AOW_PARKED) {
         for (unsigned i = 0; i < 4; ++i)
@@ -218,10 +231,17 @@ static unsigned aow_grade_row(const struct aow_row *r)
                 flags |= AOW_BAD_BUSY;
         }
     }
+    return flags;
+}
+
+static unsigned aow_grade_row(const struct aow_row *r)
+{
+    const struct sdp_sample *const s = &r->sig.post.sample;
+    const enum aow_mode mode = s->form / (2 * AOW_PEERS);
+    const bool posts = (s->form / AOW_PEERS) & 1;
     const enum sdp_publication expected = !posts ? SDP_SEEDS :
                                          aow_both_visible(s) ? SDP_PAIR : SDP_LAST;
-    flags |= sdp_post_check(&r->sig.post, &sdp_forms[SDP_DD], expected);
-    return flags;
+    return aow_grade_report(r, mode) | sdp_post_check(&r->sig.post, &sdp_forms[SDP_DD], expected);
 }
 
 static void aow_score(struct accu_result *result, struct aow_packet *p)
