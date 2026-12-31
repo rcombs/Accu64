@@ -10713,3 +10713,52 @@ The scoped archive on TAS-Mini is
 instruction-supply implementations, the original-console
 packets and tested ROMs, the archived native evidence and
 the host checks.
+
+## CIR1 indexed CACHE recovery
+
+Both reciprocal [#4074 CIR1 scopes](../cpu.md#indexed-cache-recovery-and-instruction-supply)
+passed 480 visits on independent direct SummerCart64 boots of
+the original NTSC Expansion Pak console. Every phase-matched pair
+agreed in CPU clocks and tag state.
+
+| Treatment | I store minus sham | D store minus sham |
+| --- | ---: | ---: |
+| DMEM or IMEM, one operation | 6 | 3 |
+| DMEM or IMEM, four adjacent operations | 24 | 18 |
+| DMEM, four with one intervening instruction | 24 | 12 |
+| Cached RDRAM, one operation, warm or cold relevant line | 6 | 5 |
+| Cached RDRAM, four adjacent or spaced operations | 24 | 20 |
+| Uncached RDRAM, one operation | 6 | 6 |
+| Uncached RDRAM, four adjacent operations | 24 | 24 |
+| DMEM or IMEM, one operation after uncached `SW` | 0 | 0 |
+
+The adjacent DMEM quartet adds six clocks over the spaced quartet.
+The D→I and I→D pairs each add nine clocks, the sum of their
+isolated costs. A cold current or successor line adds 43 or 44
+clocks to the cached sham, according to phase. The corresponding
+tag store adds the same 5 or 6 clocks as with a hot line. The
+KSEG1 index operand gives the same timing and tag updates as KSEG0
+at both tested issuers. I invalidation adds five clocks and invalid
+D writeback-invalidation adds four with either successor state.
+The preceding uncached store adds 18 clocks to the SP sham and
+eliminates the measured tag-store excess at both SP locations.
+
+The two requested pinned native builds preserve the tag and data
+witnesses. Both time the IMEM and uncached RDRAM stores like their
+shams and give the adjacent DMEM D quartet a 12-clock excess.
+Ares varies the D store excess from four to six clocks against
+the cold cached successor. Mupen keeps five. The raw internal
+Count reads remain diagnostic. The exact score covers the entire
+call, including the entry and return.
+
+Requalifying CST1 exposed an SDK cached read at D index `0x1270`
+between the timed train and tag readback. The prior run produced
+tag `0x00008bc0` at that index in every 128-line D-cache visit.
+The PI drain helper now receives its timeout in a register,
+computed before preparing the tags. The archive retains both
+failures and the matched repaired runs, along with the original
+cached and train timing grades.
+
+The TAS-Mini archive `index-tag-successor-recovery-f03f6aeaee5f-scoped`
+retains the exact amended handoff, tested ROMs, raw packets,
+compact runs, pinned native comparisons and scorer replay.

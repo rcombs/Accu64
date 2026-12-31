@@ -22,6 +22,12 @@ BUS = (
     "control", "h_start", "v_start", "current", "sp_status", "sp_full", "sp_busy",
     "ai_status", "ai_len", "dp_status", "pi_status", "si_status", "ri",
 )
+BAD_TIMING = 32
+
+
+def inner_span(row):
+    start, stop = row["inner"]
+    return (stop - start) & 0xffffffff
 
 
 def capture(path):
@@ -58,12 +64,13 @@ def capture(path):
         if set(arms) != {0, 1}:
             raise ValueError(f"CIR1 cell missing its pair: {group}, {cache}, {phase}")
         sham, active = arms[0], arms[1]
-        valid = not (sham["flags"] or active["flags"])
+        # A failed exact timing score still supplies the measured interval.
+        valid = (sham["clocks"] and active["clocks"] and
+                 not ((sham["flags"] | active["flags"]) & ~BAD_TIMING))
         contrasts.append(dict(
             group=group, cache=cache, phase=phase, sham=sham["clocks"], active=active["clocks"],
             excess=active["clocks"] - sham["clocks"] if valid else None,
-            inner_count_excess=((active["inner"][1] - active["inner"][0]) -
-                                (sham["inner"][1] - sham["inner"][0])) if valid else None,
+            inner_count_excess=inner_span(active) - inner_span(sham) if valid else None,
         ))
     return dict(path=str(path), mailbox=mailbox, flags=head[4], selector=head[5],
                 runner=f"{head[6]:08x}", saved_tag=head[7:9],

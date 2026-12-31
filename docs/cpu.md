@@ -9509,3 +9509,48 @@ python3 -B tools/check_vi_restart_strobe.py mailbox.bin --check --json strobe.js
 ```
 
 [Original-console qualification](qualification/timing-state.md#vi-restart-strobe-phases)
+
+## Indexed CACHE recovery and instruction supply
+
+**#4074 CIR1** compares Index Store Tag with an ALU sham from fixed
+DMEM `0xa4000200`, IMEM `0xa4001200`, uncached RDRAM `0xa01cd200`,
+and cached RDRAM `0x801cd200`. In the cached body, the opcode at
+offset `0x1c` ends its line. The opcode at `0x20` starts the next
+line. The same runner warms all three body lines and independently
+invalidates the middle one to test a cold successor or current line.
+The raw code tags verify each initial state and final fill.
+
+The fixture uses quiet NTSC video and the shared DPC phase reference.
+The cached sampler brackets a fresh RI BANK transition, waits at
+least 192 Count, and gates the opening to a DPC-relative CPU phase.
+Two cached Count triplets resolve the whole call in CPU clocks. The
+body keeps two raw Count reads around the opcode slots. Their
+endpoints can each fall on either half of a Count tick. Refresh
+stays enabled and the closing stamp must fit the first quiet
+BANK interval. The timed code uses registers for all live inputs.
+
+Four adjacent or one-instruction-spaced tag writes use the same
+straight-line body and tag indices. Two mixed orders address one
+I-cache and one D-cache index. Separate controls cross the KSEG0
+and KSEG1 operands, invalidate a valid I tag or an already invalid
+D tag, and insert an uncached RDRAM `SW` immediately before CACHE
+or its sham in SP code. The guarded store and elapsed time establish
+the effect of issuing the write. The state of the instruction
+buffer during CACHE remains unobserved.
+
+The ROM scores each absolute call at its measured phase, including
+the sham for every pair. Direct selectors `1` and `2` visit all six
+phases in opposite orders. Default uses two phases and the groups
+needed to score each distinct timing result. #2502 CST1 retains its
+72-visit selector 0 and both 96-visit train profiles. Selector 0 also
+scores the one- and 32-tag DMEM brackets against their control.
+
+[VR4300 User's Manual §5.4.8 and chapter 16, CACHE and indexed tags](https://hack64.net/docs/VR43XX.pdf) ·
+[§6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Console and pinned native qualification](qualification/cpu.md#cir1-indexed-cache-recovery)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cir-forward.z64 4074 1
+python3 -B tools/scope_mailbox.py select accu64.z64 cir-reverse.z64 4074 2
+python3 -B tools/check_cache_index_recovery.py forward/mailbox.bin reverse/mailbox.bin
+```
