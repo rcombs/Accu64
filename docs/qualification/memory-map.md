@@ -6104,6 +6104,57 @@ both pass the decoder and the in-ROM limit on every crossing arm.
 
 [Exact ROMs and matched UIF1 packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-incoming-port-turnaround-cc44919b2a04-scoped/README.md#uif1-crossing-layout-control>)
 
+### MFD1 MI writes and instruction demand
+
+[#2504 selectors `11` and `12`](../memory-map.md#mi-writes-and-instruction-demand)
+each check 1,488 visits. Reciprocal NTSC Expansion Pak direct boots
+agree on every release-to-close clock. MASK-minus-ALU clocks across the
+three Count residues repeat in phases 3–5.
+
+| Issuer and adjacent LW | First cut | Restore cut |
+| --- | --- | --- |
+| DMEM, immediate SP scratch | +3, +3, +3 | +3, +3, +3 |
+| DMEM, unused MI_VERSION | +3, +3, +3 | +3, +3, +3 |
+| DMEM, unused SP scratch or immediate MI_VERSION | 0, 0, 0 | 0, 0, 0 |
+| Warm cached, immediate SP scratch | +1, 0, 0 | 0, 0, 0 |
+| Warm cached, unused SP scratch | +1, 0, 0 | +1, 0, 0 |
+| Warm cached, immediate MI_VERSION | +2, 0, 0 | +3, 0, 0 |
+| Warm cached, unused MI_VERSION | +2, 0, 0 | +2, 0, 0 |
+| Uncached RDRAM, either target and either consumer | 0, 0, 0 | 0, 0, 0 |
+
+Every no-LW visit and every one- or two-instruction gap has zero
+MASK-minus-ALU clocks. At the one-instruction gap with an unused
+MI_VERSION load, warmed cached code takes 182, 184 and 183 clocks.
+Invalidating the successor's line raises these to 226, 226 and 225.
+Invalidating the LW's line gives 227, 226 and 225. Both exhibit the
+same refill timing with the write and the ALU sham. The SP scratch
+and no-LW controls also separate line placement. Index Load Tag
+observes the selected line before launch and after close.
+
+The ROM checks the absolute ALU clocks and signed write excess
+against the same fixed slots. Each full order rejects erasing 38
+measured write excesses, moving the adjacent penalty across a gap
+in 76 arms, copying 24 DMEM penalties to uncached RDRAM, omitting
+48 refills, and interchanging 16 distinct placement clocks. The
+guarded phase and architectural checks also verify the unused
+load word and the unchanged MI_MASK state.
+
+The 12-visit selector `13` matches its full-sweep counterparts.
+The unselected #2504 Default row passed in 198.668 and 198.885 ms
+on two direct console boots. The same build passed the existing
+MOP1 `08`, MLW1 `0B`, MWD1 `0E/0F` and MMD1 #2681 `01`
+scopes. All four pinned ares and Mupen64Plus builds exercised
+the 1,488 new visits and failed the exact timing verdict.
+
+MFD1 demonstrates elapsed time through the first and ordered
+readback cuts. The DMEM MI_VERSION result shows the adjacent
+effect with an operand outside SP. The uncached RDRAM outcome
+constrains the case where every instruction must be fetched.
+The held-pending [MMD1 control](timing-state.md#mmd1-mode-and-mask-ordering)
+independently observes CPU-visible IP2 publication. The internal
+time at which a no-action write leaves a particular buffer remains
+outside these observations.
+
 ## SPO1 halted SP opcode fetch with idle VI and DPC state
 
 Both [#1457 reciprocal selectors](../memory-map.md#halted-sp-opcode-fetch-with-idle-vi-and-dpc-state)
