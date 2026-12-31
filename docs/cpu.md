@@ -3056,6 +3056,49 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sdp1.z64 4103 1
 python3 -B tools/decode_sp_post_survivor.py sdp1-mailbox.bin
 ```
 
+### SP post isolation against device peers
+
+**SPP1 #4104** keeps SDP1's cached offer and first issue PC
+`0x802165a8`. The 320-byte DMA from physical `0x246010` targets
+DMEM `0x0400`. The timed SP store writes `0x1357` to DMEM
+`0x0a00`, outside the DMA destination. Single-post controls
+put the store in either slot. The second store in the SP
+bank controls carries `0xace2` to DMEM or IMEM `0x0a08`.
+
+Other arms replace the second SP store with one word store
+to physical RDRAM `0x1b0a00`, MI_MASK, VI_INTR, or SP_SEMAPHORE.
+RAM and VI also run in the opposite issue order. The MI
+command changes only the AI mask bit while AI is idle and CPU
+interrupts are masked. Both VI compare values are outside the
+NTSC field and scanout is stopped. A SP semaphore read seeds
+the latch and the timed write clears it. The incoming mask,
+semaphore, SP memory and VI configuration are restored.
+
+During the early plateau, the first DMEM word publishes when
+paired with RAM, MI_MASK or VI_INTR. RAM and VI preserve both
+publications in either order. A following semaphore clear
+suppresses the DMEM word through the 72-clock runway, and both
+operations publish at 76. The second DMEM or IMEM store
+suppresses the earlier word until the SDP1 release crossover.
+That contrast distinguishes SP-directed replacement from a
+general rule that every following uncached store discards the
+first. Individual interface acceptance events remain unresolved.
+[VR4300 User’s Manual §§4.9, 12.2.3–5 and 12.6.3–4](https://hack64.net/docs/VR43XX.pdf#page=292)
+
+The guarded DPC origin, exact Count age from the trailing offer
+tap, warm code tags and rising RI BANK bracket qualify each
+opening. SP_STATUS uses independent first- and third-slot
+visits. The ROM scores both Count halves, the slot-to-close
+span, every target and neighbor, the peripheral readbacks,
+the DMA source and destination, and both DMA cursors.
+Default selects plateau and release controls. Parameters 1
+and 2 run the full matrix in reciprocal orders.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 spp1.z64 4104 1
+python3 -B tools/decode_sp_post_peer.py spp1-mailbox.bin
+```
+
 ### RDRAM row turns and the next CPU read
 
 **#4063 SRT1** uses the SWR1 cache-warmed sampler, including the same
