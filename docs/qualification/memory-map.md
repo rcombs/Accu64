@@ -4605,6 +4605,59 @@ order or 12 per Default dispatch. Individual inner timestamp halves
 and transfer grant times remain observational. The evidence archive
 is indexed by `sp-local-immediate-store-26e9a4656ba1-scoped`.
 
+## SBD1 SP store branch distance
+
+[#4088 SBD1](../memory-map.md#local-sp-store-before-a-branch)
+passed all 384 visits in each reciprocal order and 96 visits in
+cold Default on the original NTSC Expansion Pak console. The
+unselected ROM's ordinary Default dispatch passed in 156.061 ms.
+Both orders agreed on the exact enclosing clocks, phase, inner
+Count intervals and payload. In the forward capture, the openings
+spanned 416–452 Count after the fitted rising BANK bracket. The
+shared SCR caller gates the opening against the calibrated DPC
+origin after warming its scratch image. Refresh stays enabled,
+VI stays stopped, and the close precedes the following BANK
+turn.
+
+The SW adds three CPU clocks at all four branch distances and
+for all four branch outcomes, including the branch two words
+after the store. The aligned separate redirect and the other
+continuations have equal enclosing brackets and closing phases.
+An additional ALU before the terminal cut adds 30 CPU clocks.
+The separate redirect executes its target marker and skips the
+natural successor marker. The phase-matched no-LW, slot-two
+SLI1 holds at +3 and +6 CPU clocks in the one- and two-trip
+bridge. SIL2 DMEM and SLW1 DMEM retain their exact grades.
+
+| Replay perturbation | Rejected per reciprocal order | Rejected in Default |
+| --- | ---: | ---: |
+| Remove the SW cost only at distance two | 48 | 12 |
+| Apply a940's two-clock shortfall to distance-two branch arms | 36 | 9 |
+| Add a capacity charge to every SW | 192 | 48 |
+| Add a separate-redirect charge | 96 | 24 |
+| Enclose the later cut with the earlier interval | 192 | — |
+| Shift the closing half, terminal or drain stamp | 384 each | 96 each |
+| Execute the skipped word, omit the delay marker, or corrupt the store or guard | 1 each | 1 each |
+
+The absolute durations, signed store and branch contrasts, extra
+cut, and closing phases are exact. The inner endpoints are scored
+at Count precision and the quiet BANK window is bounded. The
+individual inner half-cycles and internal fetch and store grants
+remain observational.
+
+On the same scored ROM, a940 is two clocks early in the 36
+distance-two store arms with a real branch. All three outcomes
+exhibit the same shortfall. The branchless controls and the
+other distances match. The a945 capacity change moves the
+distance-two branch cost to four clocks and makes the store cost
+six clocks in the branchless controls and distances three and
+four. The branch at distance one still matches the hardware. The
+36 and 156 duration misses, respectively, reach the guest result.
+
+The uncached fetch overlay keeps its existing RAM window. The
+standalone #1459 row48 test moved to the smaller fetch overlay
+and passed its scoped hardware holdout.
+
 ## DCC3 odd LAT and queued store
 
 Both #1457 DCC3 orders passed all 576 visits on direct SummerCart64
