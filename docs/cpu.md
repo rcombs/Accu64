@@ -9612,3 +9612,30 @@ python3 -B tools/check_cache_index_recovery.py mailbox.bin
 ```
 
 [Console and pinned native qualification](qualification/cpu.md#cir1-d-tag-train-length-and-splits)
+
+### D-tag placement and index sequence
+
+CIR1 selectors `8` and `9` slide two, three and four consecutive D
+Index Store Tags through four starting slots in the same seven-word
+runway. The starts are `0x1c`, `0x20`, `0x24` and `0x28`. Each
+register-only sham keeps the same entry, exit and instruction slots.
+The matrix covers SP DMEM, SP IMEM, warm cached RDRAM and uncached
+RDRAM. The uncached arm reads a guarded word in the page containing
+the entire instruction image after warming the cached wrapper.
+
+The split controls put one independent instruction between three D
+stores and the final D store at two placements. The index controls
+keep the late quartet's positions and direct its writes to four
+distinct indexes, one repeated index, or two alternating indexes.
+The ROM checks each targeted tag and its neighbors, the installed
+instructions, the return marker and the scratch guards. Repeated
+writes leave one final readback per index. The timing score uses the
+exact cached release and return triplets at the verified DPC-relative
+phase inside the rising RI BANK bracket.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cir-port.z64 4074 8
+python3 -B tools/check_cache_index_recovery.py mailbox.bin
+```
+
+[Console and pinned native qualification](qualification/cpu.md#cir1-d-tag-placement-and-index-sequence)
