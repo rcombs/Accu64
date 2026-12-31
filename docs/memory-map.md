@@ -2213,6 +2213,40 @@ python3 -B tools/check_sp_absent_ri_prefix.py capture.bin --check
 
 [Original-console qualification](qualification/memory-map.md#rip1-store-placement-and-load-use)
 
+#### External load-use and instruction supply
+
+LCS1 (#1494 selectors `0x11` and `0x12`) compares identical
+LW and consumer slots from halted SP DMEM, KSEG1 RDRAM, hot KSEG0
+and KSEG0 with a cold next line. The cached and uncached
+RDRAM bodies are aliases on the same physical page as the
+mapped data. A consumed mapped read primes the page in every
+arm. The demand at entry `+0x3c` reads mapped `+4` or
+the matching SP DMEM word. The ordinary arm runs straight-line
+lead slots with no CP0 instruction or store near the demand.
+The second arm inserts a disjoint mapped SW to `+0` just
+before the demand. In the cold arm, the caller warms the body
+and invalidates only the line starting at `+0x40` before
+acquiring the RI BANK bracket.
+
+The ALU takes the loaded register or an independently prepared
+register containing the same word. Immediate and one-slot
+spaced consumers occupy fixed positions. The branch arm uses
+the same direction and delay slot with the loaded operand or
+its independent equivalent. Independent visits cut before and
+after the demand and around the consumer. After the closing
+triplet, the caller stamps the ordered point and consumes a
+separate mapped read of the store word. The guarded DPC origin,
+both Count halves and the rising RI BANK bracket remain in the
+packet with the read, consumer, primer and store values.
+[VR4300 User's Manual §4.6.5, load interlock](https://hack64.net/docs/VR43XX.pdf#page=110)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lcs1.z64 1494 11
+python3 -B tools/check_sp_absent_lw_supply.py capture.bin --check
+```
+
+[Original-console qualification](qualification/memory-map.md#lcs1-external-load-use-and-instruction-supply)
+
 ### MI repeat commands and active memory transfers
 
 MIC1 (#2679) is the installed-map companion to SAM1 (#1494 parameter

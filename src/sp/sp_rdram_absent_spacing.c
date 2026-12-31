@@ -21,6 +21,7 @@ static const struct accu_parameter_range ranges_1494[] = {
     {MIX_FETCH_FORWARD, MIX_FETCH_REVERSE, 1, "Posted write with sequential and redirected SP fetch"},
     {MIX_TRAIN_FORWARD, MIX_TRAIN_REVERSE, 1, "Posted store train with local and RDRAM reads"},
     {MIX_RI_PREFIX_FORWARD, MIX_RI_PREFIX_REVERSE, 1, "Mapped-read store placement and prefix"},
+    {MIX_SUPPLY_FORWARD, MIX_SUPPLY_REVERSE, 1, "External load-use and instruction supply"},
 };
 
 static const struct accu_parameters parameters_1494 = {

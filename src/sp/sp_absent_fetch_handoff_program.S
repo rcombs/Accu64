@@ -1,5 +1,6 @@
 #include "sp_absent_mix_layout.h"
 #include "sp_ram_turnaround_layout.h"
+#include "rdram_fixtures.h"
 #include "cpu/count_phase_gate.inc"
 #include "rdram/sru_refresh_poll.inc"
 
@@ -20,7 +21,7 @@
     mfc0  \third,$9
     .endm
 
-    .macro fetch_caller entry,train=0,ri_prefix=0
+    .macro fetch_caller entry,train=0,ri_prefix=0,supply=0,span=MIX_FETCH_CALLER_BYTES
     .balign 32
 \entry:
     /* a0 is the fixed live record, a1 the body entry, a2 the guarded
@@ -30,7 +31,7 @@
     sw    $s0,MIX_RI_PREFIX_SAVED($a0)
     .endif
     lui   $t0,%hi(MIX_GATE_LAUNCH)
-    addiu $t1,$t0,MIX_FETCH_CALLER_BYTES
+    addiu $t1,$t0,\span
 1:  cache 0x14,0($t0)
     addiu $t0,$t0,32
     bne   $t0,$t1,1b
@@ -45,6 +46,12 @@
     addiu $t0,$t0,32
     bne   $t0,$t1,1b
      nop
+    .if \supply
+    lw    $t4,MIX_SUPPLY_COLD($a0)
+    beqz  $t4,2f
+     nop
+    cache 0x10,MIX_SUPPLY_NEXT_LINE($a1)
+    .endif
 2:  sync
     sru_refresh_poll
     beqz  $v1,9f
@@ -119,7 +126,7 @@
     lw    $ra,MIX_FETCH_RA($a0)
     jr    $ra
      nop
-    .org \entry+MIX_FETCH_CALLER_BYTES
+    .org \entry+\span
     .endm
 
     fetch_caller mix_fetch_caller
@@ -207,6 +214,41 @@ mix_ri_prefix_ops:
     sw   $a2,0($t1)
     or   $t2,$t2,$zero
     or   $t2,$v0,$zero
+    mfc0 $t9,$9
+    jr   $ra
+     nop
+
+    .globl mix_supply_caller, mix_supply_body, mix_supply_ops
+    fetch_caller mix_supply_caller,1,1,1,MIX_SUPPLY_CALLER_BYTES
+
+    .balign 32
+mix_supply_body:
+    mfc0 $t8,$9
+    lui  $t0,%hi(SRT_DATA)
+    addiu $t0,$t0,%lo(SRT_DATA)
+    lw   $s0,12($t0)
+    or   $s0,$s0,$zero
+
+    /* The ordinary arm has only straight-line ALU slots between the
+       row primer and the demand. The demand ends the hot cache line. */
+    .org mix_supply_body+MIX_SUPPLY_LW_PC-4
+    nop
+    lw   $v0,0($v0)
+    .org mix_supply_body+0x70
+.Lsupply_wrong_branch:
+    or   $t2,$zero,$zero
+    mfc0 $t9,$9
+    jr   $ra
+     nop
+    .org mix_supply_body+MIX_GATE_CODE_BYTES
+
+mix_supply_ops:
+    sw   $v1,0($t0)
+    or   $t2,$t1,$zero
+    or   $t2,$v0,$zero
+    /* The C image builder copies these branches to +0x40. */
+    bne  $t1,$t1,(. + 0x30)
+    bne  $v0,$t1,(. + 0x30)
     mfc0 $t9,$9
     jr   $ra
      nop
