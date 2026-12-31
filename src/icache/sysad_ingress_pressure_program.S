@@ -10,6 +10,7 @@
     .globl accu_sip_first, accu_sip_close, accu_sip_ops
     .globl accu_sip_drain, accu_sip_spill
     .globl accu_sdp_first_data, accu_sdp_last_data, accu_sdp_ops
+    .globl accu_spp_peer_setup, accu_spp_peer_setup_end, accu_spp_peer_load
 
 accu_sip_start:
     addiu   $sp,$sp,-80
@@ -29,10 +30,12 @@ accu_sip_start:
     lui     $a0,0xa404
     li      $s2,SIP_DMEM
     li      $s3,SIP_MI_VERSION
+accu_spp_peer_setup:
     li      $s4,SIP_RAM
     li      $s5,SIP_WORD
     dsll32  $t0,$s5,0
     or      $s5,$s5,$t0
+accu_spp_peer_setup_end:
     li      $t0,SIP_CODE
     addiu   $t1,$t0,accu_sip_end-accu_sip_start
 1:  cache   0x14,0($t0)
@@ -182,3 +185,7 @@ accu_sdp_ops:
     sw      $v1,8($s2)
     sw      $s5,0($s4)
     lw      $v0,16($a0)
+
+accu_spp_peer_load:
+    lw      $s4,SPP_PEER_ADDR($s0)
+    lw      $s5,SPP_PEER_DATA($s0)

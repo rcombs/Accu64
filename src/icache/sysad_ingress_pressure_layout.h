@@ -17,6 +17,8 @@
 #define SIP_VALUE      64
 #define SIP_DRAIN      68
 #define SIP_TAGS       72
+#define SPP_PEER_ADDR  76
+#define SPP_PEER_DATA  80
 
 #define SIP_DMEM       0xa4000a00
 #define SIP_RAM        0xa01b0a00

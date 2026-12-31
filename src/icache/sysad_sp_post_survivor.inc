@@ -132,18 +132,18 @@ static void sdp_readback(struct sdp_row *r, const struct sdp_form *form, bool dm
         r->flags |= BAD_RAM;
 }
 
-static void sdp_visit(struct sdp_packet *p, unsigned lead, unsigned f, unsigned phase)
+/* Caller plants the SP words, DMA geometry and any independent peer state. */
+static void sdp_sample(struct sdp_row *r, unsigned origin, unsigned local, unsigned lead,
+                       unsigned f, unsigned phase, unsigned peer_addr, unsigned peer_data)
 {
     const bool dma = lead != SDP_NO_DMA;
     const unsigned runway = dma ? lead : 0;
-    const struct sdp_form *const form = &sdp_forms[f];
-    sdp_prepare(p->local);
     const uint32_t begin_mem = sp[0], begin_dram = sp[1];
-    LIVE = (struct live){.origin = p->origin, .phase = phase,
-        .runway = pc(accu_sip_open) - 4 * runway, .length = DMA_MAX - 1};
+    LIVE = (struct live){.origin = origin, .phase = phase,
+        .runway = pc(accu_sip_open) - 4 * runway, .length = DMA_MAX - 1,
+        .peer_addr = peer_addr, .peer_data = peer_data};
     ((void (*)(struct live *))SIP_CODE)(&LIVE);
 
-    struct sdp_row *const r = &p->rows[p->count++];
     *r = (struct sdp_row){.lead = lead, .form = f, .requested_phase = phase, .value = LIVE.value,
         .begin_mem = begin_mem, .begin_dram = begin_dram};
     memcpy(r->bank, LIVE.bank, sizeof r->bank);
@@ -154,10 +154,8 @@ static void sdp_visit(struct sdp_packet *p, unsigned lead, unsigned f, unsigned 
     r->end_status = sp[4];
     r->end_mem = sp[0];
     r->end_dram = sp[1];
-    if (!(r->end_status & DMA_FLAGS)) {
+    if (!(r->end_status & DMA_FLAGS))
         r->bank[3] = *ri;
-        sdp_readback(r, form, dma, p->local);
-    }
 
     const uint32_t *const t = r->stamp, *const b = r->bank;
     if (!accu_count_phase_cycles(t, &r->clocks) ||
@@ -168,18 +166,28 @@ static void sdp_visit(struct sdp_packet *p, unsigned lead, unsigned f, unsigned 
         t[2] - r->offer[1] != 6 + runway / 2 || t[5] - b[0] > 800)
         r->flags |= BAD_OPEN;
     else
-        r->phase = accu_count_phase_unwrap(2 * ((t[2] - p->origin) % 3) + t[1] - t[0] - 1,
-                                           t[2], p->origin) % PHASES;
+        r->phase = accu_count_phase_unwrap(2 * ((t[2] - origin) % 3) + t[1] - t[0] - 1,
+                                           t[2], origin) % PHASES;
     const unsigned expected_phase = accu_count_phase_unwrap(phase + runway + 2,
-                                                            t[2], p->origin) % PHASES;
+                                                            t[2], origin) % PHASES;
     if (r->phase != expected_phase)
         r->flags |= BAD_OPEN;
     if (LIVE.bad_tags)
         r->flags |= BAD_CACHE;
     if ((r->end_status & (HALT | DMA_FLAGS)) != HALT ||
-        r->end_mem != (dma ? p->local + DMA_MAX : begin_mem) ||
+        r->end_mem != (dma ? local + DMA_MAX : begin_mem) ||
         r->end_dram != (dma ? (DMA_SOURCE & PHYS_MASK) + DMA_MAX : begin_dram))
         r->flags |= BAD_DMA;
+}
+
+static void sdp_visit(struct sdp_packet *p, unsigned lead, unsigned f, unsigned phase)
+{
+    struct sdp_row *const r = &p->rows[p->count++];
+    const struct sdp_form *const form = &sdp_forms[f];
+    sdp_prepare(p->local);
+    sdp_sample(r, p->origin, p->local, lead, f, phase, 0, 0);
+    if (!(r->end_status & DMA_FLAGS))
+        sdp_readback(r, form, lead != SDP_NO_DMA, p->local);
     if (form->posts == SDP_STATUS && (r->value & (HALT | 8)) != HALT)
         r->flags |= BAD_RETURN;
 }

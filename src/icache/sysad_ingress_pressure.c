@@ -47,7 +47,7 @@ enum { SCHEDULES = sizeof schedules / sizeof schedules[0],
 
 struct live {
     uint32_t origin, phase, runway, length;
-    uint32_t bank[4], offer[2], stamp[6], value, drain, bad_tags;
+    uint32_t bank[4], offer[2], stamp[6], value, drain, bad_tags, peer_addr, peer_data;
 };
 
 struct row {
@@ -359,6 +359,7 @@ static void test_mi(struct accu_result *r) { run(r, accu_test_argument(), MI); }
 static void test_ram(struct accu_result *r) { run(r, accu_test_argument(), RAM); }
 
 #include "sysad_sp_post_survivor.inc"
+#include "sysad_sp_post_peer.inc"
 
 static const struct accu_parameter_range ranges[] = {
     {FORWARD, REVERSE, 1, "Full stalled ingress and reciprocal order"},
@@ -376,5 +377,7 @@ ACCU_TEST_TABLE(accu_sysad_ingress_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4100},
     {SDP_TEST_ID, "cpu.sp-dma-post-survivor", test_sp_post_survivor,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4103},
+    {SPP_TEST_ID, "cpu.sp-dma-post-peer-isolation", test_sp_post_peer,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4104},
     {0},
 };
