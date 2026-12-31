@@ -2537,6 +2537,55 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sp-count-consumer.z64 1457 0
 python3 -B tools/check_ifetch_count_reset.py mailbox.bin --check
 ```
 
+#### Count epoch placement and independent elapsed time
+
+#1457 SCE1 brackets the SCT1 consumers with an idle DPC_CLOCK read
+on each side of the existing fixed caller and target PCs. The two
+reads execute the same LW instruction. The first follows a rising
+RI BANK bracket and uses a fresh DPC Count origin at phase zero.
+The warmed caller then primes the original scratch page and gates
+the SCT1 opening at each of six CPU/RCP and Count-half combinations.
+The second DPC read follows the closing Count triplet, a drained
+return, and zero through five additional warmed instructions.
+
+| Selectors | Workload |
+| --- | --- |
+| `154/155` | Four consumers in halted DMEM at gaps 0, 1 and 2 |
+| `156/157` | The same grid in halted IMEM |
+| `158/159` | Uncached RDRAM gap 1 and CCR1's three consecutive Count reads at gaps 0, 1 and 2 |
+
+Each pair reverses the order of all visits. The NOP, Count and Compare
+arms share the consumer sequence at each gap. Scanout is stopped,
+and the raw packet retains the two DPC values, both Count triplets at
+each read, the subject triplets, early store or copy, later Count
+values, BANK bracket and final device state.
+
+The idle clock advances two ticks per three CPU clocks. An even
+DPC delta from phase zero permits residues zero and one. The
+same-PC read occupies 26 CPU clocks at residue zero and 25 at
+residue one, distinguishing the plateau. Odd deltas identify
+residue two and require a 25-clock read. The NOP and Compare
+controls check this projection against their continuous Count
+interval. The Count arm subtracts the lead-in and return durations
+within their respective unchanged Count epochs. Its difference
+between the independently timed close and the seed-relative close
+locates the effective written epoch.
+
+For halted SP, the dependent and independent stores take the same
+physical time at gap zero, and the copy and register NOP take the
+same physical time. Each store costs three CPU clocks over its
+register control. The reset Count closes one clock earlier for the
+dependent consumer because its effective epoch is one clock later.
+The early Compare dependency affects the interior Count taps at gap
+zero while the elapsed close stays fixed. Uncached RDRAM supplies a
+separate positive control where the same-slot CP0 write adds three
+physical clocks to the independent arm at gap one. CCR1's early
+consecutive returns and later tap are checked individually.
+
+```sh
+python3 -B tools/check_ifetch_count_epoch_edge.py --check --rows mailbox.bin
+```
+
 #### Free-running Count branch interval
 
 Cold #1457 selectors `0x2c` and `0x30` run CBI1 in forward and
