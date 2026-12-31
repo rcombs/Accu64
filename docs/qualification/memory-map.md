@@ -4474,6 +4474,54 @@ comparisons are under
 `Accu64Validation/runs/boot-cart-first-word-supply-a48c70379515-scoped/`.
 [Fixture and decoder](../memory-map.md#first-cartridge-word-and-the-preceding-count-read)
 
+## SLW1 local SP load and store at a branch
+
+On the original NTSC Expansion Pak console with SummerCart64 direct
+boot, #4084 DMEM and #4085 IMEM each passed 288 visits per order and
+144 cold Default visits. Forward and reverse agreed on every
+enclosing duration, inner Count interval and checked payload.
+Both execution banks also agreed. The ordinary Default menu run
+took 169.857 ms for #4084 and 181.463 ms for #4085 from command to
+test end, including dispatch and cleanup.
+
+The six DPC-relative launch phases occurred 48 times each per bank
+and order. In the forward captures, openings fell 416–450 Count
+after the rising BANK in DMEM and 416–451 Count in IMEM. All visits
+finished before the fitted next BANK turn. The fixed inner Count
+lead kept two independent slots before the first LW. Enclosing
+phase bias was 0, 2 and 1 CPU clocks, repeated in the other Count
+half. At phase zero the register control took 869 CPU clocks on one
+trip, the load added 27 and the store added 3. The two together added
+30 in either store placement. Each taken transition to the LW from
+the delay-slot SW added a further 3 clocks when both data operations
+were present. The additional independent ALU increased the step by
+30. One final fall-through pad kept the terminal PCs fixed.
+
+The enclosing clocks and both length increments are exact. Entry,
+terminal-to-drain and drain-to-return are checked at Count precision.
+The phase and BANK checks bound setup and confirm that the timed
+window is quiet. The inner endpoint half and the exact bus grant
+remain unresolved. All visits check the final load and pointer,
+both guards, the entire destination and unchanged source and code.
+
+| Replay perturbation | Rejected per 288-visit order, per bank | Rejected per 144-visit Default row |
+| --- | ---: | ---: |
+| Substitute the register timing for a local LW or SW | 144 each | 72 each |
+| Remove the delay-slot interaction with the following LW | 24 | 12 |
+| Drop the extra six-slot ALU from the recurrence | 96 | 48 |
+| Shift every first trip by two clocks while preserving slopes | 288 | 144 |
+| Apply the archived a931 or m931 DCC2 residuals to the five-slot delay pair | 18 each | 9 each |
+| Move only the entry, terminal, or drain Count tap | 288 each | 144 each |
+| Corrupt one written word or one canary | 1 each | 1 each |
+| Corrupt the final LW result | 144 | 72 |
+
+The archive comparison of a931 and m931 reproduces the DCC2 residuals
+on both local and cartridge arms. The same builds match the CPD1
+six-slot zero-gap register and store steps, and the corrected
+cartridge steps. SLW1 isolates a local branch-delay interaction
+with a distinct timing control for each arm. The archive comparison
+uses the original DCC2 and CPD1 ROMs. [Fixture and decoder](../memory-map.md#local-sp-walk-across-a-taken-branch)
+
 ## DCC3 odd LAT and queued store
 
 Both #1457 DCC3 orders passed all 576 visits on direct SummerCart64
