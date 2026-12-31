@@ -9586,3 +9586,29 @@ python3 -B tools/check_cache_index_recovery.py mailbox.bin
 ```
 
 [Console and pinned native qualification](qualification/cpu.md#cir1-fetch-position-and-store-spacing)
+
+### D-tag train length and splits
+
+CIR1 selectors `6` and `7` use the same entry, return and 96-byte
+body for every train. One through seven consecutive D Index Store
+Tags end at offset `0x34`. The `DD.D`, `DD.DD` and `DDD.DDD` controls
+put one independent ALU instruction between the indicated chains.
+The `DDIDD` control replaces the slot between the two pairs with a
+store to a separate I-cache index. Each arm has a register-only
+sham at the same addresses. The matrix runs from halted SP DMEM
+and from prefilled cached RDRAM.
+
+The ROM verifies each D tag, its surrounding sentinels, and the
+independent I tag in the mixed train. It checks the cached line
+state, scratch data and the return marker. The paired cached Count
+triplets grade the elapsed call at the verified DPC-relative phase
+inside the rising RI BANK interval. The body Count taps retain the
+individual opening and closing stamps around the whole train.
+Default adds the representative consecutive, split and mixed trains.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cir-train.z64 4074 6
+python3 -B tools/check_cache_index_recovery.py mailbox.bin
+```
+
+[Console and pinned native qualification](qualification/cpu.md#cir1-d-tag-train-length-and-splits)
