@@ -37,6 +37,7 @@ struct ivw_packet {
 
 extern const uint32_t accu_ivw_image[], accu_ivw_end[], accu_ivw_issue[], accu_ivw_post[];
 extern const uint32_t accu_ivw_close[], accu_ivw_record[], accu_ivw_ops[];
+extern const uint32_t accu_ivw_post_address[], accu_ivw_post_value[];
 
 _Static_assert(IVW_CODE == SRV_CODE && IVW_CODE_BYTES <= DIRTY_CODE_BYTES &&
                sizeof IVW_LIVE <= ACCU_cop1_zero_live_BYTES &&
@@ -57,7 +58,17 @@ static unsigned ivw_sp_guard(unsigned i)
     return 0x6fcc05b1u ^ (i * 0x04030201u);
 }
 
-static void ivw_install(const struct ivw_row *r, unsigned bytes)
+struct ivw_predecessor {
+    unsigned address, value, gap;
+};
+
+static void ivw_set_word(uint32_t *instruction, uint32_t word)
+{
+    instruction[0] = (instruction[0] & 0xffff0000u) | (word >> 16);
+    instruction[1] = (instruction[1] & 0xffff0000u) | (word & 0xffffu);
+}
+
+static void ivw_install(const struct ivw_row *r, unsigned bytes, const struct ivw_predecessor *pre)
 {
     enum { NONE, INDEX, HIT_WB, POST_SW_OP, FOLLOW_LW, FOLLOW_USE, FOLLOW_ALU };
     uint32_t image[IVW_CODE_BYTES / 4];
@@ -65,10 +76,18 @@ static void ivw_install(const struct ivw_row *r, unsigned bytes)
     uint32_t *const issue = image + (accu_ivw_issue - accu_ivw_image);
     const uint32_t *const record = image + (accu_ivw_record - accu_ivw_image);
     uint32_t *close = issue + 1;
-    image[accu_ivw_post - accu_ivw_image] = accu_ivw_ops[r->post ? POST_SW_OP : NONE];
+    const unsigned post_slot = accu_ivw_post - accu_ivw_image;
+    if (pre) {
+        ivw_set_word(image + (accu_ivw_post_address - accu_ivw_image), pre->address);
+        ivw_set_word(image + (accu_ivw_post_value - accu_ivw_image), pre->value);
+        if (r->post)
+            image[post_slot - pre->gap] = accu_ivw_ops[POST_SW_OP];
+    } else {
+        image[post_slot] = accu_ivw_ops[r->post ? POST_SW_OP : NONE];
+    }
     *issue = accu_ivw_ops[r->op == IVW_INDEX ? INDEX : r->op == IVW_HIT ? HIT_WB : NONE];
     if (r->tail != IVW_ISSUE) {
-        uint32_t *const follower = issue + 1 + r->gap;
+        uint32_t *const follower = issue + 1 + (pre ? 0 : r->gap);
         follower[0] = accu_ivw_ops[r->tail == IVW_MI ? FOLLOW_LW : FOLLOW_ALU];
         follower[1] = accu_ivw_ops[FOLLOW_USE];
         close = follower + 2;
@@ -83,17 +102,13 @@ static void ivw_install(const struct ivw_row *r, unsigned bytes)
 
 #include "sysad_indexed_writeback_grade.h"
 
-static void ivw_visit(struct ivw_packet *p, struct ivw_row *r)
+static void ivw_acquire(unsigned origin, struct ivw_row *r)
 {
     volatile uint32_t *const ram = word(SRV_VICTIM_BUS) - IVW_GUARD_WORDS;
-    volatile uint32_t *const sink = word(DMEM) - 2;
     for (unsigned i = 0; i < IVW_BACK_WORDS; ++i)
         ram[i] = i >= 4 && i < 8 ? IVW_SEED + i - 4 : ivw_guard(i);
-    if (p->post_test)
-        for (unsigned i = 0; i < IVW_SP_WORDS; ++i)
-            sink[i] = ivw_sp_guard(i);
 
-    IVW_LIVE = (struct ivw_live){.origin = p->origin, .phase = r->phase, .dirty = r->dirty,
+    IVW_LIVE = (struct ivw_live){.origin = origin, .phase = r->phase, .dirty = r->dirty,
         .prime = r->own ? SRV_VICTIM_OWN : SRV_VICTIM_PEER};
     ((void (*)(struct ivw_live *))IVW_CODE_PTR)(&IVW_LIVE);
     r->trace = IVW_LIVE;
@@ -102,16 +117,24 @@ static void ivw_visit(struct ivw_packet *p, struct ivw_row *r)
     for (unsigned i = 0; i < IVW_BACK_WORDS; ++i)
         if ((i < 4 || i >= 8) && ram[i] != ivw_guard(i))
             r->flags |= BAD_WORD;
+    if (!srw_aperture(origin, r->phase, r->trace.stamps, r->trace.bank))
+        r->flags |= BAD_OPEN;
+}
 
+static void ivw_visit(struct ivw_packet *p, struct ivw_row *r)
+{
+    volatile uint32_t *const sink = word(DMEM) - 2;
+    if (p->post_test)
+        for (unsigned i = 0; i < IVW_SP_WORDS; ++i)
+            sink[i] = ivw_sp_guard(i);
+    ivw_acquire(p->origin, r);
     if (p->post_test) {
         r->sp_word = sink[2];
         for (unsigned i = 0; i < IVW_SP_WORDS; ++i)
             if (i != 2 && sink[i] != ivw_sp_guard(i))
                 r->flags |= BAD_WORD;
     }
-    if (!srw_aperture(p->origin, r->phase, r->trace.stamps, r->trace.bank))
-        r->flags |= BAD_OPEN;
-    r->flags |= ivw_functional(p, r);
+    r->flags |= ivw_functional(p->post_test, r);
     p->flags |= r->flags;
 }
 
@@ -238,7 +261,7 @@ static void ivw_run(struct accu_result *result, bool post_test)
         const bool own = compact ? h != 0 : profile >= 3;
         for (unsigned g = 0; g < groups; ++g) {
             const struct ivw_row plan = ivw_plan(ordered(g, groups, reverse), own, post_test, compact);
-            ivw_install(&plan, bytes);
+            ivw_install(&plan, bytes, NULL);
             for (unsigned i = 0; i < PHASES; ++i) {
                 struct ivw_row *const r = &p->rows[p->count++];
                 *r = plan;

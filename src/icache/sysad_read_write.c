@@ -1105,6 +1105,7 @@ const struct accu_test_meta accu_meta_4062 = {.parameters = &parameters};
 #include "sysad_mi_read_reply.inc"
 #include "sysad_refill_compete.inc"
 #include "sysad_indexed_writeback.inc"
+#include "sysad_pre_victim_gap.inc"
 
 ACCU_TEST_TABLE(accu_sysad_read_write_tests) = {
     {ID, "cpu.read-to-store-handback (CPU clocks)", sysad_read_write,
@@ -1125,5 +1126,7 @@ ACCU_TEST_TABLE(accu_sysad_read_write_tests) = {
                        .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4101),
     ACCU_EXPANSION_TEST(IVW_POST_ID, "cpu.index-writeback-after-posted-store (CPU clocks)", ivw_posted,
                        .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4102),
+    ACCU_EXPANSION_TEST(PGV_ID, "cpu.index-writeback-preceding-store-gap (CPU clocks)", pgv_run,
+                       .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4108),
     {0},
 };

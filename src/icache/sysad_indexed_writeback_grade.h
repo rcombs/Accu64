@@ -4,7 +4,7 @@ static int ivw_clocks(const struct ivw_row *r)
     return 2 * (stamp[3] - stamp[0]) + half(stamp + 3) - half(stamp);
 }
 
-static unsigned ivw_functional(const struct ivw_packet *p, const struct ivw_row *r)
+static unsigned ivw_functional(bool check_sp, const struct ivw_row *r)
 {
     unsigned flags = 0;
     const uint32_t tag = ((SRV_VICTIM & 0x1ffff000u) >> 4) | 0xc0u;
@@ -15,7 +15,7 @@ static unsigned ivw_functional(const struct ivw_packet *p, const struct ivw_row 
     const uint32_t value = r->tail == IVW_MI ? VERSION_WORD : 0;
     if ((r->tail != IVW_ISSUE && r->trace.value != value) ||
         r->trace.primed != (r->own ? ivw_guard(8) : IVW_PEER_SEED) ||
-        (p->post_test && r->sp_word != (r->post ? SRW_PATTERN : ivw_sp_guard(2))))
+        (check_sp && r->sp_word != (r->post ? SRW_PATTERN : ivw_sp_guard(2))))
         flags |= BAD_WORD;
 
     /* A clean line still holds the seed when the CACHE executes. Both

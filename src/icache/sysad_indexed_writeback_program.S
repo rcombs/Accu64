@@ -7,6 +7,7 @@
     .balign 32
     .globl accu_ivw_image, accu_ivw_end, accu_ivw_issue, accu_ivw_post
     .globl accu_ivw_close, accu_ivw_record, accu_ivw_ops
+    .globl accu_ivw_post_address, accu_ivw_post_value
 
     .macro ivw_triplet first,second,third
     mfc0    \first,$9
@@ -58,8 +59,12 @@ accu_ivw_image:
     addiu   $t1,$t0,3
     sw      $t1,12($t2)
     ivw_tag IVW_TAGS
-    li      $a1,0xa4000a00
-    li      $v1,SRW_PATTERN
+accu_ivw_post_address:
+    lui     $a1,0xa400
+    ori     $a1,$a1,0x0a00
+accu_ivw_post_value:
+    lui     $v1,(SRW_PATTERN>>16)&0xffff
+    ori     $v1,$v1,SRW_PATTERN&0xffff
     li      $v0,0xa4300004
 
     li      $t0,IVW_CODE

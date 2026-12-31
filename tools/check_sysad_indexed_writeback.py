@@ -23,6 +23,21 @@ ISSUE_SLOT = 80
 PHASES = 6
 
 
+def decode_visit(fields, origin):
+    own, op, dirty, post, gap, tail, phase, status = fields[:8]
+    live = fields[8:27]
+    bank, stamps, tags = live[4:8], live[8:14], live[14:16]
+    first_half, last_half = half(stamps), half(stamps[3:])
+    clocks = 2 * delta(stamps[3], stamps[0]) + last_half - first_half
+    actual_phase = (2 * (delta(stamps[0], origin) % 3) + first_half) % PHASES
+    return dict(own=bool(own), op=OPS[op], dirty=bool(dirty), post=post, gap=gap,
+                     tail=TAILS[tail], phase=phase, actual_phase=actual_phase, flags=status,
+                     bank=bank, stamps=stamps, tags=tags, value=live[16], primer=live[17],
+                     i_tag_errors=live[18], words=fields[27:31], sp_word=fields[31], clocks=clocks,
+                     bank_age=[2 * delta(stamps[0], bank[1]) + first_half - 1,
+                               2 * delta(stamps[0], bank[0]) + first_half])
+
+
 def decode(packet):
     mailbox = None
     if packet[:4] != b"IVW1":
@@ -34,20 +49,9 @@ def decode(packet):
     if (magic != int.from_bytes(b"IVW1", "big") or version != 1 or stride != ROW.size
             or count > expected or len(packet) != HEADER.size + count * stride):
         raise ValueError("invalid IVW1 packet layout")
-    rows = []
-    for fields in ROW.iter_unpack(packet[HEADER.size:]):
-        own, op, dirty, post, gap, tail, phase, status = fields[:8]
-        live = fields[8:27]
-        bank, stamps, tags = live[4:8], live[8:14], live[14:16]
-        first_half, last_half = half(stamps), half(stamps[3:])
-        clocks = 2 * delta(stamps[3], stamps[0]) + last_half - first_half
-        actual_phase = (2 * (delta(stamps[0], origin) % 3) + first_half) % PHASES
-        rows.append(dict(own=bool(own), op=OPS[op], dirty=bool(dirty), post=bool(post), gap=gap,
-                         tail=TAILS[tail], phase=phase, actual_phase=actual_phase, flags=status,
-                         bank=bank, stamps=stamps, tags=tags, value=live[16], primer=live[17],
-                         i_tag_errors=live[18], words=fields[27:31], sp_word=fields[31], clocks=clocks,
-                         bank_age=[2 * delta(stamps[0], bank[1]) + first_half - 1,
-                                   2 * delta(stamps[0], bank[0]) + first_half]))
+    rows = [decode_visit(fields, origin) for fields in ROW.iter_unpack(packet[HEADER.size:])]
+    for row in rows:
+        row["post"] = bool(row["post"])
     return dict(mailbox=mailbox, profile=profile, post_test=posted, expected=expected, flags=flags,
                 origin=origin, code=code, opening=opening, issue=issue, elapsed=elapsed,
                 prepared=prepared, pending=pending, sp_status=sp_status, saved=saved, rows=rows)
