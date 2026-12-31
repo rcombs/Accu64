@@ -10726,6 +10726,57 @@ corresponding no-store arm. The ROM scorer replay rejected those
 same 30 visits. The scoped receipts are archived under
 `sysad-indexed-victim-ingress-f86a25aa276d-scoped`.
 
+## PGV1 moving the store before an indexed victim
+
+[#4108](../cpu.md#moving-a-preceding-store-before-indexed-writeback)
+uses the standard NTSC Expansion Pak console and ordinary
+SummerCart64 direct boot. The same fixed SRW1/IVW1 image opens
+at `0x801a6280` and executes the CACHE at `0x801a63c0`. Exactly
+one earlier SW moves by a whole CPU clock per step. The CACHE,
+immediate MI or ALU follower and close taps keep their positions.
+The guarded DPC Count origin and rising RI BANK qualify both
+Count halves. Independent primers select the victim row or its
+sibling. Separate issue-only cuts and complete tag and word
+readback exercise each destination's functional control.
+
+| Preceding SW | Adjacent dirty MI delay | First gap with all phases clear, no CACHE | Clean indexed | Dirty indexed |
+| --- | --- | --- | --- | --- |
+| SP DMEM and VI origin | 3–5 CPU clocks | 8 | 2 | 4 |
+| RDRAM | 16–18 CPU clocks | 21 | 15 | 17 |
+
+The immediate return follows the adjacent-predecessor close,
+rotated to the moved SW's CPU residue and advanced by the number
+of intervening clocks, up to the ordinary no-store close. The
+phase and row also affect the close. The three destination classes
+leave the CACHE issue-only and dirty ALU suffix timings unchanged. DMEM and VI
+have the same curve under both primers. The RDRAM curve extends
+further. The internal ordering and EOK sequence remain unobserved.
+
+Default qualifies 468 visits. Its USB menu dispatch completed in
+156.194 ms. Each reciprocal traversal qualifies 2,502 visits.
+The regular profiles cover gaps 0 through 16 and the 32-clock
+settled cut. The RDRAM extension covers 17 through 24 with an
+issue-only dirty arm and three MI cuts. Clock and payload verdicts
+are exact for the retained visits. The observed opening and BANK
+bracket bound the qualified interval. The archive with exact ROMs and
+raw records is `Accu64Validation/runs/sysad-pre-victim-gap-f9781c7abf6c-scoped/`.
+
+The compact ROM's payload and phase observations agree on
+the pinned a967 and m967 builds. Their timing deviations are
+confined to dirty MI followers. a967 misses 60 of 468 visits
+and m967 misses 120. Replaying the ROM scoreboard with the
+preceding-store effect removed rejects 148 of 312 applicable
+Default visits. Moving a putative delay into the issue cut
+rejects all 36 affected Default visits.
+
+Both reciprocal traversals agree by visit, and the compact
+cases match their expanded counterparts. The opening BANK
+bracket spans 1088–1197 CPU clocks across the scopes. The
+latest close is 671 Count ticks from the lower BANK bracket.
+The replay rejects a common DMEM curve substituted for RDRAM
+in 290 of 324 matched full-scope cases per history and
+52 of 84 compact cases.
+
 ## SRW1 dirty-demand release to a first cold instruction fetch
 
 [#4062 selectors 0x1b–0x22](../cpu.md#dirty-demand-release-to-a-first-cold-instruction-fetch)
