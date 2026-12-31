@@ -1,0 +1,265 @@
+#include "cause_ce_lifetime_layout.h"
+#include "probe_capture.h"
+#include "rdram_fixtures.h"
+#include "scratch_code.h"
+#include "semantic_cases.h"
+#include "test_policy.h"
+#include <string.h>
+
+enum {
+    ID = 4083, MAGIC = 0x43434531, /* CCE1 */
+    CU1 = 1u << 29, CU2 = 1u << 30, EXL = 2, INT_MASK = 0xff00,
+    SOFT_IP = 0x300, CE = 0x30000000, FRAME = 0x8000007c,
+};
+enum fault { NO_FAULT, BREAK, SYSCALL, COP1, COP2 };
+enum successor { CAUSE_SAMPLE, ALU_SUCCESSOR, COP1_SUCCESSOR, SUCCESSORS };
+
+static const struct {
+    uint8_t first, second;
+} cases[] = {
+    {NO_FAULT, NO_FAULT}, {BREAK, SYSCALL},
+    {COP1, NO_FAULT}, {COP2, NO_FAULT},
+    {COP1, COP2}, {COP2, COP1}, {COP1, SYSCALL}, {COP2, SYSCALL},
+};
+static const uint32_t faults[] = {
+    [NO_FAULT] = 0, [BREAK] = 0x0000000d, [SYSCALL] = 0x0000000c,
+    [COP1] = 0x44020000, [COP2] = 0x48020000, /* MFC1/MFC2 v0,$0. */
+};
+static const uint8_t exception_codes[] = {
+    [BREAK] = 9, [SYSCALL] = 8, [COP1] = 11, [COP2] = 11,
+};
+enum { CASES = sizeof cases / sizeof *cases, VISITS = CASES * SUCCESSORS * 2 * 2 };
+
+struct frame {
+    uint32_t hits, cause, epc, status, before_eret;
+};
+struct sample {
+    uint32_t start;
+    struct frame first, second;
+    uint32_t returned, returned_status, successor_value, after_alu, alu_value, after_cop1, cop1_value;
+    uint32_t after_write, second_before, second_out, marker;
+    uint32_t visit, input_status, final_status, fallback_hits, fallback_cause, fallback_epc, normal, restored_cause;
+};
+struct packet {
+    uint32_t magic, version, stride, count, selector, incoming, write_word, restored;
+    struct semantic_log log;
+    struct sample samples[VISITS];
+};
+#define REPORT ((struct packet *)ACCU_SCRATCH(probe_packet))
+_Static_assert(CCE_CODE == SEM_CODE && CCE_IMAGE_BYTES + 16 <= SEM_CODE_BYTES &&
+               CCE_FIRST_RETURN + 32 < CCE_SECOND_PC &&
+               CCE_SECOND_RETURN + 20 < (CCE_VECTOR & 0x3fff) &&
+               (CCE_VECTOR & 0x3fff) + 32 <= CCE_HANDLER_PC &&
+               sizeof(struct packet) <= ACCU_probe_packet_BYTES,
+               "Fixed code and vector indices, and packet capacity");
+_Static_assert(offsetof(struct sample, first) == CCE_FIRST_FRAME &&
+               offsetof(struct sample, second) == CCE_SECOND_FRAME &&
+               offsetof(struct sample, returned) == CCE_RETURN &&
+               offsetof(struct sample, returned_status) == CCE_STATUS_OUT &&
+               offsetof(struct sample, successor_value) == CCE_SUCCESSOR_VALUE &&
+               offsetof(struct sample, after_alu) == CCE_ALU &&
+               offsetof(struct sample, alu_value) == CCE_ALU_VALUE &&
+               offsetof(struct sample, after_cop1) == CCE_COP1 &&
+               offsetof(struct sample, cop1_value) == CCE_COP1_VALUE &&
+               offsetof(struct sample, after_write) == CCE_AFTER_WRITE &&
+               offsetof(struct sample, second_before) == CCE_SECOND_BEFORE &&
+               offsetof(struct sample, second_out) == CCE_SECOND_OUT &&
+               offsetof(struct sample, marker) == CCE_COMPLETE &&
+               offsetof(struct frame, cause) == CCE_ENTRY &&
+               offsetof(struct frame, epc) == CCE_EPC &&
+               offsetof(struct frame, status) == CCE_STATUS &&
+               offsetof(struct frame, before_eret) == CCE_PRE_ERET &&
+               sizeof(struct frame) == 20 && sizeof(struct sample) == 120,
+               "CCE1 assembly and packet layout");
+
+extern const uint32_t cause_ce_image[CCE_IMAGE_BYTES / 4];
+extern void semantic_exception_vector(void);
+
+static uint32_t read_cause(void)
+{
+    uint32_t value;
+    __asm__ volatile("mfc0 %0,$13" : "=r"(value));
+    return value;
+}
+
+static uint32_t restore_software_pending(void)
+{
+    const uint32_t value = REPORT->incoming & SOFT_IP;
+    __asm__ volatile("mtc0 %0,$13; nop; nop; nop" :: "r"(value) : "memory");
+    return read_cause();
+}
+
+static void cleanup(void)
+{
+    REPORT->restored = restore_software_pending();
+    semantic_cleanup_check(0xff0a, REPORT->restored & SOFT_IP, REPORT->incoming & SOFT_IP);
+    semantic_cpu_end();
+}
+
+static void finish(struct accu_result *result)
+{
+    struct packet *const p = REPORT;
+    semantic_check(&p->log, UINT32_MAX, 0, p->count, VISITS);
+    accu_probe_capture(ID, p, offsetof(struct packet, samples) + p->count * sizeof(struct sample));
+    if (result->kind != ACCU_FAULT) {
+        accu_exact(result, p->log.failures, 0);
+        if (!p->log.failures)
+            accu_record_handled_exception();
+    }
+}
+
+/* VR4300 UM §§6.3.6–7 and 6.4.10–12. Validate each exception before
+ * interpreting its CE and the two ERET-adjacent Cause samples. */
+static void check_frame(struct semantic_log *log, unsigned visit, unsigned field,
+                        const struct frame *f, enum fault kind, uint32_t epc,
+                        bool delay, uint32_t status, uint32_t soft_ip)
+{
+    semantic_check(log, visit, field, f->hits, kind != NO_FAULT);
+    if (kind == NO_FAULT)
+        return;
+    const uint32_t want = (delay ? 0x80000000u : 0) | (exception_codes[kind] << 2);
+    semantic_check(log, visit, field + 1, f->cause & (FRAME | SOFT_IP), want | soft_ip);
+    semantic_check(log, visit, field + 2, f->epc, epc);
+    semantic_check(log, visit, field + 3, f->status, status | EXL);
+    semantic_check(log, visit, field + 4, f->before_eret & (FRAME | SOFT_IP), want | soft_ip);
+}
+
+static void materialize(uint32_t *image, enum fault first, enum fault second,
+                        enum successor successor, bool delay, bool write)
+{
+    memcpy(image, cause_ce_image, sizeof cause_ce_image);
+    image[CCE_FIRST_PC / 4] = delay ? SEM_I(4, 0, 0, 1) : faults[first];
+    image[CCE_FIRST_PC / 4 + 1] = delay ? faults[first] : 0;
+    if (successor != CAUSE_SAMPLE) {
+        image[CCE_FIRST_RETURN / 4] = successor == ALU_SUCCESSOR
+            ? SEM_I(13, 0, 3, CCE_VALUE) : 0x44030000; /* ORI or MFC1 v1,f0. */
+        image[CCE_SECOND_TAP_PC / 4] = 0x40056800; /* MFC0 a1,Cause. */
+    }
+    if (write)
+        image[CCE_WRITE_PC / 4] = 0x408a6800; /* MTC0 t2,Cause. */
+    if (second == COP1)
+        image[CCE_DISABLE_PC / 4 + 1] = 0x40826000; /* MTC0 v0,Status. */
+    image[CCE_SECOND_PC / 4] = faults[second];
+}
+
+static void run_visit(struct packet *p, struct sample *s, unsigned visit, uint32_t enabled_status)
+{
+    const unsigned scenario = visit / (SUCCESSORS * 4);
+    const enum successor successor = visit / 4 % SUCCESSORS;
+    const bool delay = (visit & 2) != 0, write = (visit & 1) != 0;
+    const enum fault first = cases[scenario].first, second = cases[scenario].second;
+    uint32_t image[CCE_IMAGE_BYTES / 4];
+    materialize(image, first, second, successor, delay, write);
+    struct semantic_cpu guest = semantic_cpu_init();
+    guest.status = first == COP1 ? enabled_status & ~CU1 : enabled_status;
+    guest.gpr[0] = (int32_t)(uintptr_t)s;
+    guest.gpr[1] = enabled_status;
+    guest.gpr[2] = p->write_word;
+    guest.gpr[3] = (int32_t)(uintptr_t)semantic_exception_vector;
+    guest.fp[0] = CCE_VALUE;
+    s->visit = visit;
+    s->input_status = guest.status;
+    semantic_cpu_run(&guest, image, sizeof image / sizeof *image);
+    s->final_status = guest.status;
+    s->normal = guest.normal;
+    s->fallback_hits = semantic_cpu_trap()->hits;
+    s->fallback_cause = semantic_cpu_trap()->cause;
+    s->fallback_epc = semantic_cpu_trap()->epc;
+    s->restored_cause = restore_software_pending();
+}
+
+static uint32_t exception_ce(enum fault kind)
+{
+    if (kind == COP1)
+        return 1u << 28;
+    if (kind == COP2)
+        return 2u << 28;
+    return 0;
+}
+
+static void grade_visit(struct packet *p, const struct sample *s, uint32_t enabled_status)
+{
+    const unsigned visit = s->visit, scenario = visit / (SUCCESSORS * 4);
+    const enum successor successor = visit / 4 % SUCCESSORS;
+    const bool delay = (visit & 2) != 0, write = (visit & 1) != 0;
+    const enum fault first = cases[scenario].first, second = cases[scenario].second;
+    struct semantic_log *const log = &p->log;
+    const uint32_t incoming_ip = p->incoming & SOFT_IP;
+    const uint32_t after_ip = (write ? p->write_word : p->incoming) & SOFT_IP;
+    const uint32_t second_status = second == COP1 ? enabled_status & ~CU1 : enabled_status;
+    check_frame(log, visit, 0, &s->first, first, CCE_CODE + CCE_FIRST_PC,
+                delay, s->input_status, incoming_ip);
+    check_frame(log, visit, 8, &s->second, second, CCE_CODE + CCE_SECOND_PC,
+                false, second_status, after_ip);
+    const uint32_t first_flags = (first == NO_FAULT ? s->start : s->first.cause) & FRAME;
+    const uint32_t second_flags = second == NO_FAULT ? first_flags : s->second.cause & FRAME;
+    semantic_check(log, visit, 16, s->start & SOFT_IP, incoming_ip);
+    semantic_check(log, visit, 17, s->returned & (FRAME | SOFT_IP), first_flags | incoming_ip);
+    semantic_check(log, visit, 18, s->after_alu & (FRAME | SOFT_IP), first_flags | incoming_ip);
+    semantic_check(log, visit, 19, s->after_cop1 & (FRAME | SOFT_IP), first_flags | incoming_ip);
+    semantic_check(log, visit, 20, s->after_write & (FRAME | SOFT_IP), first_flags | after_ip);
+    semantic_check(log, visit, 21, s->second_before & (FRAME | SOFT_IP), first_flags | after_ip);
+    semantic_check(log, visit, 22, s->second_out & (FRAME | SOFT_IP), second_flags | after_ip);
+    semantic_check(log, visit, 23, s->successor_value, successor == CAUSE_SAMPLE ? 0 : CCE_VALUE);
+    semantic_check(log, visit, 24, s->alu_value, CCE_ALU_MARKER);
+    semantic_check(log, visit, 25, s->cop1_value, CCE_VALUE);
+    semantic_check(log, visit, 26, s->marker, CCE_COMPLETE_MARKER);
+    semantic_check(log, visit, 27, s->returned_status, enabled_status);
+    semantic_check(log, visit, 28, s->final_status, enabled_status);
+    semantic_check(log, visit, 29, s->normal, 1);
+    semantic_check(log, visit, 30, s->fallback_hits, 0);
+    semantic_check(log, visit, 31, s->restored_cause & SOFT_IP, incoming_ip);
+
+    /* Use the actual opening CE for the no-exception control. A
+       synchronous exception provides its own seed, including the
+       VR4300 behavior of clearing CE on BREAK and SYSCALL. */
+    const uint32_t first_ce = first == NO_FAULT ? s->start & CE : exception_ce(first);
+    const uint32_t second_ce = second == NO_FAULT ? first_ce : exception_ce(second);
+    if (first != NO_FAULT) {
+        semantic_check(log, visit, 32, s->first.cause & CE, first_ce);
+        semantic_check(log, visit, 33, s->first.before_eret & CE, first_ce);
+    }
+    semantic_check(log, visit, 34, s->returned & CE, first_ce);
+    semantic_check(log, visit, 35, s->after_alu & CE, first_ce);
+    semantic_check(log, visit, 36, s->after_cop1 & CE, first_ce);
+    semantic_check(log, visit, 37, s->after_write & CE, first_ce);
+    semantic_check(log, visit, 38, s->second_before & CE, first_ce);
+    if (second != NO_FAULT) {
+        semantic_check(log, visit, 39, s->second.cause & CE, second_ce);
+        semantic_check(log, visit, 40, s->second.before_eret & CE, second_ce);
+    }
+    semantic_check(log, visit, 41, s->second_out & CE, second_ce);
+}
+
+static void cause_ce_test(struct accu_result *result)
+{
+    struct packet *const p = REPORT;
+    memset(p, 0, sizeof *p);
+    p->magic = MAGIC;
+    p->version = 1;
+    p->stride = sizeof(struct sample);
+    p->selector = accu_test_argument();
+    p->incoming = read_cause();
+    p->write_word = CE | ((p->incoming ^ SOFT_IP) & SOFT_IP);
+    semantic_reset(&p->log, ID);
+    if (!semantic_cpu_begin(result))
+        return;
+    accu_on_cleanup(cleanup);
+    accu_after_cleanup(finish);
+
+    const uint32_t vector[] = {semantic_jump(2, CCE_CODE + CCE_HANDLER_PC), 0};
+    accu_install_code((void *)CCE_VECTOR, vector, sizeof vector);
+    const uint32_t status = semantic_cpu_init().status & ~(CU2 | INT_MASK);
+    for (unsigned i = 0; i < VISITS; ++i) {
+        const unsigned visit = p->selector == ACCU_RECIPROCAL_REVERSE ? VISITS - 1 - i : i;
+        struct sample *const s = &p->samples[p->count++];
+        run_visit(p, s, visit, status);
+        grade_visit(p, s, status);
+    }
+}
+
+ACCU_TEST_TABLE(accu_cause_ce_tests) = {
+    {ID, "cp0.cause-ce-return-lifetime", cause_ce_test,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_reciprocal_scope},
+    {0},
+};

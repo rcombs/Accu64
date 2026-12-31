@@ -1958,6 +1958,7 @@ ID | Test | Run | Registration
 4080 | memory.mi-sp-instruction-contention | [`mi_sp_timing`](../src/sp/sp_mode_timing_rows.inc#L149) → [`mi_timing_row`](../src/sp/sp_mode_timing_rows.inc#L128) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L510)
 4081 | memory.mi-uncached-rdram-instruction-supply | [`mi_uncached_timing`](../src/sp/sp_mode_timing_rows.inc#L150) → [`mi_timing_row`](../src/sp/sp_mode_timing_rows.inc#L128) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L511)
 4082 | memory.mi-cold-instruction-refill | [`mi_refill_timing`](../src/sp/sp_mode_timing_rows.inc#L151) → [`mi_timing_row`](../src/sp/sp_mode_timing_rows.inc#L128) | [`sp_mode_read.c`](../src/sp/sp_mode_read.c#L513)
+4083 | cp0.cause-ce-return-lifetime | [`cause_ce_test`](../src/cpu/cause_ce_lifetime.c#L234) | [`cause_ce_lifetime.c`](../src/cpu/cause_ce_lifetime.c#L262)
 
 ## 65500–65599
 

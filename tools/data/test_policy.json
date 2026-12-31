@@ -1803,6 +1803,7 @@
     {"id": 4080, "name": "memory.mi-sp-instruction-contention", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4081, "name": "memory.mi-uncached-rdram-instruction-supply", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4082, "name": "memory.mi-cold-instruction-refill", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4083, "name": "cp0.cause-ce-return-lifetime", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }
