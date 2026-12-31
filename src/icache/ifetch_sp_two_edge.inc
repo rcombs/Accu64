@@ -51,22 +51,35 @@ _Static_assert(sizeof SLT_PACKET <= 0x40000 &&
                SCR_IMEM + 4 * (SLT_IMAGE_WORDS + 1) < 0xa4002000,
                "SLT1 image and mailbox fit their scratch ranges");
 
+static void slt_save_memories(uint32_t *image, uint32_t *data)
+{
+    for (unsigned i = 0; i < SLT_IMAGE_WORDS + 2; ++i)
+        image[i] = slp_imem[i];
+    for (unsigned i = 0; i < SLP_DATA_WORDS; ++i)
+        data[i] = slp_dmem[i];
+}
+
+static bool slt_restore_memories(const uint32_t *image, const uint32_t *data)
+{
+    for (unsigned i = 0; i < SLT_IMAGE_WORDS + 2; ++i)
+        slp_imem[i] = image[i];
+    for (unsigned i = 0; i < SLP_DATA_WORDS; ++i)
+        slp_dmem[i] = data[i];
+    __asm__ volatile("sync" ::: "memory");
+    bool restored = true;
+    for (unsigned i = 0; i < SLT_IMAGE_WORDS + 2; ++i)
+        restored &= slp_imem[i] == image[i];
+    for (unsigned i = 0; i < SLP_DATA_WORDS; ++i)
+        restored &= slp_dmem[i] == data[i];
+    return restored;
+}
+
 static void slt_restore(void)
 {
     struct slt_packet *const p = &SLT_PACKET;
     spa_resume();
-    if (p->saved) {
-        for (unsigned i = 0; i < SLT_IMAGE_WORDS + 2; ++i)
-            slp_imem[i] = p->original_image[i];
-        for (unsigned i = 0; i < SLP_DATA_WORDS; ++i)
-            slp_dmem[i] = p->original_data[i];
-        __asm__ volatile("sync" ::: "memory");
-        p->restored = true;
-        for (unsigned i = 0; i < SLT_IMAGE_WORDS + 2; ++i)
-            p->restored &= slp_imem[i] == p->original_image[i];
-        for (unsigned i = 0; i < SLP_DATA_WORDS; ++i)
-            p->restored &= slp_dmem[i] == p->original_data[i];
-    }
+    if (p->saved)
+        p->restored = slt_restore_memories(p->original_image, p->original_data);
     spa_cleanup();
 }
 
@@ -319,10 +332,7 @@ static void slt_run(struct accu_result *result, unsigned profile)
     if (!spa_prepare(result, &p->header, slt_capture))
         return;
     accu_on_cleanup(slt_restore);
-    for (unsigned i = 0; i < SLT_IMAGE_WORDS + 2; ++i)
-        p->original_image[i] = slp_imem[i];
-    for (unsigned i = 0; i < SLP_DATA_WORDS; ++i)
-        p->original_data[i] = slp_dmem[i];
+    slt_save_memories(p->original_image, p->original_data);
     p->saved = true;
 
     struct spa_clock *const g = &p->clock;

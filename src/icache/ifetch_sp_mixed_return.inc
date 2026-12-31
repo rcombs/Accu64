@@ -100,10 +100,7 @@ static void slm_run(struct accu_result *result, unsigned profile)
     if (!spa_prepare(result, &p->header, slm_capture))
         return;
     accu_on_cleanup(slt_restore);
-    for (unsigned i = 0; i < SLT_IMAGE_WORDS + 2; ++i)
-        p->original_image[i] = slp_imem[i];
-    for (unsigned i = 0; i < SLP_DATA_WORDS; ++i)
-        p->original_data[i] = slp_dmem[i];
+    slt_save_memories(p->original_image, p->original_data);
     p->saved = true;
 
     struct spa_clock *const g = &p->clock;

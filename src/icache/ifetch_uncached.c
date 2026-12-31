@@ -484,6 +484,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_sp_slip.inc"
 #include "ifetch_sp_two_edge.inc"
 #include "ifetch_sp_mixed_return.inc"
+#include "ifetch_sp_paired_opportunity.inc"
 #include "ifetch_sp_incoming.inc"
 #include "ifetch_dmem_copy.inc"
 
@@ -513,6 +514,10 @@ static void test(struct accu_result *result)
     }
     if (parameter >= SLM_FORWARD && parameter <= SLM_ALT_REVERSE) {
         slm_run(result, parameter);
+        return;
+    }
+    if (parameter >= SPR_FORWARD && parameter <= SPR_SINGLE_REVERSE) {
+        spr_run(result, parameter);
         return;
     }
     if (parameter >= SLT_FORWARD && parameter <= SLT_PREFIX_REVERSE) {
@@ -765,6 +770,10 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SLM_FORWARD, SLM_REVERSE, 1, "SLT1 mixed second-edge return and quiet suffix"},
     {SLM_SINGLE_FORWARD, SLM_SINGLE_REVERSE, 1, "SLT1 translated single-edge return"},
     {SLM_ALT_FORWARD, SLM_ALT_REVERSE, 1, "SLT1 alternate mixed return"},
+    {SPR_FORWARD, SPR_REVERSE, 1, "SLT1 paired subject and RAM restoration"},
+    {SPR_SHORT_FORWARD, SPR_SHORT_REVERSE, 1, "SLT1 paired subject with shorter divider"},
+    {SPR_LONG_FORWARD, SPR_LONG_REVERSE, 1, "SLT1 paired subject with longer divider"},
+    {SPR_SINGLE_FORWARD, SPR_SINGLE_REVERSE, 1, "SLT1 falling single-edge subject control"},
     {CPD_FORWARD, CPD_REVERSE, 1, "CPD1 cartridge-to-DMEM pipeline, equal prefixes and repeated calls"},
     {CCR_FORWARD, CCR_REVERSE, 1, "CCR1 consecutive Count returns from halted SP memory"},
     {SCE_FORWARD, SCE_REVERSE, 1, "SCE1 Count consumers and independent elapsed time from DMEM"},

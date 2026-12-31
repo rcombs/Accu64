@@ -10,16 +10,22 @@ from struct import Struct
 import sys
 
 import check_ifetch_sp_slip as slp
-from check_ifetch_sp_pause_aperture import LAUNCH_BIAS, predict_excess
+from check_ifetch_sp_local_strobe import constraint, delta
+from check_ifetch_sp_pause_aperture import LAUNCH_BIAS, RI_BANK, predict_excess
+from ros_slot_fit import Clock
 
 PROFILES = range(0x148, 0x150)
 MIXED_RETURN_PROFILES = range(0x160, 0x166)
+PAIRED_OPPORTUNITY_PROFILES = range(0x176, 0x17E)
+PAIRED_CADENCES = (3093, 3091, 3095, 3093)
+PAIRED_STEPS = 16
 # Eight entry words, eleven 32-word pairs, ten tail words and two guards.
 IMAGE_WORDS = 8 + 11 * 32 + 10
 CLOCK_OFFSET = slp.HEADER.size + slp.META.size + (IMAGE_WORDS + 2 + 8) * 4
 ROWS_OFFSET = CLOCK_OFFSET + slp.GROUP.size + slp.MARKERS * slp.MARK.size
 EXTRA = Struct(">6Ii")
 STRIDE = slp.ROW_SIZE + slp.EXTRA.size + EXTRA.size
+PAIRED_STRIDE = STRIDE + 2 * slp.MARK.size
 
 
 def decode(data, include_markers=False):
@@ -28,12 +34,14 @@ def decode(data, include_markers=False):
         raise ValueError("Truncated SLT1 packet")
     magic, version, profile, flags, _, elapsed, *restored = slp.HEADER.unpack_from(data)
     if magic != 0x534C5431 or not (version == 1 and profile in PROFILES or
-                                    version == 2 and profile in MIXED_RETURN_PROFILES):
+                                    version == 2 and profile in MIXED_RETURN_PROFILES or
+                                    version == 3 and profile in PAIRED_OPPORTUNITY_PROFILES):
         raise ValueError("Incorrect SLT1 header")
     if box and (box["id"], box["parameter"], box["raw_magic"]) != (slp.ID, profile, "SLT1"):
         raise ValueError("Incorrect SLT1 mailbox")
     complete, expected, stride, restored_bytes, saved = slp.META.unpack_from(data, slp.HEADER.size)
-    if stride != STRIDE or complete > expected or ROWS_OFFSET + complete * stride != len(data):
+    valid_stride = stride == STRIDE or (version == 3 and stride == PAIRED_STRIDE)
+    if not valid_stride or complete > expected or ROWS_OFFSET + complete * stride != len(data):
         raise ValueError("Incorrect SLT1 row count or packet size")
     h, leap, period, ri, base, origin, trained, _, clock_flags, *rates = slp.GROUP.unpack_from(data, CLOCK_OFFSET)
     if trained > slp.MARKERS:
@@ -47,6 +55,8 @@ def decode(data, include_markers=False):
             data, offset + slp.ROW_SIZE + slp.EXTRA.size)
         row.update(arm=arm, pair=pair, cut_slot=slot, shape=shape, started=started,
                    checksum=checksum, quiet=quiet, excess=row["clocks"] - quiet)
+        if include_markers and stride == PAIRED_STRIDE:
+            row["extra_witnesses"] = slp.markers(data, offset + STRIDE, 2)
         rows.append(row)
     packet = dict(box=box, version=version, profile=profile, flags=flags, elapsed=elapsed, restored=restored,
                   horizontal=h, leap=leap, period=period, ri=ri, base=base, origin=origin,
@@ -195,15 +205,148 @@ def mixed_expected(packet, row):
     return -1
 
 
+def paired_coordinates(packet, row):
+    single = packet["profile"] >= 0x17C
+    edges = row["edges"]
+    if edges == 0:
+        return "quiet", row["guest_edge"]
+    if edges == 1 and not single:
+        return "prefix", row["guest_edge"]
+    return "subject", tuple(n - 1800 * row["pair"] for n in row["last_edge"])
+
+
+def paired_expected(packet, row):
+    kind, edge = paired_coordinates(packet, row)
+    single = packet["profile"] >= 0x17C
+    quiet = row["quiet"]
+
+    def inside(interval, lo, hi):
+        return lo <= interval[0] <= interval[1] <= hi
+
+    first = row["guest_edge"]
+    quiet_first = inside(first, 3908, 3921) or inside(first, 3928, 3944)
+    if kind == "quiet":
+        return quiet
+    if kind == "prefix":
+        if quiet_first:
+            return quiet
+        if inside(first, 3900, 3903) or inside(first, 3924, 3925):
+            return quiet + 3
+        return -1
+    if not single and not quiet_first:
+        return -1
+    displaced = row["arm"] == 3
+    if inside(edge, 1425, 1432) or inside(edge, 1448 if displaced else 1445, 1455):
+        return quiet
+    if inside(edge, 1434 if single else 1433, 1437 if single and not displaced else 1438):
+        return quiet + (0 if displaced else 3)
+    return -1
+
+
+def check_paired_witnesses(packet, row):
+    rate = packet["rates"]
+    low, high = Fraction(rate[0], rate[1]), Fraction(rate[4], rate[5])
+    period = 4 * packet["period"] + (low + high) / 2
+    coarse = Fraction(floor(32 * low) - 1, 32), Fraction(ceil(32 * high) + 1, 32)
+    marks = row["witnesses"] + row["extra_witnesses"]
+    if len(marks) != 6 or any(not mark["stage"] for mark in marks):
+        raise ValueError(f"SLT1 visit {row['index']} missing enabled witness")
+    limits = []
+    for mark in marks:
+        before = delta(mark["pre"][-1][2], packet["base"])
+        line = floor(4 * before / period + Fraction(1, 2)) + 1
+        limits.append(constraint(mark, line, packet["base"], packet["period"]))
+    # Solve the affine constraints together in rational arithmetic.
+    clock = Clock(limits, coarse)
+    first = row["line"]
+    last = first + (row["edges"] == 2)
+    opening = 4 * delta(row["opening"][2], packet["base"]) + 2 * row["half"]
+    for line, guest in ((first, row["guest_edge"]), (last, row["last_edge"])):
+        shift = 4 * line * packet["period"] - opening
+        lo, hi = (x + shift for x in clock.at(line))
+        if not guest[0] <= lo <= hi <= guest[1]:
+            raise ValueError(f"SLT1 visit {row['index']} excludes its independent BANK fit")
+
+
+def check_paired_plan(packet, row):
+    profile = packet["profile"]
+    cadence = PAIRED_CADENCES[(profile - 0x176) // 2]
+    single = profile >= 0x17C
+    count = (3 * PAIRED_STEPS + (0 if single else PAIRED_STEPS) + 3) * 2
+    if (packet["expected"], packet["horizontal"], packet["leap"]) != (count, cadence, cadence << 16 | cadence):
+        raise ValueError("SLT1 paired scope changed row count or horizontal divider")
+    cell = count - 1 - row["index"] if profile & 1 else row["index"]
+    if cell < 6 * PAIRED_STEPS:
+        edges, pair = (1, 2) if single else (2, 8)
+        arm, mode = 2 + cell % 3, 1 - cell // 3 % 2
+    else:
+        index = cell - 6 * PAIRED_STEPS
+        arm, mode = (2 if not single and index < 2 * PAIRED_STEPS else 2 + cell % 3), 1 - index % 2
+        edges, pair = (1, 2) if not single and index < 2 * PAIRED_STEPS else (0, 0)
+    if (row["edges"], row["pair"], row["arm"], row["automatic"], row["phase"], row["cut_slot"],
+        row["shape"], row["polarity"]) != (
+            edges, pair, arm, mode, 5, 15, 2, "fall" if single and edges else "rise"):
+        raise ValueError(f"SLT1 visit {row['index']} changed order, phase, shape or first BANK polarity")
+    if mode and edges and bool(row["ri_after"] & RI_BANK) == (single or edges == 2):
+        raise ValueError(f"SLT1 visit {row['index']} final BANK read disagrees with the projected edge")
+
+
+def paired_comparisons(packets):
+    """Match only intersecting BANK brackets for the same physical fixture."""
+    cells = defaultdict(list)
+    prefixes = defaultdict(list)
+    for packet in packets:
+        if packet["version"] != 3:
+            continue
+        for row in packet["rows"]:
+            if row["flags"] or not row["complete"]:
+                continue
+            kind, edge = paired_coordinates(packet, row)
+            fixture = packet["horizontal"], row["edges"], row["arm"], kind
+            visit = dict(profile=packet["profile"], index=row["index"], edge=edge,
+                         mode=row["automatic"], first=row["guest_edge"], excess=row["excess"],
+                         expected=row["expected"])
+            cells[fixture].append(visit)
+            if kind == "prefix":
+                prefixes[packet["horizontal"], row["automatic"]].append(visit)
+
+    paired = []
+    for (horizontal, edges, arm, kind), visits in sorted(cells.items()):
+        for a in (visit for visit in visits if visit["mode"]):
+            for b in (visit for visit in visits if not visit["mode"]):
+                if not overlap(a["edge"], b["edge"]) or (edges == 2 and not overlap(a["first"], b["first"])):
+                    continue
+                if kind == "quiet":
+                    continue
+                pair = dict(horizontal=horizontal, kind=kind, edges=edges, arm=arm,
+                            enabled=a, paused=b)
+                if edges == 2:
+                    pair["matched_prefix_excess"] = [
+                        sorted({q["excess"] for q in prefixes[horizontal, subject["mode"]]
+                                if overlap(q["first"], subject["first"])})
+                        for subject in (a, b)
+                    ]
+                paired.append(pair)
+    return paired
+
+
 def check(packet):
     coverage = slp.check(packet)
     wrong = Counter()
     holdouts = []
     for row in packet["rows"]:
-        decision = mixed_expected(packet, row) if packet["version"] == 2 else expected(packet, row)
+        if packet["version"] == 3:
+            decision = paired_expected(packet, row)
+            check_paired_plan(packet, row)
+            if "extra_witnesses" in row:
+                check_paired_witnesses(packet, row)
+        elif packet["version"] == 2:
+            decision = mixed_expected(packet, row)
+        else:
+            decision = expected(packet, row)
         if decision != row["expected"]:
             raise ValueError(f"SLT1 visit {row['index']} guest/host grade differs")
-        if packet["version"] == 2 and decision >= 0:
+        if packet["version"] >= 2 and decision >= 0:
             opening, half = row["opening"][2], row["opening_half"]
             if ((row["terminal"] - opening) & 0xffffffff) != (decision - 93 + half) // 2:
                 raise ValueError(f"SLT1 visit {row['index']} terminal grade differs")
@@ -267,18 +410,24 @@ def main():
     parser.add_argument("--markers", action="store_true")
     args = parser.parse_args()
     try:
-        packets = {str(path): decode(path.read_bytes(), args.markers) for path in args.packets}
+        packets = {str(path): decode(path.read_bytes(), args.markers or args.check) for path in args.packets}
         sweeps = compare_sweeps(packets.values())
         mixed = mixed_transfer(packets.values())
+        paired = paired_comparisons(packets.values())
         for packet in packets.values():
             if args.check:
                 packet["coverage"] = check(packet)
+            if not args.markers:
+                packet.pop("training", None)
+                for row in packet["rows"]:
+                    row.pop("witnesses", None)
+                    row.pop("extra_witnesses", None)
             if not args.rows:
                 del packet["rows"]
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
-    print(json.dumps(dict(packets=packets, sweeps=sweeps, mixed_transfer=mixed), indent=2))
+    print(json.dumps(dict(packets=packets, sweeps=sweeps, mixed_transfer=mixed, paired=paired), indent=2))
     return 0
 
 

@@ -192,10 +192,10 @@ def vertices(hull, rates):
 class Clock:
     """An affine epoch and rate bounded by strict-lower, inclusive-upper intervals."""
 
-    def __init__(self, limits):
+    def __init__(self, limits, rate_limits=(None, None)):
         lower = [(n, a) for n, a, _ in limits if a is not None]
         upper = [(n, b) for n, _, b in limits if b is not None]
-        lo, hi = None, None
+        lo, hi = rate_limits
         for n, a in lower:
             for m, b in upper:
                 span = n - m

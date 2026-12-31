@@ -149,6 +149,12 @@ static bool spa_witness(struct local_bound *clock, const struct spa_clock *g,
 
 struct spa_launch { uint32_t target, line, half; int32_t lower, upper; };
 
+struct spa_bank_choice {
+    const struct spa_launch *other;
+    int64_t rate;
+    unsigned first_falls;
+};
+
 static bool spa_schedule_parity_half(struct spa_launch *p, const struct spa_clock *g, const struct spa_visit *r,
                                      const struct local_bound *clock, int64_t rate, unsigned half_age, int parity)
 {
@@ -229,11 +235,11 @@ static inline void spa_launch_guarded(struct spa_visit *r, const struct spa_cloc
         r->flags |= SCR_BAD_WORD;
 }
 
-static void spa_measure_at(struct spa_visit *r, const struct spa_clock *g,
-                           const struct spa_launch *selected, uint32_t argument)
+static void spa_measure_at_guard(struct spa_visit *r, const struct spa_clock *g,
+                                 const struct spa_launch *selected, uint32_t guard_time, uint32_t argument,
+                                 const struct spa_bank_choice *choice)
 {
     const uint32_t ri = g->ri & ~(RI_BANK | (r->automatic ? 0 : RI_ENABLE));
-    const uint32_t guard_time = selected->target - TICKS_FROM_US(500);
     /* Wait enabled for the same fresh guard and bounded pause. */
     while ((int32_t)(TICKS_READ() - guard_time) < 0) {}
 
@@ -252,11 +258,22 @@ static void spa_measure_at(struct spa_visit *r, const struct spa_clock *g,
         r->flags |= SPA_BAD_GUARD;
         return;
     }
+    if (choice) {
+        const unsigned rising = spa_line(g, r->guard.upper, choice->rate);
+        if (((selected->line - rising) & 1u) != choice->first_falls)
+            selected = choice->other;
+    }
     spa_launch_guarded(r, g, selected, argument);
     if (r->s.done && r->s.open[2] == r->target &&
         (sp != *cbi_sp_status || pi != *PI_STATUS || ((C0_CAUSE() ^ cause) & ~0x400u) ||
         ((refresh_read(0xa4300008u) ^ mi) & ~8u) || accu_refresh_devices_busy()))
         r->flags |= STROBE_CONTEXT_BAD;
+}
+
+static void spa_measure_at(struct spa_visit *r, const struct spa_clock *g,
+                           const struct spa_launch *selected, uint32_t argument)
+{
+    spa_measure_at_guard(r, g, selected, selected->target - TICKS_FROM_US(500), argument, NULL);
 }
 
 static void spa_measure(struct spa_visit *r, const struct spa_clock *g, const struct spa_launch *selected)

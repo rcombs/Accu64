@@ -235,6 +235,19 @@ static bool slp_witness(struct local_bound *clock, const struct spa_clock *g,
     return spa_witness(clock, g, m, cell + step, rate);
 }
 
+static bool slp_visit_launch(struct slp_row *r, const struct spa_clock *g, const struct spa_launch *launch,
+                              uint32_t guard_time, const struct spa_bank_choice *choice)
+{
+    r->sp[0][0] = TICKS_READ();
+    r->sp[0][1] = *cbi_sp_status;
+    r->sp[0][2] = TICKS_READ();
+    spa_measure_at_guard(&r->run, g, launch, guard_time, SCR_IMEM, choice);
+    r->sp[1][0] = TICKS_READ();
+    r->sp[1][1] = *cbi_sp_status;
+    r->sp[1][2] = TICKS_READ();
+    return !r->run.flags;
+}
+
 static bool slp_visit_begin_half(struct slp_row *r, const struct spa_clock *g, const struct local_fit *fit,
                                  struct local_bound *clock, unsigned index, int64_t rate, bool adjacent_age,
                                  unsigned half_age)
@@ -253,14 +266,7 @@ static bool slp_visit_begin_half(struct slp_row *r, const struct spa_clock *g, c
         v->flags = SCR_BAD_PHASE;
         return false;
     }
-    r->sp[0][0] = TICKS_READ();
-    r->sp[0][1] = *cbi_sp_status;
-    r->sp[0][2] = TICKS_READ();
-    spa_measure(v, g, &launch);
-    r->sp[1][0] = TICKS_READ();
-    r->sp[1][1] = *cbi_sp_status;
-    r->sp[1][2] = TICKS_READ();
-    return !v->flags;
+    return slp_visit_launch(r, g, &launch, launch.target - TICKS_FROM_US(500), NULL);
 }
 
 static bool slp_visit_begin(struct slp_row *r, const struct spa_clock *g, const struct local_fit *fit,
@@ -269,14 +275,20 @@ static bool slp_visit_begin(struct slp_row *r, const struct spa_clock *g, const 
     return slp_visit_begin_half(r, g, fit, clock, index, rate, adjacent_age, 2 * r->age);
 }
 
-static void slp_visit_end(struct slp_row *r, const struct spa_clock *g, struct local_bound *clock,
-                          unsigned index, int64_t rate, bool allow_early_close)
+static void slp_check_status(struct slp_row *r)
 {
     struct spa_visit *const v = &r->run;
     if (!cbi_halted(r->sp[0][1]) || r->sp[0][1] != r->sp[1][1] ||
         (int32_t)(v->s.open[0] - r->sp[0][2]) <= 0 ||
         (int32_t)(r->sp[1][0] - v->s.close[2]) <= 0)
         v->flags |= SCR_BAD_SETUP;
+}
+
+static void slp_visit_end(struct slp_row *r, const struct spa_clock *g, struct local_bound *clock,
+                          unsigned index, int64_t rate, bool allow_early_close)
+{
+    struct spa_visit *const v = &r->run;
+    slp_check_status(r);
 
     /* The rising guard is independent of the SP run. Its full Count
        bracket fixes the parity of every projected subsequent edge. */
