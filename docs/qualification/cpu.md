@@ -10762,3 +10762,48 @@ cached and train timing grades.
 The TAS-Mini archive `index-tag-successor-recovery-f03f6aeaee5f-scoped`
 retains the exact amended handoff, tested ROMs, raw packets,
 compact runs, pinned native comparisons and scorer replay.
+
+### CIR1 fetch position and store spacing
+
+Selectors `4` and `5` on original NTSC Expansion Pak hardware
+passed 648 exact arm timings each in reciprocal order. Every arm
+returned the same clock count in both directions. The checked
+DPC-relative opening followed the upper RI BANK bracket by 228–251
+Count, and all closing stamps fell within 608 Count of the lower
+bracket. The unselected ROM ran 264 Default visits in 127.320 ms
+and again in 116.988 ms after CST1, within the 200 ms budget.
+
+| Issuer | Single I excess | Single D excess | Adjacent D pair | Spaced D pair |
+| --- | ---: | ---: | ---: | ---: |
+| Uncached RDRAM | 6 | 6 | 12 | 12 |
+| SP DMEM | 6 | 3 | 9 | 6 |
+| Warm cached RDRAM | 6 | 5 | 10 | 10 |
+
+Each single-operation excess is identical at all four tested PCs.
+The preconditioned RDRAM row crossing adds nine clocks to each arm
+and retains the six-clock I and D excesses. In both SP banks the
+guarded SW adds 18 clocks to the ALU sham at every tested distance.
+With zero intervening instructions the I and D excesses are both
+zero. With one, two or four intervening instructions they return
+to six and three clocks, as in the store-free controls.
+
+Both pinned native engines complete all 648 arm timings on both
+qualified ROMs with passing functional guards and 246 timing
+misses per sweep. They reproduce the row-crossing cost and the
+uncached I excess. Their single uncached D excess is three clocks
+at all four positions, and their adjacent and spaced D pair
+excesses are nine and six. With one instruction between SW and
+CACHE, both native engines still report an excess of −1 for both
+I and D. The physical console has recovered the full isolated
+excess at that spacing.
+
+The guest grades exact total CPU clocks and phase-specific sham
+costs. The internal Count taps and actual grant and tag recovery
+events remain observational. Each reciprocal scorer replay rejects
+48 uncached D arms given the native D cost, 24 erased row-crossing
+costs, 24 absent adjacent SW overlaps, and 72 overlaps prolonged to
+the separated slots. In each compact dispatch the same mutations
+are rejected in 14, 8, 8, and 16 visits. Legacy CIR1 and CST1
+selectors retain their prior grades.
+
+[Scoped evidence, native receipts and production scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/tag-recovery-grant-spacing-04dcae3d2945-scoped/README.md>)
