@@ -2298,6 +2298,49 @@ instruction sequence.
 
 [Fixture and decoder](../memory-map.md#store-train-during-sp-fetch)
 
+### RIP1 store placement and load use
+
+Each reciprocal direct-SummerCart64 cold boot passed 1,554 visits.
+All 84 fixed-phase cohorts shared a rising RI BANK age bracket.
+The guarded DPC origin and Count halves give exact opening-to-close
+CPU clocks. The single Count taps retain two-clock apertures.
+
+| Matched placement or dependency | First affected cut | Signed CPU clocks |
+| --- | --- | ---: |
+| Leading DMEM store versus sham | After SW, before LW | +4 |
+| Leading mapped store versus sham | After SW, before LW | +10 |
+| Leading DMEM or mapped store versus sham | After the LW | +6 or +12 |
+| Each later DMEM store | Immediately after its slot, then next cut | +4, then +3 |
+| Each later mapped store | Immediately after its slot, then next cut | +10, then +9 |
+| Immediate consumer versus independent | After the first ALU slot | +3 |
+| Consumer after one or two intervening slots | At and after the consumer | 0 |
+
+The three mapped leading addresses give identical timing at every
+cut in the placement grid. The same-word arm alone changes the
+LW result. The mapped-versus-DMEM difference starts before the LW.
+The immediate-consumer excess persists in elapsed time for the
+sham, DMEM lead and same-word mapped lead. The later consumer
+variants still return the expected data. The common ordered
+mapped read returns 36 CPU clocks after its own opening tap.
+These apertures locate the CPU-visible differences while leaving
+the internal grant and publication edges unresolved.
+
+The production grader rejects pricing the mapped lead as DMEM
+before the LW on 90/90 visits and moving the same-word mapped LW
+three clocks earlier on 318/318. Pricing a mapped tail as DMEM
+fails 456/456, and omitting the extra immediate tail clock fails
+324/324. Omitting the immediate consumer cost fails 108/108 and
+charging delayed consumers fails 162/162. All 1,554 visits detect
+a two-Count late post-read. Stale same-word data and a missing
+second tail value produce exact failures on 318/318 and 324/324
+visits respectively. Both reciprocal packets were challenged.
+
+The same build passed both 2,160-visit STL1 selectors and all
+288 arms of the original SRT1 row. The established grades were
+used for those holdouts.
+
+[Fixture and decoder](../memory-map.md#mapped-read-with-a-store-prefix)
+
 ### SRT1 installed RDRAM turnaround
 
 [SRT1](../memory-map.md#installed-rdram-store-to-load-turnaround)
