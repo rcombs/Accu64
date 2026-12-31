@@ -5875,3 +5875,35 @@ configuration. The final ordinary and +160-byte relocated variants
 both pass the decoder and the in-ROM limit on every crossing arm.
 
 [Exact ROMs and matched UIF1 packets](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-incoming-port-turnaround-cc44919b2a04-scoped/README.md#uif1-crossing-layout-control>)
+
+## SPO1 halted SP opcode fetch with idle VI and DPC state
+
+Both [#1457 reciprocal selectors](../memory-map.md#halted-sp-opcode-fetch-with-idle-vi-and-dpc-state)
+passed all 192 visits on independent NTSC Expansion Pak direct boots.
+In both SP banks, the added 16 ALU instructions cost exactly 480 CPU
+clocks in all four states. The short sham took 302, 304, and 303 clocks
+by opening Count phase and the long sham took 782, 784, and 783.
+Replacing one slot with `SW` added 4 and 3 clocks respectively. It
+changed the sink word and preserved its neighbors.
+
+The active VI brackets stayed within beam positions 8 through 22,
+before the visible window at 68. Frozen DPC stayed at command-buffer
+offset `0xf8` with the end at `0x240`. The status was `0x162` in both
+snapshots. That status includes DMA busy while the mapped range
+remains pending. The earlier 64-byte list reached its end during
+frozen initialization and could not establish the required condition.
+
+Ares `3ce568116c7d` measured 336 clocks for the same 16 instructions
+during vertical blank and DPC freeze, and 480 in both stopped-VI
+controls. Mupen64Plus `0f8f4cdbea37` measured 176 clocks with programmed
+`H_START`, during vertical blank, and during DPC freeze, and 480 in
+the zero-`H_START` control. Both source-pinned rebuilds satisfied the
+captured endpoint and phase checks. The frozen DPC buffer and pipeline
+busy counters remain diagnostic. The scope establishes stable command
+position in the witnessed states and leaves exact arbitration slots
+and active transfers to separate fixtures.
+
+STL1 #1494 `0x0d/0x0e` passed both 2,160-visit holdouts. The compact
+parameter-zero #1457 row reported MATCH in 15,810.579 ms.
+
+[Scoped receipts and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-fetch-idle-owner-a53027066048-scoped/README.md>)
