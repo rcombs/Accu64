@@ -76,4 +76,8 @@ slp_ops:
     xor     $t1,$t0,$zero
     sw      $t0,SLP_DEST($t2)
     sw      $t1,SLP_DEST($t2)
+    /* The warmed caller already publishes t9 in SCR_SEED. */
+    .globl slp_suffix_tap
+slp_suffix_tap:
+    mfc0    $t9,$9
     .set pop

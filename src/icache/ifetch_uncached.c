@@ -482,6 +482,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_sp_train.inc"
 #include "ifetch_sp_slip.inc"
 #include "ifetch_sp_two_edge.inc"
+#include "ifetch_sp_mixed_return.inc"
 #include "ifetch_sp_incoming.inc"
 #include "ifetch_dmem_copy.inc"
 
@@ -503,6 +504,10 @@ static void test(struct accu_result *result)
     }
     if (parameter >= SLP_FORWARD && parameter <= SLP_SHIFT_REVERSE) {
         slp_run(result, parameter);
+        return;
+    }
+    if (parameter >= SLM_FORWARD && parameter <= SLM_ALT_REVERSE) {
+        slm_run(result, parameter);
         return;
     }
     if (parameter >= SLT_FORWARD && parameter <= SLT_PREFIX_REVERSE) {
@@ -748,6 +753,9 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SLT_ALT_FORWARD, SLT_ALT_REVERSE, 1, "SLT1 two-edge cuts at H_SYNC 2047"},
     {SLT_HOLD_FORWARD, SLT_HOLD_REVERSE, 1, "SLT1 four-, sixteen- and 256-edge holdouts"},
     {SLT_PREFIX_FORWARD, SLT_PREFIX_REVERSE, 1, "SLT1 equal prefixes before the second-edge data access"},
+    {SLM_FORWARD, SLM_REVERSE, 1, "SLT1 mixed second-edge return and quiet suffix"},
+    {SLM_SINGLE_FORWARD, SLM_SINGLE_REVERSE, 1, "SLT1 translated single-edge return"},
+    {SLM_ALT_FORWARD, SLM_ALT_REVERSE, 1, "SLT1 alternate mixed return"},
     {CPD_FORWARD, CPD_REVERSE, 1, "CPD1 cartridge-to-DMEM pipeline, equal prefixes and repeated calls"},
     {CCR_FORWARD, CCR_REVERSE, 1, "CCR1 consecutive Count returns from halted SP memory"},
     {SCE_FORWARD, SCE_REVERSE, 1, "SCE1 Count consumers and independent elapsed time from DMEM"},

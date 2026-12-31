@@ -235,8 +235,9 @@ static bool slp_witness(struct local_bound *clock, const struct spa_clock *g,
     return spa_witness(clock, g, m, cell + step, rate);
 }
 
-static bool slp_visit_begin(struct slp_row *r, const struct spa_clock *g, const struct local_fit *fit,
-                            struct local_bound *clock, unsigned index, int64_t rate, bool adjacent_age)
+static bool slp_visit_begin_half(struct slp_row *r, const struct spa_clock *g, const struct local_fit *fit,
+                                 struct local_bound *clock, unsigned index, int64_t rate, bool adjacent_age,
+                                 unsigned half_age)
 {
     struct spa_visit *const v = &r->run;
     *clock = local_project(fit, spa_line(g, TICKS_READ(), rate));
@@ -247,8 +248,8 @@ static bool slp_visit_begin(struct slp_row *r, const struct spa_clock *g, const 
         }
 
     struct spa_launch launch;
-    if (!spa_schedule_parity(&launch, g, v, clock, rate, r->age, r->parity) &&
-        !(adjacent_age && spa_schedule_parity(&launch, g, v, clock, rate, r->age + 1, r->parity))) {
+    if (!spa_schedule_parity_half(&launch, g, v, clock, rate, half_age, r->parity) &&
+        !(adjacent_age && spa_schedule_parity_half(&launch, g, v, clock, rate, half_age + 2, r->parity))) {
         v->flags = SCR_BAD_PHASE;
         return false;
     }
@@ -260,6 +261,12 @@ static bool slp_visit_begin(struct slp_row *r, const struct spa_clock *g, const 
     r->sp[1][1] = *cbi_sp_status;
     r->sp[1][2] = TICKS_READ();
     return !v->flags;
+}
+
+static bool slp_visit_begin(struct slp_row *r, const struct spa_clock *g, const struct local_fit *fit,
+                            struct local_bound *clock, unsigned index, int64_t rate, bool adjacent_age)
+{
+    return slp_visit_begin_half(r, g, fit, clock, index, rate, adjacent_age, 2 * r->age);
 }
 
 static void slp_visit_end(struct slp_row *r, const struct spa_clock *g, struct local_bound *clock,

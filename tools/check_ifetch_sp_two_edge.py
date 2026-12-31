@@ -13,6 +13,7 @@ import check_ifetch_sp_slip as slp
 from check_ifetch_sp_pause_aperture import LAUNCH_BIAS, predict_excess
 
 PROFILES = range(0x148, 0x150)
+MIXED_RETURN_PROFILES = range(0x160, 0x166)
 # Eight entry words, eleven 32-word pairs, ten tail words and two guards.
 IMAGE_WORDS = 8 + 11 * 32 + 10
 CLOCK_OFFSET = slp.HEADER.size + slp.META.size + (IMAGE_WORDS + 2 + 8) * 4
@@ -26,7 +27,8 @@ def decode(data, include_markers=False):
     if len(data) < ROWS_OFFSET:
         raise ValueError("Truncated SLT1 packet")
     magic, version, profile, flags, _, elapsed, *restored = slp.HEADER.unpack_from(data)
-    if (magic, version) != (0x534C5431, 1) or profile not in PROFILES:
+    if magic != 0x534C5431 or not (version == 1 and profile in PROFILES or
+                                    version == 2 and profile in MIXED_RETURN_PROFILES):
         raise ValueError("Incorrect SLT1 header")
     if box and (box["id"], box["parameter"], box["raw_magic"]) != (slp.ID, profile, "SLT1"):
         raise ValueError("Incorrect SLT1 mailbox")
@@ -46,7 +48,7 @@ def decode(data, include_markers=False):
         row.update(arm=arm, pair=pair, cut_slot=slot, shape=shape, started=started,
                    checksum=checksum, quiet=quiet, excess=row["clocks"] - quiet)
         rows.append(row)
-    packet = dict(box=box, profile=profile, flags=flags, elapsed=elapsed, restored=restored,
+    packet = dict(box=box, version=version, profile=profile, flags=flags, elapsed=elapsed, restored=restored,
                   horizontal=h, leap=leap, period=period, ri=ri, base=base, origin=origin,
                   trained=trained, clock_flags=clock_flags, rates=rates, complete=complete,
                   expected=expected, restored_bytes=restored_bytes, saved=saved, rows=rows)
@@ -150,14 +152,63 @@ def expected(packet, row):
     return -1
 
 
+def mixed_expected(packet, row):
+    quiet = row["quiet"]
+    first = row["guest_edge"]
+    if first[0] > 2 * quiet + 8:
+        return quiet
+    if packet["horizontal"] != 3093:
+        return -1
+
+    offset = 1800 * row["pair"]
+    subject = tuple(edge - offset for edge in row["last_edge"])
+    falling = (row["line"] + row["edges"] - 1 - row["rise"]) & 1
+
+    def inside(edge, lo, hi):
+        return lo <= edge[0] <= edge[1] <= hi
+
+    arm, slot, shape = row["arm"], row["cut_slot"], row["shape"]
+    if row["edges"] == 1:
+        if subject[1] < 1000 and inside(first, 3908, 3921):
+            return quiet
+        if row["automatic"]:
+            if slot == 15 and shape == 2 and inside(subject, 1436, 1440) and (arm != 3 or not falling):
+                return quiet + (0 if arm == 3 else 3)
+            if shape == 0 and subject[1] <= 1433:
+                return quiet
+        return -1
+    if row["edges"] != 2:
+        return -1
+    if shape == 0 and row["automatic"] and first[1] <= 3916 and subject[1] <= 1430:
+        return quiet
+    if not inside(first, 3915, 3921):
+        return -1
+    if slot == 17 and shape == 2 and arm == 2 and row["automatic"] and inside(subject, 1433, 1438):
+        return quiet + 3
+    if row["automatic"] and slot == 15 and shape == 2 and inside(subject, 1433, 1438):
+        return quiet + (0 if arm == 3 else 3)
+    if row["automatic"] and slot == 14:
+        if shape == 0 and arm != 1 and inside(subject, 1431, 1434):
+            return quiet
+        if shape == 2 and arm == 3 and inside(subject, 1431, 1438):
+            return quiet
+    return -1
+
+
 def check(packet):
     coverage = slp.check(packet)
     wrong = Counter()
     holdouts = []
     for row in packet["rows"]:
-        decision = expected(packet, row)
+        decision = mixed_expected(packet, row) if packet["version"] == 2 else expected(packet, row)
         if decision != row["expected"]:
             raise ValueError(f"SLT1 visit {row['index']} guest/host grade differs")
+        if packet["version"] == 2 and decision >= 0:
+            opening, half = row["opening"][2], row["opening_half"]
+            if ((row["terminal"] - opening) & 0xffffffff) != (decision - 93 + half) // 2:
+                raise ValueError(f"SLT1 visit {row['index']} terminal grade differs")
+            if row["shape"] >= 2 and ((row["interior"][1] - opening) & 0xffffffff) != (decision - 213 + half) // 2:
+                raise ValueError(f"SLT1 visit {row['index']} quiet suffix grade differs")
         if decision >= 0 and row["excess"]:
             wrong["lossless_fetch"] += 1
         if decision >= 0 and row["reset_expected"] >= 0 and row["reset_expected"] != decision:
@@ -190,11 +241,12 @@ def compare_sweeps(packets):
     for packet in packets:
         for row in packet["rows"]:
             if row["cut_slot"] and row["edges"] == 2 and row["automatic"] and row["arm"]:
-                key = (packet["horizontal"], row["phase"], row["parity"], row["age"], row["cut_slot"])
+                key = (packet["horizontal"], row["phase"], row["parity"], row["age"], row["cut_slot"],
+                       row["shape"], row["pair"])
                 cells[key].append(row)
 
     report = []
-    for (cadence, phase, parity, age, cut), rows in sorted(cells.items()):
+    for (cadence, phase, parity, age, cut, shape, pair), rows in sorted(cells.items()):
         times = defaultdict(lambda: defaultdict(set))
         for row in rows:
             if any(other["arm"] == 2 and row["polarity"] == other["polarity"] and
@@ -202,7 +254,7 @@ def compare_sweeps(packets):
                    overlap(row["last_edge"], other["last_edge"]) for other in rows):
                 times[row["polarity"]][row["arm"]].add(row["excess"])
         for polarity, matched in sorted(times.items()):
-            report.append(dict(cadence=cadence, phase=phase, parity=parity, polarity=polarity, age=age, cut=cut,
+            report.append(dict(cadence=cadence, phase=phase, parity=parity, polarity=polarity, age=age, cut=cut, shape=shape, pair=pair,
                                excess={arm: sorted(outcomes) for arm, outcomes in sorted(matched.items())}))
     return report
 

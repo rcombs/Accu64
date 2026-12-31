@@ -149,8 +149,8 @@ static bool spa_witness(struct local_bound *clock, const struct spa_clock *g,
 
 struct spa_launch { uint32_t target, line, half; int32_t lower, upper; };
 
-static bool spa_schedule_parity(struct spa_launch *p, const struct spa_clock *g, const struct spa_visit *r,
-                                const struct local_bound *clock, int64_t rate, unsigned age, int parity)
+static bool spa_schedule_parity_half(struct spa_launch *p, const struct spa_clock *g, const struct spa_visit *r,
+                                     const struct local_bound *clock, int64_t rate, unsigned half_age, int parity)
 {
     unsigned line = spa_line(g, TICKS_READ(), rate) + 1;
     for (unsigned i = 0; i < SPA_FORECAST; ++i, ++line) {
@@ -159,7 +159,7 @@ static bool spa_schedule_parity(struct spa_launch *p, const struct spa_clock *g,
         if (e.lo == INT32_MIN || e.hi == INT32_MAX || e.lo > e.hi)
             return false;
         const int64_t base = INT64_C(4) * line * g->period;
-        const uint32_t opening = (base + e.lo + (e.hi - e.lo + 2) / 2) / 2 - age;
+        const uint32_t opening = (base + e.lo + (e.hi - e.lo + 2) / 2 - half_age) / 2;
         const uint32_t target = g->base + opening / 2;
         const unsigned half = opening & 1u;
         if ((int32_t)(target - TICKS_READ()) >= (int32_t)TICKS_FROM_US(500) &&
@@ -170,6 +170,12 @@ static bool spa_schedule_parity(struct spa_launch *p, const struct spa_clock *g,
         }
     }
     return false;
+}
+
+static bool spa_schedule_parity(struct spa_launch *p, const struct spa_clock *g, const struct spa_visit *r,
+                                const struct local_bound *clock, int64_t rate, unsigned age, int parity)
+{
+    return spa_schedule_parity_half(p, g, r, clock, rate, 2 * age, parity);
 }
 
 static bool spa_schedule(struct spa_launch *p, const struct spa_clock *g, const struct spa_visit *r,

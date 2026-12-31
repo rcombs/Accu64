@@ -13,7 +13,9 @@ enum {
     SLT_IMAGE_WORDS = 8 + SLT_PAIRS * SLT_PAIR_STRIDE + 10,
     SLT_DISPLACED = SLP_DEPENDENT + 1, SLT_STORE_SHAM, SLT_FORMS,
 };
-enum { SLT_CHAIN, SLT_ORIGINAL };
+enum { SLT_CHAIN, SLT_ORIGINAL, SLT_SUFFIX, SLT_TAPPED };
+enum { SLT_SUFFIX_WORDS = 12 };
+extern const uint32_t slp_suffix_tap[];
 enum { SLT_AGES = 5, SLT_CUTS = 6, SLT_SWEEP = SLT_FORMS * SLT_AGES * SLT_CUTS };
 static const unsigned slt_cuts[SLT_CUTS] = {12, 13, 14, 15, 16, 17};
 static const unsigned slt_prefix_cuts[SLT_CUTS] = {7, 8, 9, 10, 12, 13};
@@ -182,7 +184,13 @@ static void slt_stage(struct slt_row *r, uint32_t image[SLT_IMAGE_WORDS])
             } else if (r->arm == SLT_STORE_SHAM) {
                 subject[3] = slp_long_trip[3];
             }
-            memcpy(words + r->slot, slp_tail, tail * sizeof *image);
+            uint32_t *const cut = words + r->slot;
+            const unsigned suffix = r->shape >= SLT_SUFFIX ? SLT_SUFFIX_WORDS : 0;
+            for (unsigned i = 0; i < suffix; ++i)
+                cut[i] = slp_long_trip[6];
+            if (r->shape == SLT_TAPPED)
+                cut[0] = *slp_suffix_tap;
+            memcpy(cut + suffix, slp_tail, tail * sizeof *image);
             break;
         }
         if (pair == pairs - 1)
@@ -245,7 +253,8 @@ static int slt_quiet(const struct slt_row *r)
         if (r->slot >= slt_after_store(r) && r->arm != SLT_STORE_SHAM)
             data += 3;
     }
-    return 542 + 30 * r->visit.cut + data + smt_launch_bias(r->visit.run.phase);
+    const unsigned suffix = r->shape >= SLT_SUFFIX ? SLT_SUFFIX_WORDS : 0;
+    return 542 + 30 * (r->visit.cut + suffix) + data + smt_launch_bias(r->visit.run.phase);
 }
 
 static int slt_expected(struct slt_row *r, const struct spa_clock *g)
