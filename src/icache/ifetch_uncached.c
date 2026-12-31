@@ -459,6 +459,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_count_reset.inc"
 #include "ifetch_count_consecutive.inc"
 #include "ifetch_count_epoch_edge.inc"
+#include "ifetch_posted_opcode.inc"
 #include "ifetch_count_branch.inc"
 #include "ifetch_count_store.inc"
 #include "ifetch_count_two_stores.inc"
@@ -498,6 +499,10 @@ static void test(struct accu_result *result)
     }
 
     const unsigned parameter = accu_test_argument();
+    if (parameter >= SOA_FORWARD && parameter <= SOA_CUT_REVERSE) {
+        soa_run(result, parameter);
+        return;
+    }
     if (parameter >= SIP_IMEM_FORWARD && parameter <= SIP_PAUSE_DMEM_REVERSE) {
         sip_run(result, parameter);
         return;
@@ -769,6 +774,10 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SCE_LINE_FORWARD, SCE_LINE_REVERSE, 1, "SCE1 control writes across a neighboring fetch line"},
     {SCE_BANK_FORWARD, SCE_BANK_REVERSE, 1, "SCE1 control writes in a second RDRAM bank"},
     {SCE_ALIAS_FORWARD, SCE_ALIAS_REVERSE, 1, "SCE1 control writes at the warmed cached alias"},
+    {SOA_FORWARD, SOA_REVERSE, 1, "SOA1 posted store position in uncached RDRAM instruction fetches"},
+    {SOA_HOT_FORWARD, SOA_HOT_REVERSE, 1, "SOA1 posted store position at the warmed alias"},
+    {SOA_SINK_FORWARD, SOA_SINK_REVERSE, 1, "SOA1 store destinations, paired stores and width"},
+    {SOA_CUT_FORWARD, SOA_CUT_REVERSE, 1, "SOA1 equal-prefix store and instruction cuts"},
 };
 
 static const struct accu_parameters parameters_1457 = {

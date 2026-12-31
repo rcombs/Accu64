@@ -218,10 +218,9 @@ static int sce_close(const struct sce_row *r)
     return sce_clocks(s->open, 2, s->close, 0);
 }
 
-static void sce_observe(struct sce_row *r, uintptr_t target)
+static void sce_observe_seed(struct sce_row *r, uintptr_t target, uint32_t seed)
 {
     struct scr_row *const w = &r->scr;
-    const bool repeat = r->consumer == SCE_REPEAT;
     C0_WRITE_COMPARE(CCR_COMPARE_IDLE);
     scr_write_count(SCR_OLD_COUNT);
     if (!accu_rdp_entry_phase(&w->origin)) {
@@ -229,8 +228,7 @@ static void sce_observe(struct sce_row *r, uintptr_t target)
         return;
     }
     memset(&SCE_LIVE, 0, sizeof SCE_LIVE);
-    SCE_LIVE.scr.sample.seed = w->mode == SCE_COMPARE ? CCR_COMPARE_WRITTEN :
-                                repeat ? 0 : SCR_NEW_COUNT;
+    SCE_LIVE.scr.sample.seed = seed;
     ((void (*)(struct scr_live *, uintptr_t, uint32_t, unsigned))SCR_RUNNER)
         (&SCE_LIVE.scr, target, w->origin, w->phase);
     w->s = SCE_LIVE.scr.sample;
@@ -272,6 +270,13 @@ static void sce_observe(struct sce_row *r, uintptr_t target)
     }
 }
 
+static void sce_observe(struct sce_row *r, uintptr_t target)
+{
+    const uint32_t seed = r->scr.mode == SCE_COMPARE ? CCR_COMPARE_WRITTEN :
+                          r->consumer == SCE_REPEAT ? 0 : SCR_NEW_COUNT;
+    sce_observe_seed(r, target, seed);
+}
+
 static void sce_check_image(struct scr_row *w, uintptr_t target, const uint32_t *code)
 {
     const volatile uint32_t *const body = (void *)(target | 0x20000000u);
@@ -305,6 +310,20 @@ static void sce_measure(struct sce_row *r)
     sce_check_image(w, target, code);
 }
 
+static void sce_restore_count(const uint32_t original[3], uint32_t restored[3])
+{
+    C0_WRITE_COMPARE(original[1]);
+    if (original[2] & SCR_TIMER) {
+        scr_write_count(original[1] - 64);
+        const unsigned start = C0_COUNT();
+        while (!(C0_CAUSE() & SCR_TIMER) && C0_COUNT() - start < 128) {}
+    }
+    scr_write_count(original[0]);
+    restored[0] = C0_COUNT();
+    restored[1] = C0_COMPARE();
+    restored[2] = C0_CAUSE();
+}
+
 static void sce_restore(void)
 {
     struct sce_packet *const p = &SCE_PACKET;
@@ -326,16 +345,7 @@ static void sce_restore(void)
     accu_probe_restore_rdp_sp_video();
     const volatile struct accu_ipl3_count *const boot = (void *)ACCU_IPL3_COUNT_ADDRESS;
     p->boot[1] = boot->after_reset;
-    C0_WRITE_COMPARE(p->original[1]);
-    if (p->original[2] & SCR_TIMER) {
-        scr_write_count(p->original[1] - 64);
-        const unsigned start = C0_COUNT();
-        while (!(C0_CAUSE() & SCR_TIMER) && C0_COUNT() - start < 128) {}
-    }
-    scr_write_count(p->original[0]);
-    p->restored[0] = C0_COUNT();
-    p->restored[1] = C0_COMPARE();
-    p->restored[2] = C0_CAUSE();
+    sce_restore_count(p->original, p->restored);
 }
 
 static int sce_expected_close(const struct sce_row *r, bool writes_count)

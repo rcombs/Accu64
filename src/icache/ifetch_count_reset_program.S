@@ -379,4 +379,15 @@ sce_pad_end:
     jr      $ra
      sw     $t4,24($a0)
     .org sce_image+SCE_RUN_BYTES-SCR_RUN_BYTES
+
+    .globl soa_ops
+soa_ops:
+    or      $v0,$s6,$zero
+    mfc0    $v0,$15
+    sw      $s6,0($s3)
+    sd      $s6,0($s3)
+    sw      $s0,8($s3)
+    sw      $s0,0($s3)
+    jr      $ra
+    ori     $a1,$zero,SCR_TAG
     .set pop
