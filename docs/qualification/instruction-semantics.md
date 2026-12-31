@@ -171,3 +171,29 @@ Archive `cpu-privilege-bits-8830e13fa5ae` retains the ROM and ELF, selected
 scope ROMs, raw/mailbox packets, complete reports, firmware/setup receipts,
 source and commit bundle, and build/host logs. Full-suite qualification and
 merging are delegated to the shared merge queue.
+## Cause.CE lifetime
+
+[#4083 CCE1](../instruction-semantics.md#causece-lifetime) passed
+all 96 visits and 3,180 checks per run on two reciprocal direct
+SummerCart64 boots. Default uses the same coverage and passed its
+unselected USB preflight in 47.58 ms.
+
+Both unit numbers survive ERET, integer execution, an enabled COP1
+transfer and attempts to write Cause.CE. A second coprocessor-unusable
+exception replaces the previous number. BREAK and SYSCALL clear CE
+in these controlled visits. The scorer rejects an ERET or integer
+clear in 72 visits, a CE update on an enabled COP1 transfer in 36,
+and a writable CE field in 48. It rejects failure to re-latch at
+the second coprocessor-unusable exception or SYSCALL in 24 visits
+each. EPC, BD, exception order and all return markers also grade
+exactly. Incoming CE is recorded, and the no-fault path compares
+later samples with its actual opening bits.
+
+The a907, m910 and m926 builds match the controlled transitions.
+Both console boots have incoming Cause zero. Ares has incoming
+`0x80000000` (BD set, CE0), and both Mupen builds have incoming
+`0x10000000` (CE1). These differences precede the first controlled
+instruction. The test leaves their boot or pre-test origin open.
+
+The scope archive is indexed by
+`cause-ce-return-lifetime-3240d1573178-scoped`.

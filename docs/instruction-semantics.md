@@ -533,12 +533,47 @@ the caller's TLB register state, Wired and LLAddr, with scored readbacks.
 | 2244 | Canonical-low versus full-width TLB matches with identical low addresses in kernel, supervisor, user and reserved KSU=3 modes, with all address-extension bits clear. |
 | 2245 | User32 load/store TLB misses and misalignment faults with non-sign-extended operands: distinguish the BadVAddr latch from the Context, XContext and EntryHi VPN fields. |
 | 2246 | Cached and uncached mapped fetch through a full-width JR target with KX clear/set, with exact target markers and immutable code-page guards. |
+| 4083 | Cause.CE after controlled COP1/COP2-unusable faults, exception return, independent integer and COP1 instructions, and a Cause write. |
 
 The shared fixture initializes COP1 in kernel mode, enters the requested mode
 through ERET, and enables CU1 before inspecting FCSR after a fault. Mapped
 programs exit with a checked SYSCALL. All guest memory accesses use explicitly
 installed mappings. No user-mode fixture accesses a kernel stack or report
 buffer before exception recovery.
+
+### Cause.CE lifetime
+
+**#4083 CCE1** runs from a fixed, warmed KSEG0 image with interrupt delivery
+masked. A COP1- or COP2-unusable exception seeds CE, either directly or in
+a branch delay slot. BREAK and a no-fault path are controls. The handler
+records Cause, EPC and Status before enabling COP1 and returning to the
+same address for each first-fault treatment. The first instruction there
+is a Cause read, an unrelated integer operation, or an enabled COP1
+transfer. With either successor, a second instruction reads Cause.
+
+The test checks CE after ERET, later integer and COP1 instructions and
+a Cause write that attempts to set CE to 3 while toggling software IP.
+A sham occupies the same write slot. A subsequent coprocessor-unusable
+exception replaces CE with its own unit number. On the tested VR4300,
+BREAK and SYSCALL set CE to zero. The ROM verifies both frames, the
+actual EPC and BD, EXL, the software IP change, and the return markers.
+Cleanup restores EPC, the vector, Status and writable software IP.
+Raw incoming Cause, including external pending interrupt bits, remains
+diagnostic. The no-fault control checks retention relative to its own
+opening sample.
+
+Default and selectors `01` and `02` run all 96 visits. Selector `02`
+reverses the complete order. This check is independent of #2683's
+PI interrupt timing. The [VR4300 User's Manual §§6.3.6–7 and 6.4.10–12](https://hack64.net/docs/VR43XX.pdf#page=171)
+defines the frame and software pending bits. The CE actions outside
+a coprocessor-unusable frame are measured silicon behavior.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cause-ce.z64 4083 01
+python3 -B tools/check_cause_ce_lifetime.py mailbox.bin
+```
+
+[Original-console and native qualification](qualification/instruction-semantics.md#causece-lifetime)
 
 ### Upper address bits in 32-bit modes
 
