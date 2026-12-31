@@ -2619,6 +2619,42 @@ consecutive returns and later tap are checked individually.
 python3 -B tools/check_ifetch_count_epoch_edge.py --check --rows mailbox.bin
 ```
 
+#### Uncached instruction-word replacement
+
+Cold #1457 selectors `180/181` run SIL1 in opposite orders. One
+aligned SW in an uncached RDRAM body replaces the immediate of a
+later `ORI v0, zero, tag`. The target is one through five instructions
+after the store. Both tag directions and both store placements
+within an 8-byte pair use the same fixed-length body and return.
+The store and its target stay on the same RDRAM row.
+
+The first control writes the replacement to a disjoint word at the
+same alignment on that row. The second uses the disjoint store with
+the new tag preinstalled in the instruction stream. The controls
+give independent old-tag and new-tag readouts. The ROM keeps the
+executed tag and verifies the entire instruction image and disjoint
+region after the store drains. It checks both neighbors of each
+destination as part of those images.
+
+SIL1 uses the fixed SCE1 caller, its rising RI BANK bracket, and a
+same-row uncached prime after warming the caller and scratch state.
+It sweeps all six DPC-relative Count opening residues and captures
+the independent idle DPC and Count closure around the unchanged
+return. The preparation installs the code and invalidates the cached
+alias before the shot. The store executes inside the uncached body
+and the caller drains it after closing the timed interval.
+
+In both store placements the patched body executes the old tag for
+distances one and two and the replacement for distances three through
+five. The uncached backing word contains the replacement at every
+distance. Each control and patch takes exactly 645 CPU clocks minus
+the opening phase modulo three.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 latch.z64 1457 180
+python3 -B tools/check_ifetch_instruction_latch.py --check --rows mailbox.bin
+```
+
 #### Uncached control writes and dependent Count consumers
 
 SCE1 version 2 extends cold #1457 with four reciprocal pairs.
