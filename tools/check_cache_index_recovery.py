@@ -18,6 +18,14 @@ GROUPS = (
     "dmem-kseg1-operand", "cached-kseg1-operand", "dmem-post", "imem-post",
     "dmem-spaced", "cached-spaced", "dmem-mixed",
 )
+SPACING = (
+    "kseg1-pc1c", "kseg1-pc20", "kseg1-pc24", "kseg1-pc28", "kseg1-pair-adjacent", "kseg1-pair-spaced",
+    "dmem-pc1c", "dmem-pc20", "dmem-pc24", "dmem-pc28", "dmem-pair-adjacent", "dmem-pair-spaced",
+    "cached-pc1c", "cached-pc20", "cached-pc24", "cached-pc28", "cached-pair-adjacent", "cached-pair-spaced",
+    "dmem-post-free", "dmem-post-0", "dmem-post-1", "dmem-post-2", "dmem-post-4",
+    "imem-post-free", "imem-post-0", "imem-post-1", "imem-post-2", "imem-post-4",
+    "kseg1-row-same", "kseg1-row-cross",
+)
 BUS = (
     "control", "h_start", "v_start", "current", "sp_status", "sp_full", "sp_busy",
     "ai_status", "ai_len", "dp_status", "pi_status", "si_status", "ri",
@@ -38,22 +46,27 @@ def capture(path):
         if mailbox["id"] != 4074:
             raise ValueError("expected a #4074 mailbox")
     head = HEADER.unpack_from(raw)
-    if head[:3] != (b"CIR1", 1, ROW.size) or len(raw) != HEADER.size + head[3] * ROW.size:
+    if head[0] != b"CIR1" or head[1] not in (1, 2) or head[2] != ROW.size or len(raw) != HEADER.size + head[3] * ROW.size:
         raise ValueError("invalid CIR1 header or size")
+    groups = GROUPS if head[1] == 1 else GROUPS + SPACING
     rows = []
     pairs = {}
     for row in ROW.iter_unpack(raw[HEADER.size:]):
         group, data, active, flags, clocks = row[23:28]
-        key = (GROUPS[group], "D" if data else "I", row[1])
+        if group >= len(groups) or data > 1 or active > 1 or row[1] >= 6:
+            raise ValueError("invalid CIR1 group, cache, arm or phase")
+        key = (groups[group], "D" if data else "I", row[1])
         sample = dict(
             group=key[0], cache=key[1], phase=key[2], active=bool(active),
             flags=flags, clocks=clocks, origin=row[0], entry=f"{row[2]:08x}",
-            index=f"{row[3]:08x}", cold=bool(row[4]), bank=row[5:7],
+            index=f"{row[3]:08x}", cold=bool(row[4] & 1), bank=row[5:7],
             found=bool(row[7]), timed=row[8:14], inner=row[14:16],
             code_before=row[16:19], code_after=row[19:22], marker=row[22],
             before=row[28:34], after=row[34:40], stored=row[40:43],
             mixed_before=row[43:46], mixed_after=row[46:49],
         )
+        if row[4] & 2:
+            sample["row_anchor"] = row[17]
         rows.append(sample)
         arms = pairs.setdefault(key, {})
         if active in arms:

@@ -294,6 +294,6 @@ static void test(struct accu_result *result)
 ACCU_TEST_TABLE(accu_cache_index_tag_tests) = {
     {CST_ID, "cpu.cache-index-tag-by-issuer", test, .flags = ACCU_TEST_QUIET, .meta = &accu_meta_reciprocal_scope},
     {CIR_ID, "cpu.cache-index-tag-fetch-recovery (CPU clocks)", cir_test,
-     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_reciprocal_scope},
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_4074},
     {0},
 };

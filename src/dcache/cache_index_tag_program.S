@@ -313,7 +313,7 @@ cir_runner:
     mtc0   $zero,$29
     nop
     nop
-    nop
+    move   $t8,$s4
     sru_refresh_poll
     move   $s2,$v0
     move   $s3,$t7
@@ -324,6 +324,14 @@ cir_runner:
     sltu   $t1,$t1,$t0
     bnez   $t1,4b
      nop
+    /* The anchor and the first fetch share the opening row. The
+       guarded read completes before the phase gate and timed call. */
+    andi   $t0,$t8,CIR_ROW_PREPARE
+    beqz   $t0,.Lcir_phase
+     nop
+    lw     $s6,-4($s7)
+    sync
+.Lcir_phase:
     li     $t9,CIR_RUN
     addiu  $t9,$t9,.Lcir_runway-cir_runner+20
     accu_count_phase_jump $s1
