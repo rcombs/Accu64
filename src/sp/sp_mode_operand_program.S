@@ -1,0 +1,162 @@
+#include "sp_absent_mix_layout.h"
+#include "sp_dram_register_return_layout.h"
+#include "sp_mode_operand_layout.h"
+#include "cpu/count_phase_gate.inc"
+
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.sp_mode_operand,"a",@progbits
+    .balign 32
+    .globl mop_image, mop_store_first, mop_store_second, mop_load_first, mop_load_second
+    .globl mop_consume_first, mop_consume_second, mop_cut_first, mop_cut_second, mop_ops
+mop_image:
+    lw      $a1,MOP_TARGET($a0)
+    lw      $a2,MOP_SHAM_VALUE($a0)
+    lw      $t1,MOP_STORE_VALUE($a0)
+    lw      $t2,MOP_CLEAR($a0)
+    lw      $t0,MOP_STORE_ADDR($a0)
+    /* Keep both demand slots at MRG1's offsets. VR4300 UM §6.3.3
+       describes Count's half-rate clock. The cached release and
+       return resolve its half even when this body fetches from SP. */
+    mfc0    $k0,$9
+    nop
+    nop
+    mfc0    $k1,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t4,$9
+mop_store_first:
+    .rept 7
+    or      $zero,$t1,$zero
+    .endr
+mop_load_first:
+    or      $v0,$a2,$zero
+mop_consume_first:
+    or      $v1,$v0,$zero
+    nop
+    mfc0    $t5,$9
+mop_cut_first:
+    nop
+    nop
+    /* Equal restore slots in all variants remove MI_UPPER before
+       the next command. Repeat and INIT are never set by this body. */
+    sw      $t2,0($t6)
+mop_store_second:
+    .rept 7
+    or      $zero,$t1,$zero
+    .endr
+mop_load_second:
+    or      $v0,$a2,$zero
+mop_consume_second:
+    or      $t9,$v0,$zero
+    nop
+    mfc0    $t7,$9
+mop_cut_second:
+    nop
+    nop
+    sw      $t2,0($t6)
+    sync
+    lw      $v0,0($t6)
+    or      $v0,$v0,$zero
+    mfc0    $t1,$9
+    jr      $t8
+     nop
+    .org mop_image + MOP_IMAGE_BYTES
+mop_ops:
+    sw      $t1,0($t0)
+    lw      $v0,0($a1)
+    jr      $t8
+
+    .balign 32
+    .globl mop_tail
+mop_tail:
+    mfc0    $a1,$9
+    nop
+    nop
+    mfc0    $a2,$9
+    nop
+    nop
+    mfc0    $t0,$9
+    sw      $a1,MOP_CLOSE($a0)
+    sw      $a2,MOP_CLOSE+4($a0)
+    sw      $t0,MOP_CLOSE+8($a0)
+    sw      $v0,MOP_MI($a0) /* Readback at the restore cut. */
+    /* Prefix cuts return here before the body's restore. Verify
+       the actual MI state before writing the uncached SP ledger. */
+    sw      $t2,0($t6)
+    sync
+    lw      $v0,0($t6)
+    or      $v0,$v0,$zero
+    sw      $k0,MOP_OPEN($a0)
+    sw      $k1,MOP_OPEN+4($a0)
+    sw      $t4,MOP_OPEN+8($a0)
+    sw      $t3,MOP_RELEASE($a0)
+    sw      $a3,MOP_RELEASE+4($a0)
+    sw      $t5,MOP_FIRST($a0)
+    sw      $t7,MOP_PAIR($a0)
+    sw      $t1,MOP_ORDERED($a0)
+    sw      $v1,MOP_VALUES($a0)
+    sw      $t9,MOP_VALUES+4($a0)
+    ori     $v0,$zero,MOP_DONE_VALUE
+    jr      $ra
+     sw     $v0,MOP_DONE($a0)
+    .org mop_tail + MOP_TAIL_BYTES
+
+    .balign 32
+    .globl mop_phase_launch
+mop_phase_launch:
+    /* The common MIX launcher has bracketed BANK. Warm the whole
+       landing, including the return path, before choosing the phase. */
+    lui     $t0,%hi(MRG_PHASE_CODE)
+    addiu   $t0,$t0,%lo(MRG_PHASE_CODE)
+    cache   0x14,0x100($t0)
+    cache   0x14,0x120($t0)
+    cache   0x14,0x140($t0)
+    cache   0x14,0x160($t0)
+    lui     $t8,%hi(MOP_TAIL)
+    addiu   $t8,$t8,%lo(MOP_TAIL)
+    cache   0x14,0($t8)
+    cache   0x14,0x20($t8)
+    cache   0x14,0x40($t8)
+    cache   0x14,0x60($t8)
+    lw      $t2,MIX_GATE_EDGE_HI($a3)
+    lw      $a2,MRG_LAUNCH_ENTRY($a3)
+    lw      $a1,MRG_LAUNCH_ORIGIN($a3)
+    lw      $a3,MRG_LAUNCH_PHASE($a3)
+    srl     $t0,$a2,29
+    xori    $t0,$t0,4
+    bnez    $t0,2f
+     or     $t0,$a2,$zero
+    addiu   $t1,$t0,MOP_IMAGE_BYTES
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+2:  addiu   $t2,$t2,MOP_BANK_RELEASE
+6:  mfc0    $t0,$9
+    subu    $t0,$t0,$t2
+    bltz    $t0,6b
+     nop
+    or      $t1,$ra,$zero
+    bal     3f
+     nop
+3:  addiu   $t9,$ra,4f-3b
+    or      $ra,$t1,$zero
+    addiu   $a3,$a3,2
+    accu_count_phase_jump $a1
+    .rept 5
+    nop
+    .endr
+4:  b       5f
+     nop
+5:  mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $a3,$9
+    jr      $a2
+     lui    $t6,0xa430
+    .org mop_phase_launch + MRG_PHASE_CODE_BYTES
+    .set pop

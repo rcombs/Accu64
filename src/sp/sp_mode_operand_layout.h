@@ -1,0 +1,24 @@
+#ifndef ACCU64_SP_MODE_OPERAND_LAYOUT_H
+#define ACCU64_SP_MODE_OPERAND_LAYOUT_H
+
+#define MOP_TARGET 0
+#define MOP_SHAM_VALUE 4
+#define MOP_STORE_VALUE 8
+#define MOP_CLEAR 12
+#define MOP_OPEN 16
+#define MOP_RELEASE 28
+#define MOP_CLOSE 36
+#define MOP_FIRST 48
+#define MOP_PAIR 52
+#define MOP_ORDERED 56
+#define MOP_VALUES 60
+#define MOP_MI 68
+#define MOP_STORE_ADDR 84
+#define MOP_DONE 88
+#define MOP_DONE_VALUE 0x4d50
+#define MOP_TAIL 0x801a3000
+#define MOP_TAIL_BYTES 0x80
+#define MOP_IMAGE_BYTES 0x100
+#define MOP_BANK_RELEASE 896
+
+#endif

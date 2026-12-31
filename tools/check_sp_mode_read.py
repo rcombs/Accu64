@@ -8,8 +8,10 @@ from struct import Struct
 
 if __package__:
     from .check_sp_dram_register_return import decode as decode_mrg, packet_size
+    from .check_sp_mode_operand import decode as decode_mop
 else:
     from check_sp_dram_register_return import decode as decode_mrg, packet_size
+    from check_sp_mode_operand import decode as decode_mop
 
 HEADER = Struct(">44I")
 ROW = Struct(">20I")
@@ -60,12 +62,16 @@ def decode(raw):
     if profile and len(raw) != legacy_bytes:
         raise ValueError("Unexpected extension to the full MRD1 control")
     tail = raw[legacy_bytes:]
-    extension = pairs = None
+    extension = pairs = operands = None
     if tail:
         size = packet_size(tail)
         extension = decode_mrg(tail[:size])
-        if len(tail) > size:
-            pairs = decode_mrg(tail[size:])
+        tail = tail[size:]
+        if tail:
+            size = packet_size(tail)
+            pairs = decode_mrg(tail[:size])
+            if len(tail) > size:
+                operands = decode_mop(tail[size:])
     for n, w in enumerate(ROW.iter_unpack(raw[HEADER.size:legacy_bytes])):
         sequence, fault, target, outer_lo, outer_hi = w[:5]
         if not sequence:
@@ -100,7 +106,8 @@ def decode(raw):
                 before=dict(zip(BACKGROUND, h[12:28], strict=True)),
                 after=dict(zip(BACKGROUND, h[28:44], strict=True)),
                 visits=rows, errors=errors, contrasts=contrasts(rows), register_gaps=extension,
-                **({"register_pairs": pairs} if pairs is not None else {}))
+                **({"register_pairs": pairs} if pairs is not None else {}),
+                **({"operands": operands} if operands is not None else {}))
 
 
 def main():
