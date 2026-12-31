@@ -3723,6 +3723,58 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sli-reverse.z64 4086 02
 python3 -B tools/check_ifetch_sp_immediate.py --contrasts forward/mailbox.bin reverse/mailbox.bin
 ```
 
+#### Local SP store before a branch
+
+**#4088 SBD1** keeps a single SW at SLI1's slot-two address
+`0xa4000844` in halted DMEM. Its register sham uses the same PC
+and the disjoint DMEM destination keeps the instruction image
+unchanged. The store uses a fixed register value. Independent ALU
+slots place the branch one, two, three or four executed words
+after the store.
+
+Each distance crosses four continuations. A register operation
+keeps the sequential instruction stream. An untaken branch and
+a taken branch to its own fallthrough execute the same successors.
+The separate taken target skips sixteen words to a suffix with the
+same alignment and executed length. All four paths execute the same
+marked ALU delay slot. The successor marker verifies that the
+separate target skipped the natural continuation. The original
+store destination and its neighbors, input register, and installed
+image are checked.
+
+The cached caller gates the actual opening against the shared
+DPC origin following a fresh rising RI BANK bracket. Refresh
+remains enabled and VI stays stopped after an empty field. The
+closing triplet measures the exact enclosing CPU clocks and phase.
+The terminal and drain taps retain Count precision. The second
+closing cut adds one independent SP instruction before the common
+terminal sequence.
+
+Selectors `01` and `02` traverse both cuts and all six phases
+in opposite orders. Default and selector `03` keep the first cut
+at phases 0–2 with every branch distance, branch mode and store
+control. The same-position two-trip recurrence is checked by the
+existing [SLI1](#immediate-sp-local-store-slot-and-count-tap) scope.
+
+The first cut takes 962 CPU clocks at phase zero in every
+register control. The other launch phases add 2, 1, 0, 2 and 1
+clocks. Each real store adds exactly three clocks across all
+four distances and all four branch modes. Redirecting to the
+separate suffix leaves the exact enclosing clocks and closing
+phase equal to the fallthrough control. The later cut adds 30
+clocks. The guest grades each absolute interval, the signed
+store-minus-sham and branch-minus-ALU differences, and the later
+cut against its matched earlier cut.
+
+[VR4300 User's Manual, Count and BEQ/BNE](https://hack64.net/docs/VR43XX.pdf) ·
+[Original-console qualification](qualification/memory-map.md#sbd1-sp-store-branch-distance)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sbd-forward.z64 4088 01
+python3 -B tools/scope_mailbox.py select accu64.z64 sbd-reverse.z64 4088 02
+python3 -B tools/check_ifetch_sp_branch_distance.py --check forward/mailbox.bin reverse/mailbox.bin
+```
+
 #### Fitted refresh slots near the end of the IMEM loop
 
 Cold #1457 selectors `0x6c` and `0x70` run SLE1 in reciprocal order.
