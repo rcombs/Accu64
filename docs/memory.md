@@ -3897,6 +3897,41 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pbc1-return.z64 4034 6
 python3 -B tools/check_pi_pbus_collision.py --check mailbox.bin
 ```
 
+#### PI DMA across a Count write
+
+PCD1 (#4073) uses the aligned 136-byte PBC1 cartridge-to-RDRAM
+transfer, its `40/12/07/03` domain tuple and guarded buffer at
+`0x1b6800`. After a rising RI BANK edge and a same-row prime, the
+fixed worker launches the transfer at one of two DPC-derived phases.
+The same slot executes either `MTC0 Count` during first-buffer
+serial service or a NOP. Seeds −96, +97 and +98 relative to the
+settled Count read cover all three new Count residues relative to
+the old one. A separate control uses the same slot after completion.
+
+Each launch reads one of CART_ADDR, the final destination word,
+PI_STATUS or raw MI.PI. Fixed instruction budgets bound the delays
+and IRQ poll. DPC CLOCK brackets the Count write and the single
+read, and the packet keeps the Count triplets and Compare witnesses.
+The worker restores the Count epoch after the IRQ poll. Cartridge
+PIO is outside the measurement. The ROM checks the final payload,
+both cursor endpoints, guard words and IRQ acknowledgement.
+
+Default runs the reciprocal second-buffer and retirement pairs. The
+extended scopes add a first-buffer cursor cut, a later NOP control,
+and independent terminal cursor and data cuts. On the calibrated
+SummerCart64 the ROM grades the exact tap at the physical DPC age.
+Other cartridge identities retain the functional checks and the
+comparison of Count writes that share the same measured aperture.
+[N64 Programming Manual §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html) ·
+[VR4300 User’s Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pcd1.z64 4073 1
+python3 -B tools/check_pi_dma_count.py --check mailbox.bin
+```
+
+[Qualification](qualification/contention.md#pcd1-pi-dma-across-a-count-write)
+
 #### PRD1 PI short final drain across a refresh edge
 
 **#2513** reuses [PIB1](#pib1-pi-staging-boundary-at-fixed-cartridge-page-count)'s
