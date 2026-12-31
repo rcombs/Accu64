@@ -5438,6 +5438,44 @@ python3 -B tools/scope_mailbox.py select accu64.z64 register-pairs.z64 2504 4
 python3 -B tools/check_sp_dram_register_return.py mailbox.bin
 ```
 
+#### Posted MI commands and operand use
+
+MOP1 keeps both LW slots at offsets `0x54` and `0x8c` from the
+installed entry. Each preceding slot train contains a gate-changing
+MI_MODE write, a same-length MI_MODE write, a zero MI_MASK command,
+a disjoint uncached RDRAM store, or an ALU control. The store can
+precede the LW by zero, one or six intervening instructions. The
+dependent use follows the LW immediately or after one independent
+instruction. A no-LW control supplies the same payload from a register.
+The halted SP word, MI_VERSION and idle PI_STATUS distinguish operand
+paths. DMEM and cached RDRAM cover the main matrix, with IMEM and
+uncached RDRAM controls at the adjacent and one-slot gaps. Uncached
+RDRAM code runs with the register gate closed.
+
+Each separate launch ends at the first consume, the pair, or the MI
+restoration and readback. A cached exit records the terminal Count
+triplet before the epilogue. The cached release resolves the opening
+Count half and all six CPU phases against the shared DPC origin.
+The launcher waits for the deadline after the code and exit are warm
+and brackets the preceding rising RI BANK transition. Refresh stays
+enabled. The three internal taps check that the treatment and ALU
+control reached the same opening. With SP and uncached RDRAM fetches,
+the internal checkpoints still report Count intervals.
+
+The ROM grades each MI command's exact excess over its matching ALU
+control. The decoder retains absolute CPU clocks, RAM-store contrasts,
+and the excess after subtracting the matched no-LW command effect.
+The fixture checks both words, the RAM sink, code and data guards,
+MI_MASK, the readback at the restore cut and the inherited MI state.
+Default adds 28 visits. Select `06` and `07` for reciprocal full sweeps.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 posted-operands.z64 2504 6
+python3 -B tools/check_sp_mode_operand.py --check mailbox.bin
+```
+
+[Original-console qualification](qualification/memory-map.md#mop1-posted-mi-commands-and-operand-use)
+
 ## Manual RDRAM current and bit survival
 
 #1504 is a separate on-demand, post-loader probe for NTSC Expansion Pak

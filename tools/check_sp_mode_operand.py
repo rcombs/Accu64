@@ -126,7 +126,11 @@ def main():
     print(f"MOP1 /{report['profile']} {report['visits']}/{report['expected']} visits, flags {report['flags']:#x}")
     if args.json:
         args.json.write_text(json.dumps(report, indent=2) + '\n')
-    passed = not mailbox or (mailbox['result'][0] in (1, 8) and len(set(mailbox['result'][1:])) == 1)
+    passed = True
+    if mailbox:
+        kind, *words = mailbox['result']
+        observed, lower, upper = (v ^ 0x80000000 for v in words)
+        passed = (kind == 1 and observed == lower) or (kind == 8 and lower <= observed <= upper)
     if args.check and (not passed or report['flags'] or report['visits'] != report['expected'] or
                        any(r['flags'] or not r['phase_valid'] for r in report['rows'])):
         raise SystemExit(1)
