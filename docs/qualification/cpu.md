@@ -10206,6 +10206,65 @@ the archived source payload is separate from the executable bundle.
 
 [ROMs, captures and analysis](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-read-write-handback-45b7163d1305-scoped/README.md>)
 
+## SRC1 clean fill and SP DMA competition
+
+[#4092–#4094](../cpu.md#sp-dma-competition-with-a-clean-d-cache-fill)
+use the NTSC original console, Expansion Pak and SummerCart64 ROM-direct
+boot. At launch phases 0, 1 and 2, the RSP release aperture precedes
+the CPU demand opening by 95, 96 and 96 CPU clocks. That separation
+repeats in the second half of the six-phase schedule. The matching
+RI BANK brackets and the two Count triplets are part of every
+scored visit.
+
+| CPU cut without DMA | Clean fill | Resident hit |
+| --- | --- | --- |
+| First dependent use | 46 clocks | 13 clocks |
+| Independent MI_VERSION | 59, 58 and 59 clocks | 24 clocks |
+| Dependent LW of the next word in the line | 49 clocks | 14 clocks |
+
+Moving the RSP's `SP_RD_LEN` launch slot from 40 to 41 introduces
+one or two clocks of CPU delay. The delay grows with each later offer
+through slot 51, then disappears at slot 52. At slot 48 it is 12 CPU
+clocks at all three cuts, for all four demanded words, in both bank
+placements. The independent MI_VERSION read rounds the odd-slot
+increments at a different CPU/RCP residue. The resident controls
+show zero excess.
+
+With the CPU parked, the last busy SP tap is 15. The SP tap remains
+15 at launch slots 48 and 51 while the CPU is delayed. Beginning
+at slot 52, the CPU interval equals its isolated interval while the
+SP tap is delayed. At slot 56 the last busy tap is 23. That tap
+moves one slot earlier for each later offer through slot 63, when
+tap 16 is still busy. Slot 64 sees the isolated result again. This
+establishes two directions of competition in the fixture. The
+first-use, dependent-word and MI observations constrain elapsed
+software-visible timing. They leave the individual SysAD return
+edges and the handback waveform unresolved.
+
+The complete #4092, #4093 and #4094 scopes exercise 696, 1,392
+and 1,416 visits per traversal. Replay of the production grader
+rejects omitting the write-side competition on 192 first-use and
+384 successor visits per order. It rejects omitting the first
+word's delay on 84 first-use visits and assuming all disjoint-bank
+offers are independent on 96 first-use and 192 successor visits.
+The separate SP sample checks both sides of the busy boundary.
+Its scorer rejects removing the late SP delay on 276 observations
+and moving the last busy tap one slot earlier on 144 observations,
+in each order.
+
+The unselected Default rows reproduce 40, 80 and 32 compact
+visits. Direct hardware dispatch took 91.960 ms for #4092,
+105.302 ms for #4093, and 92.039 ms for #4094. Both existing
+#4062 fill selectors reproduce all 1,944 archived clocks and
+payloads in their respective orders.
+
+The same-ROM native runs completed every visit and reached the
+timing verdict. Archived ares `34992ed8` rejected 252 first-use,
+504 successor and 224 endpoint visits. The installed pinned
+Mupen64Plus bundle rejected 240, 480 and 486. At the phase-zero
+same-row slot-56 endpoint, ares already reported clear at tap 23.
+The installed Mupen64Plus still reported busy at tap 24.
+
 ## MRR1 MI local read reply cadence
 
 [#4089–#4091 MRR1](../cpu.md#mi-local-read-reply-cadence)
