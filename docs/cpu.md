@@ -3099,6 +3099,41 @@ python3 -B tools/scope_mailbox.py select accu64.z64 spp1.z64 4104 1
 python3 -B tools/decode_sp_post_peer.py spp1-mailbox.bin
 ```
 
+### SP word lanes at the DMA release boundary
+
+**SPLN #4105** reuses the SDP1 cached image and the same
+320-byte DMA offer. The two SW slots carry `0x2468acf1`
+and `0xa01b0a00`. The DD and II sweeps independently vary
+bits 2 and 3 of the second address, change the first half,
+and post to the two halves of one doubleword in either
+order. Additional controls move the whole pair by 32 bytes
+or repaint the same local words. Each slot also runs alone.
+The readback covers both aligned doublewords and the two
+flanking doublewords in each bank.
+
+Early in DMA, the last address receives the last data. At
+release, a different cut puts the last data at the first
+address, including when the two word addresses differ only
+in bit 2. In the II copy window, the second address receives
+the second data. Its companion half comes from the same
+half of the first aligned doubleword. Changing the first
+SW's half leaves that source selection unchanged. Changing
+the second half flips both the destination and copied half.
+Repainting follows the new seed, and the same-doubleword case
+copies the seed onto itself. DD has no companion copy.
+
+The ROM scores all sixteen local words and the independent
+BUSY cuts. Parameters 1/2 sweep DD in opposite order and
+3/4 sweep II. Parameters 5/6 repeat selected geometries for
+all four bank orders with DMA into IMEM. Individual pin
+events and the location of the internal latch remain open.
+[VR4300 User’s Manual §§12.2.3–5 and §12.6](https://hack64.net/docs/VR43XX.pdf#page=292)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 spln.z64 4105 3
+python3 -B tools/decode_sp_post_lanes.py spln-mailbox.bin
+```
+
 ### RDRAM row turns and the next CPU read
 
 **#4063 SRT1** uses the SWR1 cache-warmed sampler, including the same
