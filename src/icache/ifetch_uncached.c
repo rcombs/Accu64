@@ -829,6 +829,7 @@ const struct accu_test_meta accu_meta_1457 = {
 #include "ifetch_sp_count_publication.inc"
 #include "ifetch_sp_local_walk.inc"
 #include "ifetch_sp_immediate.inc"
+#include "ifetch_sp_branch_distance.inc"
 
 ACCU_TEST_TABLE(accu_ifetch_uncached_tests) = {
     ACCU_ON_DEMAND(ACCU_IFETCH_UNCACHED, "cpu.ifetch-uncached", test, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_1457),
@@ -843,6 +844,8 @@ ACCU_TEST_TABLE(accu_ifetch_uncached_tests) = {
     {SLW_IMEM_ID, "cpu.sp-local-walk-imem (CPU clocks)", slw_imem,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
     {SLI_ID, "cpu.sp-local-immediate-store (CPU clocks)", sli_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
+    {SBD_ID, "cpu.sp-store-branch-distance (CPU clocks)", sbd_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
     {0},
 };
