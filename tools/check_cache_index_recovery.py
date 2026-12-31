@@ -10,6 +10,7 @@ from scope_mailbox import decode
 
 HEADER = struct.Struct(">4s82I")
 ROW = struct.Struct(">49I")
+TRAIN_ROW = struct.Struct(">55I")
 GROUPS = (
     "dmem-last", "dmem-train", "imem-last", "imem-train",
     "kseg1-last", "kseg1-train", "cached-last", "cached-train",
@@ -26,6 +27,10 @@ SPACING = (
     "imem-post-free", "imem-post-0", "imem-post-1", "imem-post-2", "imem-post-4",
     "kseg1-row-same", "kseg1-row-cross",
 )
+TRAIN_PATTERNS = tuple(f"consecutive-{n}" for n in range(1, 8)) + (
+    "split-2-1", "split-2-2", "split-3-3", "mixed-2-i-2",
+)
+TRAINS = tuple(f"{issuer}-train-{pattern}" for issuer in ("dmem", "cached") for pattern in TRAIN_PATTERNS)
 BUS = (
     "control", "h_start", "v_start", "current", "sp_status", "sp_full", "sp_busy",
     "ai_status", "ai_len", "dp_status", "pi_status", "si_status", "ri",
@@ -46,12 +51,14 @@ def capture(path):
         if mailbox["id"] != 4074:
             raise ValueError("expected a #4074 mailbox")
     head = HEADER.unpack_from(raw)
-    if head[0] != b"CIR1" or head[1] not in (1, 2) or head[2] != ROW.size or len(raw) != HEADER.size + head[3] * ROW.size:
+    wire = TRAIN_ROW if head[1] == 3 else ROW
+    if (head[0] != b"CIR1" or head[1] not in (1, 2, 3) or head[2] != wire.size
+            or len(raw) != HEADER.size + head[3] * wire.size):
         raise ValueError("invalid CIR1 header or size")
-    groups = GROUPS if head[1] == 1 else GROUPS + SPACING
+    groups = (GROUPS, GROUPS + SPACING, GROUPS + SPACING + TRAINS)[head[1] - 1]
     rows = []
     pairs = {}
-    for row in ROW.iter_unpack(raw[HEADER.size:]):
+    for row in wire.iter_unpack(raw[HEADER.size:]):
         group, data, active, flags, clocks = row[23:28]
         if group >= len(groups) or data > 1 or active > 1 or row[1] >= 6:
             raise ValueError("invalid CIR1 group, cache, arm or phase")
@@ -67,6 +74,9 @@ def capture(path):
         )
         if row[4] & 2:
             sample["row_anchor"] = row[17]
+        if group >= len(GROUPS) + len(SPACING):
+            sample["before"] += row[49:52]
+            sample["after"] += row[52:55]
         rows.append(sample)
         arms = pairs.setdefault(key, {})
         if active in arms:

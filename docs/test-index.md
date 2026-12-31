@@ -1949,7 +1949,7 @@ ID | Test | Run | Registration
 4071 | sp.local-store-lanes | [`sll_test`](../src/sp/sp_local_store_lanes.c#L246) | [`sp_local_store_lanes.c`](../src/sp/sp_local_store_lanes.c#L309)
 4072 | si.dma-across-count-change | [`si_dma_count`](../src/si/si_dma_count.c#L310) | [`si_dma_count.c`](../src/si/si_dma_count.c#L389)
 4073 | pi.dma-across-count-change | [`pi_dma_count`](../src/pi/pi_dma_count.inc#L279) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L540)
-4074 | cpu.cache-index-tag-fetch-recovery (CPU clocks) | [`cir_test`](../src/dcache/cache_index_recovery.inc#L380) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L296)
+4074 | cpu.cache-index-tag-fetch-recovery (CPU clocks) | [`cir_test`](../src/dcache/cache_index_recovery.inc#L468) | [`cache_index_tag.c`](../src/dcache/cache_index_tag.c#L296)
 
 ## 65500–65599
 

@@ -17,6 +17,7 @@
 #define CIR_STORE_PC 0x18
 #define CIR_LAST_PC 0x1c
 #define CIR_FIRST_PC 0x20
+#define CIR_TRAIN_SLOTS 7
 #define CIR_POST_PC 0x2c
 #define CIR_MARKER 0x7b31
 #define CIR_WRITTEN 0x5678

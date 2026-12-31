@@ -216,7 +216,7 @@ cst_train_ops:
     .set noreorder
     .section .rodata.accu64.after_scopes.final.999.zz_cache_index_recovery,"a",@progbits
     .balign 32
-    .globl cir_body,cir_runner,cir_store,cir_mixed
+    .globl cir_body,cir_runner,cir_store,cir_mixed,cir_train_ops
 
 cir_body:
     /* The patched slot at 0x1c ends line 0. Slot 0x20 starts line 1,
@@ -226,7 +226,7 @@ cir_body:
     .org cir_body + CIR_STORE_PC
     or     $zero,$a1,$a2
     .org cir_body + CIR_LAST_PC
-    .rept 7
+    .rept CIR_TRAIN_SLOTS
     or     $zero,$a0,$zero
     .endr
     .org cir_body + 0x38
@@ -242,6 +242,12 @@ cir_store:
 cir_mixed:
     cache  0x09,CST_D_INDEX-CST_I_INDEX($a0)
     cache  0x08,CST_I_INDEX-CST_D_INDEX($a0)
+cir_train_ops:
+    .set cir_tag_offset,0
+    .rept CIR_TRAIN_SLOTS
+    cache  0x09,cir_tag_offset($a0)
+    .set cir_tag_offset,cir_tag_offset+16
+    .endr
 
     .balign 32
     .set CIR_RUN,ACCU_SCRATCH_BASE+CIR_RUN_OFFSET

@@ -5,7 +5,7 @@
 
 enum {
     CIR_ID = 4074, CIR_MAGIC = 0x43495231, /* CIR1 */
-    CIR_PHASES = 6, CIR_TAGS = 6,
+    CIR_PHASES = 6, CIR_TAGS = 6, CIR_TRAIN_TAGS = CIR_TRAIN_SLOTS + 2,
     CIR_BAD_BANK = 64, CIR_BAD_DATA = 128,
     CIR_UNWRITTEN = 0x97812304, CIR_GUARD = 0x72453412,
     ACCU_cir_body_OFFSET = CIR_BODY_OFFSET, ACCU_cir_body_BYTES = CIR_BODY_BYTES,
@@ -34,6 +34,7 @@ enum cir_fill { CIR_HOT, CIR_COLD_NEXT, CIR_HOT_CURRENT, CIR_COLD_CURRENT };
 enum { CIR_SPACED = 4, CIR_MIXED };
 enum { CIR_SAME_ROW = 1, CIR_CROSS_ROW };
 enum { CIR_SPACING_FORWARD = 4, CIR_SPACING_REVERSE };
+enum { CIR_TRAIN_FORWARD = 6, CIR_TRAIN_REVERSE };
 struct cir_group {
     uint8_t issuer, fill, slots, operation;
     bool alias;
@@ -104,18 +105,46 @@ static const struct cir_group cir_spacing[] CIR_DATA = {
 #undef CIR_POSITION
 #undef CIR_PAIR
 #undef CIR_POST
+
+/* D writes occupy set bits from the lowest instruction address.
+   A nonzero I slot is one-based and replaces an empty D slot. */
+struct cir_train_pattern { uint8_t d_slots, i_slot, compact_issuers; };
+enum { CIR_TRAIN_SP_COMPACT = 1, CIR_TRAIN_CACHED_COMPACT = 2 };
+#define CIR_ENDING(n) (((1u << (n)) - 1) << (CIR_TRAIN_SLOTS - (n)))
+static const struct cir_train_pattern cir_trains[] CIR_DATA = {
+    {CIR_ENDING(1), 0, CIR_TRAIN_SP_COMPACT},
+    {CIR_ENDING(2), 0, CIR_TRAIN_SP_COMPACT},
+    {CIR_ENDING(3), 0, CIR_TRAIN_SP_COMPACT | CIR_TRAIN_CACHED_COMPACT},
+    {CIR_ENDING(4), 0, CIR_TRAIN_SP_COMPACT},
+    {CIR_ENDING(5), 0, 0},
+    {CIR_ENDING(6), 0, CIR_TRAIN_SP_COMPACT},
+    {CIR_ENDING(7), 0, CIR_TRAIN_SP_COMPACT | CIR_TRAIN_CACHED_COMPACT},
+    {0x58, 0, CIR_TRAIN_SP_COMPACT}, /* DD.D */
+    {0x6c, 0, CIR_TRAIN_SP_COMPACT | CIR_TRAIN_CACHED_COMPACT}, /* DD.DD */
+    {0x77, 0, CIR_TRAIN_SP_COMPACT}, /* DDD.DDD */
+    {0x6c, 5, CIR_TRAIN_SP_COMPACT | CIR_TRAIN_CACHED_COMPACT}, /* DDIDD */
+};
+#undef CIR_ENDING
 enum {
     CIR_GROUPS = sizeof cir_groups / sizeof *cir_groups,
     CIR_SPACING_GROUPS = sizeof cir_spacing / sizeof *cir_spacing,
-    CIR_ROWS = (CIR_GROUPS + CIR_SPACING_GROUPS) * CACHES * CIR_PHASES * 2,
+    CIR_TRAIN_PATTERNS = sizeof cir_trains / sizeof *cir_trains,
+    CIR_TRAIN_FIRST = CIR_GROUPS + CIR_SPACING_GROUPS,
+    CIR_TOTAL_GROUPS = CIR_TRAIN_FIRST + 2 * CIR_TRAIN_PATTERNS,
+    CIR_ROWS = CIR_SPACING_GROUPS * CACHES * CIR_PHASES * 2,
 };
-
+_Static_assert(CIR_GROUPS <= CIR_SPACING_GROUPS &&
+               CIR_TRAIN_PATTERNS * 2 * CIR_PHASES * 2 <= CIR_ROWS &&
+               (CIR_TRAIN_FIRST * CACHES + 2 * CIR_TRAIN_PATTERNS) * 2 * 2 <= CIR_ROWS,
+               "The capture fits all full and compact selections");
+_Static_assert(CIR_LAST_PC + CIR_TRAIN_SLOTS * 4 == 0x38, "Train ends before the closing body tap");
 
 struct cir_sample {
     uint32_t origin, phase, entry, index, cold, edge[2], found;
     uint32_t timed[6], inner[2], pre_code[3], post_code[3], marker;
     uint32_t group, data, active, flags, clocks, before[CIR_TAGS], after[CIR_TAGS], store[3];
     uint32_t mixed_before[3], mixed_after[3];
+    uint32_t train_before[CIR_TRAIN_TAGS - CIR_TAGS], train_after[CIR_TRAIN_TAGS - CIR_TAGS];
 };
 struct cir_packet {
     uint32_t magic, version, bytes, complete, flags, selector, runner;
@@ -136,9 +165,11 @@ _Static_assert(offsetof(struct cir_sample, origin) == CIR_ORIGIN &&
                offsetof(struct cir_sample, pre_code) == CIR_PRE_CODE &&
                offsetof(struct cir_sample, post_code) == CIR_POST_CODE &&
                offsetof(struct cir_sample, marker) == CIR_RETURN &&
+               offsetof(struct cir_sample, train_before) == 49 * sizeof(uint32_t) &&
                sizeof(struct cir_packet) <= ACCU_probe_packet_BYTES,
                "CIR1 fixed sampler and capture layout");
 extern const uint32_t cir_body[], cir_runner[], cir_store[], cir_mixed[CACHES];
+extern const uint32_t cir_train_ops[CIR_TRAIN_SLOTS];
 
 #define CIR_REPORT ((volatile struct cir_packet *)UncachedAddr(ACCU_SCRATCH(probe_packet)))
 #define CIR_DATA_WORDS ((volatile uint32_t *)UncachedAddr(ACCU_SCRATCH(cir_guard)))
@@ -155,15 +186,41 @@ static CIR_CODE void cir_restore(void)
     set_cop0_tag(p->saved_tag[0], p->saved_tag[1]);
 }
 
+static inline const struct cir_train_pattern *cir_train_configuration(unsigned group)
+{
+    return group < CIR_TRAIN_FIRST ? NULL : &cir_trains[(group - CIR_TRAIN_FIRST) % CIR_TRAIN_PATTERNS];
+}
+
 static inline struct cir_group cir_configuration(unsigned group)
 {
-    return group < CIR_GROUPS ? cir_groups[group] : cir_spacing[group - CIR_GROUPS];
+    const struct cir_train_pattern *const train = cir_train_configuration(group);
+    if (!train)
+        return group < CIR_GROUPS ? cir_groups[group] : cir_spacing[group - CIR_GROUPS];
+    const bool cached = group >= CIR_TRAIN_FIRST + CIR_TRAIN_PATTERNS;
+    return (struct cir_group){
+        .issuer = cached ? CIR_CACHED : CIR_DMEM,
+        .slots = __builtin_popcount(train->d_slots),
+        .operation = train->i_slot ? CIR_MIXED : STORE,
+        .compact = (train->compact_issuers & (cached ? CIR_TRAIN_CACHED_COMPACT : CIR_TRAIN_SP_COMPACT)) != 0,
+    };
+}
+
+static void cir_patch_train(uint32_t *ops, const struct cir_train_pattern *pattern)
+{
+    unsigned tag = 0;
+    for (unsigned slot = 0; slot < CIR_TRAIN_SLOTS; ++slot)
+        if (pattern->d_slots & (1u << slot))
+            ops[slot] = cir_train_ops[tag++];
+    if (pattern->i_slot)
+        ops[pattern->i_slot - 1] = cir_mixed[1];
 }
 
 static CIR_CODE void cir_arm(volatile struct cir_sample *s, uint32_t origin, unsigned group,
                              unsigned phase, bool data, bool active)
 {
     const struct cir_group g = cir_configuration(group);
+    const struct cir_train_pattern *const train = cir_train_configuration(group);
+    const unsigned tags = train ? CIR_TRAIN_TAGS : CIR_TAGS;
     const bool local = g.issuer <= CIR_IMEM_ISSUER;
     const bool cached = g.issuer == CIR_CACHED;
     const bool current = g.fill >= CIR_HOT_CURRENT;
@@ -190,7 +247,9 @@ static CIR_CODE void cir_arm(volatile struct cir_sample *s, uint32_t origin, uns
         image[pc / 4 - g.store_distance] = cir_store[0];
     if (active) {
         uint32_t *const ops = image + pc / 4;
-        if (g.slots > 1) {
+        if (train) {
+            cir_patch_train(ops, train);
+        } else if (g.slots > 1) {
             const unsigned spacing = g.operation == CIR_SPACED ? 2 : 1;
             for (unsigned i = 0; i < g.slots; ++i)
                 ops[i * spacing] = cst_train_ops[data][i];
@@ -227,14 +286,20 @@ static CIR_CODE void cir_arm(volatile struct cir_sample *s, uint32_t origin, uns
     CIR_DATA_WORDS[0] = CIR_GUARD;
     CIR_DATA_WORDS[1] = CIR_UNWRITTEN;
     CIR_DATA_WORDS[2] = CIR_GUARD;
-    for (unsigned i = 0; i < CIR_TAGS; ++i) {
+    for (unsigned i = 0; i < sizeof s->train_before / sizeof s->train_before[0]; ++i)
+        s->train_before[i] = s->train_after[i] = 0;
+    for (unsigned i = 0; i < tags; ++i) {
         const uint32_t tag = i == 0 || i > g.slots ? GUARD_TAG : seed;
         seed_tag(index - step + i * step, tag, data);
     }
-    for (unsigned i = 0; i < CIR_TAGS; ++i) {
+    for (unsigned i = 0; i < tags; ++i) {
         const uint32_t tag = i == 0 || i > g.slots ? GUARD_TAG : seed;
-        s->before[i] = read_tag(index - step + i * step, data);
-        if ((s->before[i] & TAG_MASK) != tag)
+        const uint32_t observed = read_tag(index - step + i * step, data);
+        if (i < CIR_TAGS)
+            s->before[i] = observed;
+        else
+            s->train_before[i - CIR_TAGS] = observed;
+        if ((observed & TAG_MASK) != tag)
             flags |= BAD_INITIAL;
     }
     if (mixed) {
@@ -256,12 +321,16 @@ static CIR_CODE void cir_arm(volatile struct cir_sample *s, uint32_t origin, uns
 
     /* These checks are outside both Count windows. The code tags were
        read in the runner so C can't fill a line before our observation. */
-    for (unsigned i = 0; i < CIR_TAGS; ++i) {
+    for (unsigned i = 0; i < tags; ++i) {
         const bool guard = i == 0 || i > g.slots;
         const uint32_t want = guard ? GUARD_TAG : active && g.operation != INVALIDATE ? STORE_TAG : seed;
         const bool invalidated = !guard && active && g.operation == INVALIDATE;
-        s->after[i] = read_tag(index - step + i * step, data);
-        if (invalidated ? (s->after[i] & TAG_STATE) != 0 : (s->after[i] & TAG_MASK) != want)
+        const uint32_t observed = read_tag(index - step + i * step, data);
+        if (i < CIR_TAGS)
+            s->after[i] = observed;
+        else
+            s->train_after[i - CIR_TAGS] = observed;
+        if (invalidated ? (observed & TAG_STATE) != 0 : (observed & TAG_MASK) != want)
             flags |= BAD_TAG;
     }
     if (mixed)
@@ -324,6 +393,23 @@ static unsigned cir_spacing_excess(struct cir_group g, bool data)
     return 6 * g.slots;
 }
 
+static unsigned cir_train_excess(struct cir_group g, const struct cir_train_pattern *train)
+{
+    const unsigned i_excess = train->i_slot ? 6 : 0;
+    if (g.issuer == CIR_CACHED)
+        return 5 * g.slots + i_excess;
+
+    /* Each disjoint adjacent D pair within a run adds three clocks
+       over the isolated D costs. An ALU or I slot splits the run. */
+    unsigned pairs = 0;
+    for (unsigned slots = train->d_slots; slots; slots >>= 1)
+        if ((slots & 3) == 3) {
+            ++pairs;
+            slots >>= 1;
+        }
+    return 3 * (g.slots + pairs) + i_excess;
+}
+
 static CIR_CODE void cir_grade(volatile struct cir_packet *p, struct accu_result *result)
 {
     static const uint16_t sp_sham[] CIR_DATA = {572, 571, 573};
@@ -333,6 +419,7 @@ static CIR_CODE void cir_grade(volatile struct cir_packet *p, struct accu_result
     for (unsigned i = 0; i < p->complete; ++i) {
         volatile struct cir_sample *const s = &p->samples[i];
         const struct cir_group g = cir_configuration(s->group);
+        const struct cir_train_pattern *const train = cir_train_configuration(s->group);
         const unsigned residue = s->phase % 3;
         unsigned sham;
         if (g.issuer == CIR_CACHED)
@@ -341,7 +428,8 @@ static CIR_CODE void cir_grade(volatile struct cir_packet *p, struct accu_result
             sham = uncached_sham[residue] + (g.row == CIR_CROSS_ROW ? 9 : 0);
         else
             sham = sp_sham[residue] + (g.store_distance ? 18 : 0);
-        const unsigned excess = s->group < CIR_GROUPS ? g.added[s->data] : cir_spacing_excess(g, s->data);
+        const unsigned excess = train ? cir_train_excess(g, train) :
+                                s->group < CIR_GROUPS ? g.added[s->data] : cir_spacing_excess(g, s->data);
         const unsigned expected = sham + (s->active ? excess : 0);
         accu_timing_check(result, (int32_t)s->clocks, expected, expected);
         if (s->clocks != expected) {
@@ -391,7 +479,8 @@ static CIR_CODE void cir_test(struct accu_result *result)
     p->selector = accu_test_argument();
     const bool compact = p->selector == 0 || p->selector == ACCU_RECIPROCAL_COMPACT;
     const bool spacing = p->selector == CIR_SPACING_FORWARD || p->selector == CIR_SPACING_REVERSE;
-    p->version = compact || spacing ? 2 : 1;
+    const bool train = p->selector == CIR_TRAIN_FORWARD || p->selector == CIR_TRAIN_REVERSE;
+    p->version = compact || train ? 3 : spacing ? 2 : 1;
     p->runner = (uintptr_t)ACCU_SCRATCH(cir_runner);
     if ((sp[4] & 0xd) != 1 || sp[5] || sp[6]) {
         p->flags = BAD_DEVICE;
@@ -416,9 +505,9 @@ static CIR_CODE void cir_test(struct accu_result *result)
                 data_cache_hit_writeback_invalidate(ACCU_SCRATCH(cir_guard), 16);
                 accu_install_code(ACCU_SCRATCH(cir_runner), cir_runner, CIR_RUN_BYTES);
                 const bool reverse = p->selector == ACCU_RECIPROCAL_REVERSE ||
-                                     p->selector == CIR_SPACING_REVERSE;
-                const unsigned first = spacing ? CIR_GROUPS : 0;
-                const unsigned last = spacing || compact ? CIR_GROUPS + CIR_SPACING_GROUPS : CIR_GROUPS;
+                                     p->selector == CIR_SPACING_REVERSE || p->selector == CIR_TRAIN_REVERSE;
+                const unsigned first = train ? CIR_TRAIN_FIRST : spacing ? CIR_GROUPS : 0;
+                const unsigned last = train || compact ? CIR_TOTAL_GROUPS : spacing ? CIR_TRAIN_FIRST : CIR_GROUPS;
                 for (unsigned g = first; g < last; ++g) {
                     const unsigned group = reverse ? last - 1 - (g - first) : g;
                     const struct cir_group config = cir_configuration(group);
@@ -429,7 +518,7 @@ static CIR_CODE void cir_test(struct accu_result *result)
                         const unsigned cell = reverse ? CACHES * count * 2 - 1 - i : i;
                         const unsigned phase = cell / 2 % count * (compact ? 3 : 1);
                         const bool data = cell / (2 * count);
-                        if (config.slots == 2 && !data)
+                        if ((group >= CIR_TRAIN_FIRST || config.slots == 2) && !data)
                             continue;
                         volatile struct cir_sample *const s = &p->samples[p->complete];
                         cir_arm(s, origin, group, phase, data, cell % 2);
@@ -446,6 +535,14 @@ static CIR_CODE void cir_test(struct accu_result *result)
     accu_exact(result, p->flags, 0);
     if (!p->flags)
         cir_grade(p, result);
+    if (p->version < 3) {
+        /* Keep the existing CIR1 wire strides for the legacy selectors.
+           The longer tag bands are only present in version 3. */
+        p->bytes = offsetof(struct cir_sample, train_before);
+        unsigned char *out = (void *)p->samples;
+        for (unsigned i = 0; i < p->complete; ++i, out += p->bytes)
+            memmove(out, (const void *)&p->samples[i], p->bytes);
+    }
     accu_probe_capture(CIR_ID, (const void *)p, offsetof(struct cir_packet, samples) + p->complete * p->bytes);
 }
 
@@ -453,6 +550,7 @@ static CIR_CODE void cir_test(struct accu_result *result)
 static const struct accu_parameter_range cir_ranges[] = {
     {ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_COMPACT, 1, "Recovery matrix, reverse and compact"},
     {CIR_SPACING_FORWARD, CIR_SPACING_REVERSE, 1, "Grant spacing, forward and reverse"},
+    {CIR_TRAIN_FORWARD, CIR_TRAIN_REVERSE, 1, "D-tag trains, forward and reverse"},
 };
 static const struct accu_parameters cir_parameters = {
     .ranges = cir_ranges, .range_count = sizeof cir_ranges / sizeof *cir_ranges,
