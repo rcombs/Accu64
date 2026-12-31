@@ -3146,6 +3146,40 @@ python3 -B tools/scope_mailbox.py select accu64.z64 aow1.z64 4109 1
 python3 -B tools/decode_sp_post_witness.py forward/mailbox.bin
 ```
 
+### SP post publication across a DMA source boundary
+
+SBB1 (#4110) keeps SIG1's same-page RAM primer and A, RAM, and B
+instruction slots fixed. It holds the DMEM DMA destination at `0x0400`
+and varies the RDRAM source and transfer length. Parameters 1 and 2
+walk the legacy source with three lengths and a within-page alignment
+control in reciprocal orders. Parameters 3 and 4 reverse the order of
+the two near-boundary placements and their matched shortened transfers.
+Default covers the edges for all eight geometries and keeps the quiet,
+settled and single-store controls at the legacy placement.
+
+The first runway that retains A and B is 39 or 40 CPU clocks at all
+three lengths from `0x246010` and at 320 bytes from `0x246040`. It
+moves to 36 or 37 at `0x2467c0` and 41 or 42 at `0x2467a0`, in each
+case at both tested lengths. The first-slot SP_STATUS visit sees the
+final BUSY clear move as the length changes. The third-slot visit
+preserves A and the RAM store and sees its BUSY edge move with the
+publication edge. The two visits record separate status samples.
+The third-slot load can wait behind the two earlier stores.
+
+The score checks every post and guard word, the RAM write, the DMA
+payload and final cursors, and the exact phase-dependent publication
+and BUSY states. The fixed store train takes five CPU clocks between
+the Count cuts. Status-return duration and IO_FULL are recorded for
+inspection. The source-placement and length controls distinguish the
+publication crossover from the final DMA drain. No console sample
+identifies an individual RDRAM packet grant. See the
+[qualification record](qualification/cpu.md#sbb1-sp-post-publication-across-a-dma-source-boundary).
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sbb1.z64 4110 3
+python3 -B tools/decode_sp_post_packet_boundary.py --check mailbox.bin
+```
+
 ### Which SP write survives a DMA overlap
 
 **SDP1 #4103** uses SIP1's cached offer and 320-byte DMA into
