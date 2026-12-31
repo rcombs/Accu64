@@ -411,10 +411,13 @@ static void src_run(struct accu_result *result, enum src_mode mode)
     accu_on_cleanup(src_cleanup);
     accu_after_cleanup(src_finish);
     C0_WRITE_STATUS(C0_STATUS() & ~0xff01u);
+    /* Crossing the empty field must leave the VI comparator outside the field. */
+    vi[3] = 0x3ff;
     if (!accu_probe_quiet_ntsc_video()) {
         p->flags = BAD_SETUP;
         return;
     }
+    p->pending = *mi_pending;
 
     for (const uint32_t *op = accu_src_rsp; op != accu_src_helper_end; ++op)
         src_imem[src_rsp_pc(op) / 4] = *op;

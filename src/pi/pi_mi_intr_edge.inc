@@ -61,10 +61,14 @@ static bool mie_sp_prepare(struct accu_result *result, struct mie_packet *p)
     }
     accu_on_cleanup(mie_sp_restore);
     *mi_mask = 0x556; /* Enable only SP during the independent BREAK treatment. */
+    vi[3] = 0x3ff; /* Park the VI comparator before crossing the empty field. */
 
-    if (!accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&p->header.origin) ||
-        (*mi & MIE_SP_IRQ) || *mi_mask != MIE_SP_IRQ)
+    if (!accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&p->header.origin))
         return false;
+    const uint32_t pending = *mi;
+    if ((pending & MIE_SP_IRQ) || *mi_mask != MIE_SP_IRQ)
+        return false;
+    p->pending = pending;
     p->header.vi_control = vi[0];
     p->header.h_start = vi[9];
     p->header.current = vi[4];
