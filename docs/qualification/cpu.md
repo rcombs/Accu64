@@ -10206,6 +10206,67 @@ the archived source payload is separate from the executable bundle.
 
 [ROMs, captures and analysis](</Volumes/TAS-Mini External/Accu64Validation/runs/sysad-read-write-handback-45b7163d1305-scoped/README.md>)
 
+## MRR1 MI local read reply cadence
+
+[#4089–#4091 MRR1](../cpu.md#mi-local-read-reply-cadence)
+used the original NTSC console and SummerCart64 direct boot.
+Each reciprocal traversal covers 120 train visits, 24
+consumer visits, and 192 endpoint visits. All six opening
+residues and both Count halves are realized. The cached
+caller uses the same guarded DPC Count origin, rising RI BANK
+bracket, stopped VI, and row primers as SRW1. The same checks
+apply to the unselected Default path.
+
+The separate Default menu preflights took 77.652 ms for #4089,
+73.059 ms for #4090, and 100.261 ms for #4091. The scoped
+guest runs took about 105 ms in total across the three rows.
+Their openings bracket 1,140–1,241 CPU clocks after BANK and
+the latest closing bracket ends at 703 Count ticks. The new
+rows required moving the test overlay base by one I-cache
+span. The #1471 cache-zero origin holdout passed all 144
+visits at its original physical placements.
+
+The independent train spans 108 clocks with four shams. Its
+first demand adds 11 / 10 / 11 clocks by opening residue
+modulo three. Across all tested spacings, each further word
+takes 11 / 11 / 10 clocks by its projected issue residue.
+At gap zero the two independent reads take 130 / 129 / 130
+clocks by opening residue. Immediate consumption of the second
+word makes the span 131 / 130 / 131 clocks, matching all six
+visits of the #4062/03 sham pair. Using the first word
+immediately for the second address adds 1 / 1 / 2 clocks over
+its matched independent pair.
+
+Changing the last demand from MI_VERSION to SP_STATUS changes
+the span by 11 / 11 / 10 clocks by projected final-demand
+residue, including isolated SP_STATUS and prefixes of one
+through three MI_VERSION reads. This is the phase-conditioned
+difference between the two isolated register costs. The ROM
+scores the two consumer contrasts and the endpoint contrast
+separately from the independent train's absolute spans and
+successive-length differences. The bank reference admits
+bounded opening ages. The Count triplets resolve the end-to-end
+CPU clocks exactly. The timing of individual SysAD signals
+remains observational.
+
+Replaying the C scorer rejects the archived two-clock residual
+at the adjacent opening residue in two of two visits per
+traversal. It rejects an accumulated two-clock reply error
+and a missing later-word cost in 72 of 72 visits each. A
+flat eleven-clock word cost fails in 52 of 96 nonempty
+visits. Removing the consumer cost fails in all 12 paired
+visits. Adding a cross-endpoint clock fails in all 72 prefixed
+comparisons. Using only the opening phase for the isolated
+endpoint delta fails in 18 of those comparisons.
+
+The archived original-ROM replays reproduce four two-clock
+misses in Mupen64Plus m952 and ten one- or two-clock misses
+in ares a952 per SRW1/03 or /04 traversal. The raw captures
+and the C-scorer replays are archived with the scoped ROM.
+The built candidate also reproduces every archived absolute
+span and guarded result in the 1,944-visit SRW1/03 holdout.
+The archive is `Accu64Validation/runs/mi-local-read-reply-cadence-120df149f38a-scoped/`.
+
 ## SWP1 paired-store read admission
 
 [#4061 selectors 07–0a](../cpu.md#paired-stores-and-cpu-read-admission)
