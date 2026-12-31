@@ -1789,6 +1789,7 @@
     {"id": 4067, "name": "cpu.posted-store-to-read-width (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4068, "name": "cpu.count-redirect-forwarding (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4069, "name": "cpu.sp-target-dependency (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4071, "name": "sp.local-store-lanes", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

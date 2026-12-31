@@ -1944,6 +1944,7 @@ ID | Test | Run | Registration
 4067 | cpu.posted-store-to-read-width (CPU clocks) | [`sysad_successor_width`](../src/icache/sysad_successor_width.inc#L308) | [`sysad_width_read.c`](../src/icache/sysad_width_read.c#L511)
 4068 | cpu.count-redirect-forwarding (CPU clocks) | [`count_redirect_forward`](../src/cpu/count_redirect_forward.c#L100) | [`count_redirect_forward.c`](../src/cpu/count_redirect_forward.c#L151)
 4069 | cpu.sp-target-dependency (CPU clocks) | [`sp_target_dependency`](../src/cpu/sp_target_dependency.inc#L54) | [`count_redirect_forward.c`](../src/cpu/count_redirect_forward.c#L153)
+4071 | sp.local-store-lanes | [`sll_test`](../src/sp/sp_local_store_lanes.c#L246) | [`sp_local_store_lanes.c`](../src/sp/sp_local_store_lanes.c#L309)
 
 ## 65500–65599
 
