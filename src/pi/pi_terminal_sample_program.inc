@@ -1,6 +1,7 @@
     .section .rodata.pi_terminal_sample,"a",@progbits
     .balign 32
     .globl ptm_image, ptm_end, ptm_offer, ptm_sample, ptm_status, ptm_cause, ptm_launch_phase
+    .globl ptm_port_base, ptm_use, mie_version_read, mie_sp_base, mie_sp_start
     .globl ptb_gate, ptb_prime_wait, ptb_prime_read, ptb_prime_sham, ptb_post, ptb_record
 ptm_image:
     /* a0 work, a1 copied image, a2 guarded DPC Count origin. */
@@ -27,6 +28,7 @@ ptm_image:
     lw    $s7,PRD_BANK($s0)
     lui   $s1,0xa470
     lui   $s5,1
+ptm_port_base:
     lui   $v1,0xa460
     lui   $a0,0xa430
     mfc0  $t8,$9
@@ -128,6 +130,7 @@ ptm_offer:
     mfc0  $t8,$9
 ptm_sample:
     lw    $v0,8($a0)
+ptm_use:
     xor   $v0,$v0,$zero
     mfc0  $s6,$9
     nop
@@ -223,3 +226,11 @@ ptb_prime_sham:
     or    $s5,$s5,$zero
     .org ptm_image + PTM_CODE_BYTES
 ptm_end:
+
+/* MIE1 replaces individual instructions at the existing PTM1 PCs. */
+mie_version_read:
+    lw    $v0,4($a0)
+mie_sp_base:
+    lui   $v1,0xa404
+mie_sp_start:
+    sw    $s3,16($v1)

@@ -72,29 +72,11 @@ static unsigned ptm_buffer_source(unsigned placement)
     return (placement >> PTM_SOURCE_SHIFT) & (PTM_BUFFER_SOURCES - 1);
 }
 
-/* Keep the PRD1 destination and prime. Patch both instructions before
- * warming so the launch and each observer still use a fixed address. */
-static void ptm_visit(const struct ptm_header *p, struct ptm_row *r, unsigned asset,
-                      uint32_t prime_address)
+static void ptm_observe(const struct ptm_header *p, struct ptm_row *r, const uint32_t *instruction,
+                        unsigned offer, uint32_t prime_address)
 {
-    uint32_t *const buffer = (uint32_t *)(DEST - GUARD_BYTES);
-    const unsigned extent = r->bytes == PTM_DOUBLE ? PTM_DOUBLE + 2 * GUARD_BYTES : BUFFER_BYTES;
     const unsigned placement = prime_address ? 0 : r->clock.tap_address;
     const unsigned phase = placement & PTM_PHASE_MASK;
-    for (unsigned i = 0; i < extent / 4; ++i)
-        buffer[i] = SENTINEL_WORD;
-    data_cache_hit_writeback_invalidate(buffer, extent);
-    const unsigned source = placement & PTM_BUFFER_MODE ? ptm_buffer_sources[ptm_buffer_source(placement)] :
-                            PAGE_BYTES - ((placement & PTM_SAME_PAGE) ? 0 : CROSS_AT);
-    const uint32_t cart = p->page_base + source;
-    if ((pi[REG_STATUS] & 15) || (*mi & MI_PI) || (cause_read() & IP2)) {
-        r->flags |= BAD_SETUP;
-        return;
-    }
-    pi[REG_DRAM] = p->destination;
-    pi[REG_CART] = cart;
-    const uint32_t *const instruction = r->port == PTM_STATUS ? ptm_status :
-                                       r->port == PTM_CAUSE ? ptm_cause : ptm_sample;
     accu_install_code((void *)(uintptr_t)p->sample_pc, instruction, sizeof *instruction);
     /* PTB1 installs its own image with the phase-zero immediate. */
     if (!prime_address) {
@@ -103,7 +85,7 @@ static void ptm_visit(const struct ptm_header *p, struct ptm_row *r, unsigned as
     }
     /* The runway's Count target is relative to the start of the launch
        tick. Include its verified half before converting back to Count. */
-    PRD_CLOCK = (struct prd_clock){.lead = r->lead, .length = r->bytes - 1,
+    PRD_CLOCK = (struct prd_clock){.lead = r->lead, .length = offer,
         .bank = r->bank * PRD_BANK_BIT, .tap_age = r->clocks + (phase & 1),
         .tap_address = prime_address ? prime_address : placement};
     ((void (*)(struct prd_clock *, void *, uint32_t))CODE)(&PRD_CLOCK, CODE, p->origin);
@@ -125,7 +107,29 @@ static void ptm_visit(const struct ptm_header *p, struct ptm_row *r, unsigned as
         (int32_t)(c->phase[2] - c->anchor.hi - r->lead) > 8 ||
         c->tap.hi - c->tap.lo > 64)
         r->flags |= BAD_ISSUE;
+}
 
+/* Keep the PRD1 destination and prime. Patch the observer before
+ * warming so the launch and each observer still use a fixed address. */
+static void ptm_visit_read(const struct ptm_header *p, struct ptm_row *r, unsigned asset,
+                           uint32_t prime_address, const uint32_t *instruction)
+{
+    uint32_t *const buffer = (uint32_t *)(DEST - GUARD_BYTES);
+    const unsigned extent = r->bytes == PTM_DOUBLE ? PTM_DOUBLE + 2 * GUARD_BYTES : BUFFER_BYTES;
+    const unsigned placement = prime_address ? 0 : r->clock.tap_address;
+    for (unsigned i = 0; i < extent / 4; ++i)
+        buffer[i] = SENTINEL_WORD;
+    data_cache_hit_writeback_invalidate(buffer, extent);
+    const unsigned source = placement & PTM_BUFFER_MODE ? ptm_buffer_sources[ptm_buffer_source(placement)] :
+                            PAGE_BYTES - ((placement & PTM_SAME_PAGE) ? 0 : CROSS_AT);
+    const uint32_t cart = p->page_base + source;
+    if ((pi[REG_STATUS] & 15) || (*mi & MI_PI) || (cause_read() & IP2)) {
+        r->flags |= BAD_SETUP;
+        return;
+    }
+    pi[REG_DRAM] = p->destination;
+    pi[REG_CART] = cart;
+    ptm_observe(p, r, instruction, r->bytes - 1, prime_address);
     if (!idle()) {
         r->flags |= BAD_IRQ;
         return;
@@ -147,6 +151,14 @@ static void ptm_visit(const struct ptm_header *p, struct ptm_row *r, unsigned as
     r->guards = guard.guards;
     r->hash = guard.hash;
     r->flags |= guard.failed;
+}
+
+static void ptm_visit(const struct ptm_header *p, struct ptm_row *r, unsigned asset,
+                      uint32_t prime_address)
+{
+    const uint32_t *const instruction = r->port == PTM_STATUS ? ptm_status :
+                                       r->port == PTM_CAUSE ? ptm_cause : ptm_sample;
+    ptm_visit_read(p, r, asset, prime_address, instruction);
 }
 
 static unsigned ptm_phase_cut(const struct ptm_row *r)

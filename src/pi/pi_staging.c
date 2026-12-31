@@ -545,6 +545,7 @@ done:
 #include "pi_refresh_drain.inc"
 
 #include "pi_sp_buffer.inc"
+#include "pi_mi_intr_edge.inc"
 
 ACCU_TEST_TABLE(accu_pi_staging_tests) = {
     {ID, "pi.staging-boundary (Count)", fixture, .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
@@ -577,5 +578,11 @@ ACCU_TEST_TABLE(accu_pi_staging_tests) = {
     {PSB_ID, "rdram.pi-buffer-sp-service", psb_run, .expansion = true,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_IDLE_AI_ENTRY | ACCU_TEST_RCP_PHASE_ENTRY,
      .meta = &accu_meta_4029},
+    {MIE_PI_ID, "pi.mi-intr-sample-edge (CPU clocks)", mie_pi,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4095},
+    {MIE_TIMING_ID, "pi.mi-intr-dependent-return (CPU clocks)", mie_timing,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4096},
+    {MIE_SP_ID, "sp.mi-intr-sample-edge (CPU clocks)", mie_sp,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_4097},
     {0},
 };
