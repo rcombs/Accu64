@@ -5399,6 +5399,40 @@ earlier 1,007-interval boot observer remains unattributed.
 
 [Exact ROM, console and native receipts, and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-horizontal-sustained-slip-d3108a0db2a9-qualified/README.md>)
 
+## SLT1 mixed SP return cuts
+
+[#1457 selectors `0x160`–`0x165`](../memory-map.md#mixed-sp-return-cuts-and-quiet-continuations)
+passed six independent cold direct NTSC Expansion Pak boots. The
+guarded DPC opening fixed phase 5. Independent RI markers enclosed
+the first and subject edges and the rising BANK guard identified
+polarity.
+
+The six scopes passed 1,104 visits. The ROM graded 158 exact timings
+and logged 946 other timing visits. All visits checked fixture and
+data integrity. At stock cadence the slot 15 quiet
+continuation retained three extra CPU clocks in the stationary arms,
+including the store sham. The displaced arm stayed quiet in the
+enclosed window. At slot 17 the enabled dependent continuation retained
+the delay. The terminal Count and quiet-suffix Count independently
+checked the closing elapsed result. The competing slot 14 results
+stay observational where the edge brackets overlap.
+
+Replaying the C verdict rejected 11 stationary/displaced arm
+substitutions, 9 delays moved past slot 15, and 4 omitted enabled
+delays. It also rejected 158 terminal-only and 67 quiet-tail-only
+Count shifts.
+The reverse-order two-edge control reproduced the three-clock
+single-edge prediction in the one final cell with fully enclosed
+bounds. A preliminary forward-order cell also reproduced the
+prediction. Other comparisons preserve overlapping or missing
+evidence.
+
+The legacy `0x148/0x149` holdouts passed 378 visits.
+The compact parameter-zero #1457 result reported MATCH in
+15,805.266 ms on the unselected ROM.
+
+[Scoped ROMs, raw data, and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-horizontal-mixed-return-phase-28026a6b7133-scoped/README.md>)
+
 ## RBS1 BANK visibility, halted IMEM fetch and PI publication
 
 #1457 RBS1 passed 512 visits per independent NTSC Expansion Pak
