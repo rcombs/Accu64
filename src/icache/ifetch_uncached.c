@@ -458,6 +458,7 @@ static unsigned origin_sweep(unsigned visit)
 #include "ifetch_count.inc"
 #include "ifetch_count_reset.inc"
 #include "ifetch_count_consecutive.inc"
+#include "ifetch_count_epoch_edge.inc"
 #include "ifetch_count_branch.inc"
 #include "ifetch_count_store.inc"
 #include "ifetch_count_two_stores.inc"
@@ -605,6 +606,10 @@ static void test(struct accu_result *result)
         ccr_run(result, parameter);
         return;
     }
+    if (parameter >= SCE_FORWARD && parameter <= SCE_CONTROL_REVERSE) {
+        sce_run(result, parameter);
+        return;
+    }
     /* SCT1 exchanges the immediate consumer in the SCR1 terminal path. */
     if (parameter == SCR_FORWARD || parameter == SCR_REVERSE ||
         parameter == SCT_FORWARD || parameter == SCT_REVERSE ||
@@ -745,6 +750,9 @@ static const struct accu_parameter_range ranges_1457[] = {
     {SLT_PREFIX_FORWARD, SLT_PREFIX_REVERSE, 1, "SLT1 equal prefixes before the second-edge data access"},
     {CPD_FORWARD, CPD_REVERSE, 1, "CPD1 cartridge-to-DMEM pipeline, equal prefixes and repeated calls"},
     {CCR_FORWARD, CCR_REVERSE, 1, "CCR1 consecutive Count returns from halted SP memory"},
+    {SCE_FORWARD, SCE_REVERSE, 1, "SCE1 Count consumers and independent elapsed time from DMEM"},
+    {SCE_IMEM_FORWARD, SCE_IMEM_REVERSE, 1, "SCE1 Count consumers and independent elapsed time from IMEM"},
+    {SCE_CONTROL_FORWARD, SCE_CONTROL_REVERSE, 1, "SCE1 consecutive Count reads and uncached RDRAM holdout"},
 };
 
 static const struct accu_parameters parameters_1457 = {

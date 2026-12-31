@@ -33,4 +33,12 @@
 #define SCR_COPY        136
 #define SCR_LIVE_BYTES  144
 
+#define SCE_CODE        (SCR_RUNNER + SCR_RUN_BYTES)
+#define SCE_RUN_BYTES   0x700
+#define SCE_BEFORE      144
+#define SCE_AFTER       172
+#define SCE_REPEAT_LATE 200
+#define SCE_LIVE_BYTES  208
+#define SCE_PADS        6
+
 #endif

@@ -10,7 +10,7 @@
     .globl scr_runner, scr_phase_target, scr_strobe_gate, scr_bank_age, scr_ledger_capture
     .globl scr_bank_poll, scr_absolute_gate, scr_absolute_operand, scr_warm_limit
     .globl scr_edge_ri_capture, scr_absolute_ri, scr_absolute_prime
-    .globl scr_done_store, scr_restore_regs
+    .globl scr_done_store, scr_restore_regs, scr_page_prime
     .globl scr_after_close, scr_spill, scr_post_ri, scr_post_vi
     .globl scr_entry_pad, ccr_ops
 scr_runner:
@@ -51,6 +51,7 @@ scr_bank_poll:
      lw     $s2,16($t9)
     /* Fix the RAM body page even when the selected entry is SP memory.
        The uncached primer is the last data access before the launch. */
+scr_page_prime:
     li      $t0,SCR_PRIME | 0x20000000
     lw      $s6,0($t0)
     or      $s6,$s6,$zero
@@ -278,4 +279,102 @@ ccr_ops:
     ori     $v1,$zero,0x430      /* Fixed absent-middle sentinel at entry. */
     sw      $a0,SCR_EARLY($s0)   /* Spill only in the warmed return path. */
     sw      $a2,SCR_SEED($s0)
+
+    .balign 32
+    .globl sce_image, sce_after, sce_pad, sce_pad_end
+sce_image:
+    /* The original rising BANK bracket precedes this hook. Give
+       refresh time to settle, then take a fixed-phase DPC reference.
+       The original primer, age gate, JALR and triplets follow it. */
+    addiu   $t2,$s5,160
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$t2
+    bltz    $t0,1b
+     nop
+    move    $a0,$a3
+    ori     $a3,$zero,2            /* Four clocks to the reference opening. */
+    .equ    .Lsce_gate, SCE_CODE + (.Lsce_runway_end - sce_image)
+    lui     $t9,SCE_CODE>>16
+    ori     $t9,$t9,.Lsce_gate & 0xffff
+    accu_count_phase_jump $a2
+    .rept 5
+    nop
+    .endr
+.Lsce_runway_end:
+    b       .Lsce_pre
+     nop
+.Lsce_pre:
+    move    $a3,$a0
+    bal     .Lsce_clock
+     addiu  $a0,$s0,SCE_BEFORE
+    /* Warm every record line before the final primer. The subject
+       and its caller use no other cached data through the close. */
+    move    $t0,$s0
+    addiu   $t1,$s0,SCE_LIVE_BYTES
+2:  lw      $t2,0($t0)
+    addiu   $t0,$t0,16
+    bne     $t0,$t1,2b
+     nop
+    sync
+    lui     $t0,(SCR_PRIME | 0x20000000)>>16
+    .equ    .Lsce_pre_return, SCR_RUNNER + (scr_page_prime - scr_runner) + 8
+    lui     $t8,SCR_RUNNER>>16
+    ori     $t8,$t8,.Lsce_pre_return & 0xffff
+    jr      $t8
+     ori    $t0,$t0,SCR_PRIME & 0xffff
+
+sce_after:
+    /* The closing Count triplet has been spilled. Preserve the
+       subject registers and let the posted store drain before LW. */
+    sw      $s2,SCR_RI($s0)
+    sw      $s6,SCR_PRIMED($s0)
+    sw      $a0,SCE_REPEAT_LATE($s0)
+    .rept 64
+    nop
+    .endr
+sce_pad:
+    b       .Lsce_pad_end
+     nop
+    .rept SCE_PADS-1
+    nop
+    .endr
+sce_pad_end:
+.Lsce_pad_end:
+    bal     .Lsce_clock
+     addiu  $a0,$s0,SCE_AFTER
+    .equ    .Lsce_post_return, SCR_RUNNER + (scr_edge_ri_capture - scr_runner) + 8
+    lui     $t8,SCR_RUNNER>>16
+    ori     $t8,$t8,.Lsce_post_return & 0xffff
+    jr      $t8
+     nop
+
+.Lsce_clock:
+    lui     $t0,0xa410
+    mfc0    $t1,$9
+    nop
+    nop
+    mfc0    $t2,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t3,$9
+    lw      $t4,16($t0)
+    or      $t4,$t4,$zero
+    mfc0    $t5,$9
+    nop
+    nop
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    sw      $t1,0($a0)
+    sw      $t2,4($a0)
+    sw      $t3,8($a0)
+    sw      $t5,12($a0)
+    sw      $t6,16($a0)
+    sw      $t7,20($a0)
+    jr      $ra
+     sw     $t4,24($a0)
+    .org sce_image+SCE_RUN_BYTES-SCR_RUN_BYTES
     .set pop

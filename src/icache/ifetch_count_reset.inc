@@ -112,16 +112,12 @@ static void scr_capture(struct accu_result *result)
     accu_probe_capture(PROBE_ID, p, offsetof(struct scr_packet, rows) + p->complete * sizeof(struct scr_row));
 }
 
-static void scr_prepare(uint32_t *words, const struct scr_row *r, unsigned mode, unsigned consumer)
+static void scr_stage(uint32_t *words, unsigned target)
 {
-    memcpy(words, scr_body, SCR_BODY_BYTES);
-    words[0] = mode == SCR_RETAIN ? 0 : scr_body_ops[0];
-    words[1 + r->gap] = scr_body_ops[1];
-    words[2 + r->gap] = scr_body_ops[2 + consumer];
-    if (r->target < SCR_DATA) {
+    if (target < SCR_DATA) {
         accu_install_code((void *)SCR_BODY, words, SCR_BODY_BYTES);
     } else {
-        volatile uint32_t *const sp_code = (void *)scr_targets[r->target];
+        volatile uint32_t *const sp_code = (void *)scr_targets[target];
         for (unsigned i = 0; i < SCR_BODY_BYTES / sizeof *words; ++i)
             sp_code[i] = words[i];
     }
@@ -130,6 +126,15 @@ static void scr_prepare(uint32_t *words, const struct scr_row *r, unsigned mode,
     scr_ledger[0] = SCR_SENTINEL;
     scr_ledger[1] = ~SCR_GUARD;
     __asm__ volatile("sync" ::: "memory");
+}
+
+static void scr_prepare(uint32_t *words, const struct scr_row *r, unsigned mode, unsigned consumer)
+{
+    memcpy(words, scr_body, SCR_BODY_BYTES);
+    words[0] = mode == SCR_RETAIN ? 0 : scr_body_ops[0];
+    words[1 + r->gap] = scr_body_ops[1];
+    words[2 + r->gap] = scr_body_ops[2 + consumer];
+    scr_stage(words, r->target);
 }
 
 static void scr_measure(struct scr_row *r, unsigned mode, unsigned consumer)
@@ -184,8 +189,9 @@ static void scr_measure(struct scr_row *r, unsigned mode, unsigned consumer)
             r->flags |= SCR_BAD_CODE;
 }
 
-static void scr_score_sample(struct accu_result *result, const struct scr_row *r,
-                             unsigned mode, unsigned consumer)
+struct scr_timing { unsigned early, late, close; };
+
+static struct scr_timing scr_expected_sample(const struct scr_row *r, unsigned mode, unsigned consumer)
 {
     /* Close and sample offsets in the unchanged-Count control, in CPU
        clocks from the third opening stamp. The GPR sample lags the
@@ -209,12 +215,9 @@ static void scr_score_sample(struct accu_result *result, const struct scr_row *r
         {{0, 0, 503}, {0, 16, 504}, {17, 34, 507}, {33, 50, 507}, [5] = {66, 83, 507}, [8] = {116, 133, 507}},
         {{0, 0, 454}, {0, 14, 455}, {15, 29, 455}, {30, 44, 455}, [5] = {60, 74, 455}, [8] = {105, 119, 455}},
     };
-    const struct scr_sample *const s = &r->s;
     const unsigned target = r->target == SCR_INST ? SCR_DATA : r->target;
-    const unsigned close_half = s->close[1] - s->close[0] - 1;
     const bool dependency = consumer == SCT_DEPENDENT || consumer == SCT_COPY;
-    unsigned early, late, close, observed_close;
-    const uint32_t epoch = mode == SCR_RETAIN ? s->open[2] : s->seed;
+    unsigned early, late, close;
     if (mode == SCR_RETAIN) {
         const unsigned phase = r->phase % 3, half = r->phase & 1;
         const unsigned first = retain[target].first[phase] + r->gap * retain[target].spacing;
@@ -222,12 +225,10 @@ static void scr_score_sample(struct accu_result *result, const struct scr_row *r
         early = (first + half) / 2;
         late = (first + retain[target].lag + half - lead) / 2;
         close = retain[target].close[phase];
-        observed_close = 2 * (s->close[0] - epoch) + close_half - half;
     } else {
         early = write[target][r->gap].early;
         late = write[target][r->gap].late;
         close = write[target][r->gap].close;
-        observed_close = 2 * (s->close[0] - epoch) + close_half;
         if (!dependency && target != SCR_DATA) {
             if (target == SCR_WARM)
                 late = early;
@@ -260,10 +261,23 @@ static void scr_score_sample(struct accu_result *result, const struct scr_row *r
             close -= 6;
     }
 
-    accu_timing_check(result, observed_close, close, close);
-    if (dependency)
-        accu_timing_check(result, (consumer == SCT_COPY ? s->gpr : s->early) - epoch, early, early);
-    accu_timing_check(result, s->late - epoch, late, late);
+    return (struct scr_timing){early, late, close};
+}
+
+static void scr_score_sample(struct accu_result *result, const struct scr_row *r,
+                             unsigned mode, unsigned consumer)
+{
+    const struct scr_sample *const s = &r->s;
+    const struct scr_timing expected = scr_expected_sample(r, mode, consumer);
+    const uint32_t epoch = mode == SCR_RETAIN ? s->open[2] : s->seed;
+    const unsigned close_half = s->close[1] - s->close[0] - 1;
+    const unsigned opening_half = mode == SCR_RETAIN ? r->phase & 1 : 0;
+    const unsigned observed_close = 2 * (s->close[0] - epoch) + close_half - opening_half;
+    accu_timing_check(result, observed_close, expected.close, expected.close);
+    if (consumer == SCT_DEPENDENT || consumer == SCT_COPY)
+        accu_timing_check(result, (consumer == SCT_COPY ? s->gpr : s->early) - epoch,
+                          expected.early, expected.early);
+    accu_timing_check(result, s->late - epoch, expected.late, expected.late);
 }
 
 static void scr_grade(struct accu_result *result, struct scr_packet *p)
