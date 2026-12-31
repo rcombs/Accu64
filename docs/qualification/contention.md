@@ -4747,3 +4747,34 @@ scope receipts are archived in
 `Accu64Validation/runs/rtc1-full-parcel-deferral-holdout-scoped/`.
 The request SHA-256 is
 `e7fd7b84799be81a3f015e6b01c679debf0661865f84df65d10a140be38020c8`.
+
+## PCD1 PI DMA across a Count write
+
+Both [#4073 reciprocal scopes](../memory.md#pi-dma-across-a-count-write)
+passed 112 visits on independent NTSC Expansion Pak SummerCart64 direct
+boots. The 72-visit compact scope and ordinary Default passed. Ordinary
+dispatch took 95.294 ms. A separate boot's cold and warm dispatches
+passed in 108.829 and 100.692 ms. PBC1 #4034/1 and SDC1 #4072/1 passed
+their 696- and 96-visit holdouts.
+
+The active write is bracketed at 407–429 DPC ticks after the launch-clock
+sample. The write lanes differ in Count by −95, +98 and +99 across
+the local Count reads. All three see the same second-buffer cursor,
+last word, BUSY and raw MI.PI at each matched aperture. The cursor
+progresses from +128 to +130 across the reuse cuts. The last word
+is old, BUSY is asserted and MI.PI is clear at the early independent
+retirement cuts. The late cuts see the new word, BUSY clear and
+MI.PI asserted. A completed write preserves the asserted interrupt.
+
+In the narrow first-buffer cut, the write interlock moves the DPC
+opening from 466 to 467 ticks. The cursor changes from +34 to +36
+bytes across that interval. A separate later NOP at 468 ticks also
+sees +36. The same-ROM archived ares and both Mupen64Plus builds
+match every write tap and report +36 at both earlier NOP cuts.
+Their boot identities omit the SummerCart64 calibration. Their
+verdicts apply the functional and matched-write checks. The
+two-byte difference is present without a Count write. These
+samples bound the guest-visible transitions and leave the exact
+internal fractional deadlines and additional launch phases open.
+
+[Scoped captures and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/pi-dma-across-count-change-bb99a5f7dcfc-scoped/README.md>)
