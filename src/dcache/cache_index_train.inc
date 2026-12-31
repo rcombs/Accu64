@@ -73,20 +73,20 @@ extern const uint32_t cst_train_pi_stores[3], cst_train_ops[CACHES][4];
 #define TRAIN_REF ((volatile uint32_t *)UncachedAddr(ACCU_SCRATCH(cst_train_ref)))
 #define TRAIN_WORDS (CST_TRAIN_PI_BYTES / 4)
 
-static TRAIN_TAIL uint32_t train_wait_pi(void)
+static TRAIN_TAIL uint32_t train_wait_pi(uint32_t budget)
 {
     const uint32_t start = TICKS_READ();
     uint32_t status;
     do {
         status = TRAIN_PI[4];
-    } while ((status & 3) && TICKS_READ() - start < TICKS_FROM_MS(2));
+    } while ((status & 3) && TICKS_READ() - start < budget);
     return status;
 }
 
 static TRAIN_TAIL void train_restore(void)
 {
     volatile const struct train_packet *const p = TRAIN_REPORT;
-    const uint32_t status = train_wait_pi();
+    const uint32_t status = train_wait_pi(TICKS_FROM_MS(2));
     if (status & (3 | TRAIN_PI_ERROR))
         TRAIN_PI[4] = 3;
     else if (!(p->saved_pi[2] & TRAIN_PI_IRQ))
@@ -112,7 +112,8 @@ static TRAIN_TAIL void train_install(bool active)
     accu_install_code(ACCU_SCRATCH(cst_train_code), image, sizeof image);
 }
 
-static TRAIN_TAIL uint32_t train_arm(volatile struct train_sample *s, unsigned cell, uint32_t origin)
+static TRAIN_TAIL uint32_t train_arm(volatile struct train_sample *s, unsigned cell, uint32_t origin,
+                                     uint32_t drain_budget)
 {
     const bool store = cell / TRAIN_PHASES % 2;
     const bool active = cell / (2 * TRAIN_PHASES) % 2;
@@ -153,7 +154,7 @@ static TRAIN_TAIL uint32_t train_arm(volatile struct train_sample *s, unsigned c
         (void *)UncachedAddr(ACCU_SCRATCH(cst_train_code));
     run(s);
 
-    s->drained = train_wait_pi();
+    s->drained = train_wait_pi(drain_budget);
     if ((s->status & 7) != (active ? TRAIN_PI_BUSY : 0) || (s->drained & 7))
         flags |= TRAIN_BAD_PI;
     if (!(s->drained & 3)) {
@@ -281,9 +282,12 @@ static TRAIN_TAIL void cst_train_test(struct accu_result *result, unsigned selec
                 volatile const uint32_t *const rom = (void *)(0xa0000000u | CST_TRAIN_CART);
                 for (unsigned i = 0; i < TRAIN_WORDS; ++i)
                     TRAIN_REF[i] = rom[i];
+                /* TICKS_FROM_MS reads the SDK console type in cached RAM.
+                   Resolve it before the train owns the D-cache indices. */
+                const uint32_t drain_budget = TICKS_FROM_MS(2);
                 for (unsigned i = 0; i < TRAIN_ROWS; ++i) {
                     const unsigned cell = selector == ACCU_RECIPROCAL_FORWARD ? i : TRAIN_ROWS - 1 - i;
-                    p->flags |= train_arm(&p->samples[i], cell, origin);
+                    p->flags |= train_arm(&p->samples[i], cell, origin, drain_budget);
                     ++p->complete;
                     if (p->samples[i].drained & 7)
                         break;
