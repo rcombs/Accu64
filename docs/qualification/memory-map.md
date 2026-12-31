@@ -5492,6 +5492,42 @@ The compact parameter-zero #1457 result reported MATCH in
 
 [Scoped ROMs, raw data, and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-horizontal-mixed-return-phase-28026a6b7133-scoped/README.md>)
 
+## SLT1 paired SP return opportunity
+
+[#1457 selectors `0x176`–`0x17d`](../memory-map.md#paired-horizontal-opportunities-and-ram-restoration)
+passed 1,008 original-console visits across eight direct cold boots.
+The ROM graded 237 exact durations with the suffix and terminal Count
+taps and retained 771 timing observations. Every visit verified SP data
+and fixture restoration.
+
+The stock dependent and sham arms added three CPU clocks with RAM
+restoration enabled and paused. Reciprocal dependent controls measured
+zero at subject brackets [1428, 1432] and [1430, 1432] before the seam,
+and at [1449, 1452] and [1448, 1452] after it. The brackets use half CPU
+clocks. At H_SYNC 3095 an enabled and a paused dependent visit both
+added three clocks with the subject in [1433, 1437]. The first edge moved
+earlier, into [3909, 3912] and [3908, 3913], and the overlapping stopped
+prefixes stayed quiet. The displaced controls in the same band stayed
+quiet. A translated paused sham reproduced the three-clock delay with
+its single falling opportunity in [1435, 1437].
+
+The sweep sampled six-clock outcomes between the three-clock interior
+and the late quiet plateau. Separate first-edge controls and translated
+single-edge visits expose why elapsed time alone leaves the attribution
+of the larger delay open. Near the transitions the raw intervals retain
+the original observations.
+
+The C replay rejected an omitted stall in 23 visits, including 12 with
+restoration paused. It rejected an early onset in 48, a late end in 30,
+and an added delay on the interior displaced arm in 7. Each exact timing
+visit rejected a wrong suffix or terminal timestamp. Each data visit
+rejected both a missing prefix store and an extra subject store.
+
+The original `0x160/0x161` holdouts passed 368 visits. Compact Default
+reported MATCH for #1457 in 15,808.012 ms on the same ROM.
+
+[Scoped ROMs, reciprocal comparisons, and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-return-paired-opportunity-a88dde2731d4-scoped/README.md>)
+
 ## RBS1 BANK visibility, halted IMEM fetch and PI publication
 
 #1457 RBS1 passed 512 visits per independent NTSC Expansion Pak
