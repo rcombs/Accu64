@@ -10851,3 +10851,45 @@ respectively. Cached controls and the original CIR1 and CST1 grades
 remain covered.
 
 [Scoped evidence, native receipts and production scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/tag-train-return-edge-13fe0253db1d-scoped/README.md>)
+
+### CIR1 D-tag placement and index sequence
+
+Selectors `8` and `9` passed all 768 exact arm timings per sweep
+on the original NTSC Expansion Pak console. Reciprocal arms matched
+in total clocks and tag state. The DPC-relative opening followed the
+upper rising RI BANK bracket by 228–251 Count and the latest close
+was 612 Count from the lower bracket. Default passed 400 visits,
+including 80 new ones. The unselected ROM ran the row in 149.371 ms
+and again in 144.702 ms after CST1 against the 200 ms budget.
+
+| Issuer | DD | DDD | DDDD | DDD.D | Same-index quartet | Alternating-index quartet |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| SP DMEM | 9 | 12 | 18 | 15 | 18 | 18 |
+| SP IMEM | 9 | 12 | 18 | 15 | 18 | 18 |
+| Warm cached RDRAM | 10 | 15 | 20 | 20 | 20 | 20 |
+| Uncached RDRAM in the primed page | 12 | 18 | 24 | 24 | 24 | 24 |
+
+Values are CPU-cycle excesses over the matching ALU shams. All four
+starts agree within each issuer. Both placements of the split give
+the same result. The same-index, alternating-index and distinct-index
+quartets have equal excess within each issuer. The elapsed costs
+support the complete-pair cadence on both SP issuers across the tested
+placements and index sequences. The internal tag-port accepts and
+instruction-return grants remain unobserved.
+
+Both pinned native engines reproduced their parent train packets byte
+for byte and passed the functional guards on both new ROMs. Each
+missed 120 SP timings per sweep. They measure 8 and 13 clocks for the
+pair and triple and 16 for the split in both banks. Their contiguous
+SP quartets and their cached and uncached RDRAM arms match the console.
+
+The production scorer rejects 72 false line-crossing penalties,
+120 native SP substitutions, 192 transfers of SP costs to the RDRAM
+issuers, 24 splits priced as contiguous, 24 false same-index penalties,
+and 48 coalesced repeated-write timings per full sweep. Each compact
+dispatch rejects 12, 18, 12, 6, 2, and 4 respectively. The absolute
+clock checks also reject a common shift in both arms. The body taps
+remain observational at Count resolution. Legacy CIR1 and CST1
+profiles passed their existing grades.
+
+[Scoped evidence, native receipts and production scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/tag-port-sequence-phase-b1f73f1365f7-scoped/README.md>)
