@@ -2180,6 +2180,39 @@ python3 -B tools/check_sp_absent_store_train.py capture.bin --check
 
 [Original-console qualification](qualification/memory-map.md#stl1-store-train-during-sp-fetch)
 
+#### Mapped read with a store prefix
+
+RIP1 (#1494 selectors `0x0f` and `0x10`) extends STL1 with the
+initialized SRT1 scratch at `0xa01caa40`. The halted DMEM issuer
+primes the physical page with a consumed read at `+12` and
+measures a fixed LW at `+4`. The leading SW targets DMEM, the
+same mapped word, the other half of its 64-bit beat, or `+8` in
+another beat on the same page. The two later stores share either
+DMEM or mapped `+0` and carry distinct values. Sham, first-only
+and both-store arms retain the same slots. Independent visits
+cut before the leading SW, after each memory operation, and
+downstream. The post-SYNC tap precedes a separate dependent
+read of mapped `+0`.
+
+In the consumer subset, three fixed OR slots precede both
+mapped tail stores. The selected OR consumes the LW result
+immediately or after one or two independent slots. The
+independent control uses no result from the LW.
+
+The ROM checks the guarded DPC origin, realized Count half and
+rising BANK age. It grades the complete timing tuple per visit,
+including the ordered post-read, and verifies which mapped
+write changes the LW result and which tail marker is present at
+each prefix. It also checks the priming read, code image and
+restored words. Refresh stays enabled.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rip1.z64 1494 0f
+python3 -B tools/check_sp_absent_ri_prefix.py capture.bin --check
+```
+
+[Original-console qualification](qualification/memory-map.md#rip1-store-placement-and-load-use)
+
 ### MI repeat commands and active memory transfers
 
 MIC1 (#2679) is the installed-map companion to SAM1 (#1494 parameter

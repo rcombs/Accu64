@@ -1150,7 +1150,7 @@ ID | Test | Run | Registration
 1491 | sp.cpu-timing | [`test`](../src/sp/sp_cpu_timing.c#L331) | [`sp_cpu_timing.c`](../src/sp/sp_cpu_timing.c#L406)
 1492 | sp.cpu-issuer | [`test`](../src/sp/sp_cpu_issuer.c#L264) | [`sp_cpu_issuer.c`](../src/sp/sp_cpu_issuer.c#L342)
 1493 | sp.rdram-absent | [`test`](../src/sp/sp_rdram_absent.inc#L126) | [`sp_rdram_absent.c`](../src/sp/sp_rdram_absent.c#L9)
-1494 | sp.rdram-absent-spacing | [`accu_sp_absent_spacing_profile`](../src/sp/sp_absent_mix.c#L804) | [`sp_rdram_absent_spacing.c`](../src/sp/sp_rdram_absent_spacing.c#L35)
+1494 | sp.rdram-absent-spacing | [`accu_sp_absent_spacing_profile`](../src/sp/sp_absent_mix.c#L805) | [`sp_rdram_absent_spacing.c`](../src/sp/sp_rdram_absent_spacing.c#L36)
 1495 | sp.cache-conflict | [`test`](../src/sp/sp_cache_conflict.c#L100) | [`sp_cache_conflict.c`](../src/sp/sp_cache_conflict.c#L180)
 1496 | sp.cache-refill | [`test`](../src/sp/sp_cache_refill.inc#L353) | [`sp_cache_refill.c`](../src/sp/sp_cache_refill.c#L11)
 1497 | sp.cache-refill-aperture | [`test`](../src/sp/sp_cache_refill.inc#L353) | [`sp_cache_refill_aperture.c`](../src/sp/sp_cache_refill_aperture.c#L12)

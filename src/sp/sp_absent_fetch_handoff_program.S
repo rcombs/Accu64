@@ -1,4 +1,5 @@
 #include "sp_absent_mix_layout.h"
+#include "sp_ram_turnaround_layout.h"
 #include "cpu/count_phase_gate.inc"
 #include "rdram/sru_refresh_poll.inc"
 
@@ -19,12 +20,15 @@
     mfc0  \third,$9
     .endm
 
-    .macro fetch_caller entry,train=0
+    .macro fetch_caller entry,train=0,ri_prefix=0
     .balign 32
 \entry:
     /* a0 is the fixed live record, a1 the body entry, a2 the guarded
        DPC origin and a3 its requested CPU/RCP phase and Count half. */
     sw    $ra,MIX_FETCH_RA($a0)
+    .if \ri_prefix
+    sw    $s0,MIX_RI_PREFIX_SAVED($a0)
+    .endif
     lui   $t0,%hi(MIX_GATE_LAUNCH)
     addiu $t1,$t0,MIX_FETCH_CALLER_BYTES
 1:  cache 0x14,0($t0)
@@ -105,7 +109,14 @@
     sw    $v0,MIX_TRAIN_READBACK($a0)
     sw    $t2,MIX_TRAIN_ALU_RESULT($a0)
     .endif
-9:  lw    $ra,MIX_FETCH_RA($a0)
+    .if \ri_prefix
+    sw    $s0,MIX_RI_PREFIX_PRIME($a0)
+    .endif
+9:
+    .if \ri_prefix
+    lw    $s0,MIX_RI_PREFIX_SAVED($a0)
+    .endif
+    lw    $ra,MIX_FETCH_RA($a0)
     jr    $ra
      nop
     .org \entry+MIX_FETCH_CALLER_BYTES
@@ -170,6 +181,32 @@ mix_train_ops:
     sw   $v1,MIX_TRAIN_SECOND($t0)
     xor  $t2,$t1,$v1
     xor  $t2,$v0,$v1
+    mfc0 $t9,$9
+    jr   $ra
+     nop
+
+    .globl mix_ri_prefix_caller, mix_ri_prefix_body, mix_ri_prefix_slots, mix_ri_prefix_ops
+    fetch_caller mix_ri_prefix_caller,1,1
+
+    .balign 32
+mix_ri_prefix_body:
+    mfc0 $t8,$9
+    lui  $a1,%hi(SRT_TAIL_FIRST)
+    addiu $a1,$a1,%lo(SRT_TAIL_FIRST)
+    lui  $a2,%hi(SRT_TAIL_LAST)
+    addiu $a2,$a2,%lo(SRT_TAIL_LAST)
+    lw   $s0,8($v0)           /* Mapped +12, in the loaded word's row. */
+    or   $s0,$s0,$zero
+mix_ri_prefix_slots:
+    .org mix_ri_prefix_body+MIX_GATE_CODE_BYTES
+
+mix_ri_prefix_ops:
+    sw   $v1,0($t2)
+    lw   $v0,0($v0)
+    sw   $a1,0($t1)
+    sw   $a2,0($t1)
+    or   $t2,$t2,$zero
+    or   $t2,$v0,$zero
     mfc0 $t9,$9
     jr   $ra
      nop

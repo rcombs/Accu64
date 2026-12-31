@@ -23,7 +23,7 @@ enum { SHAM_STORE, FIRST_STORE, SHAM_LOAD, SAME_LOAD, OTHER_LOAD, SHAM_TAIL_FIRS
 static const unsigned lengths[LENGTHS] = {1, 32};
 static const unsigned gaps[GAPS] = {0, 1, SRT_GAP_SLOTS};
 static const uintptr_t entries[ISSUERS] = {SRT_DMEM, SRT_IMEM};
-static const uint32_t seed[WORDS] = {0x9e6c43a1, 0x11122334, 0x21436587, 0x31425364, 0x481ef57b};
+static const uint32_t seed[WORDS] = SRT_DATA_SEED;
 static volatile uint32_t *const data = (void *)SRT_DATA;
 static volatile const uint32_t *const sp = (void *)0xa4040000u, *const sp_pc = (void *)0xa4080000u;
 static volatile const uint32_t *const dp = (void *)0xa4100000u, *const vi = (void *)0xa4400000u;
