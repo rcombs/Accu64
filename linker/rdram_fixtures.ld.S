@@ -28,6 +28,7 @@ INSERT AFTER .sbss;
 #include "icache/icache_index_timing_layout.h"
 #include "rdram_fixtures.h"
 #include "test_overlay.h"
+#include "../tests/dcache_zero_phase/layout.h"
 
 SECTIONS {
     /* The fixed arena keeps its physical address. Retained traces follow
@@ -136,6 +137,10 @@ SECTIONS {
            "Beam first-access timing body exceeds its fixed scratch code view")
     ASSERT(ACCU_OVERLAY_BASE + ACCU_OVERLAY_BYTES <= accu_original_opaque,
            "Accu64 test overlay window overlaps the original opaque fixture")
+    /* ZERO_ORIGIN keeps its fixed victim address above its own overlay. */
+    ASSERT(ADDR(.accu64_overlay_cache_zero_probes) + SIZEOF(.accu64_overlay_cache_zero_probes)
+           <= OHC_ORIGIN_LOW + OHC_ORIGIN_VICTIM,
+           "Cache-zero overlay overlaps its fixed victim")
     ASSERT(ADDR(.accu64_resident) + SIZEOF(.accu64_resident) <= ADDR(.accu64_scratch),
            "Accu64 resident state overlaps the shared scratch arena")
     ASSERT(__bss_start <= accu_scratch && __bss_end <= 0x80000000 + ACCU_EXPANSION_CPU_PAGE,

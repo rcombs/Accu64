@@ -5,7 +5,6 @@
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdram_fixtures.h"
-#include "test_overlay.h"
 
 #include "../../tests/dcache_zero_phase/layout.h"
 #include <rdk.h>
@@ -28,13 +27,13 @@ enum {
 #else
     MAGIC = 0x5a4f5631, PAIRS = 4, REGION_PAIRS = 1,
 #endif
-    REGION_BYTES = 0x100000, TARGET_OFFSET = 0x6000, VICTIM_OFFSET = 0x4000, SCREEN_OFFSET = 0x18000,
+    REGION_BYTES = 0x100000, TARGET_OFFSET = 0x6000, VICTIM_OFFSET = OHC_ORIGIN_VICTIM, SCREEN_OFFSET = 0x18000,
 #ifdef ZERO_VICTIM
     LOW_REGION = 0x400000,
 #else
     /* Keep the qualified physical addresses. The first accessed
      * address is at VICTIM_OFFSET. */
-    LOW_REGION = 0x0c8000,
+    LOW_REGION = OHC_ORIGIN_LOW & 0x1fffffffu,
 #endif
 #elif defined(ZERO_FIRST_STORE)
     MAGIC = 0x5a465331, MODES = 4, PHASES = 17,
@@ -83,8 +82,7 @@ _Static_assert(LOW_REGION >= ACCU_EXPANSION_FIXTURE_BASE &&
                LOW_REGION + (2 * REGION_PAIRS - 1) * REGION_BYTES + SCREEN_OFFSET + 320 * 240 * 2
                    <= ACCU_EXPANSION_FIXTURE_END, "Victim placements fit in expansion RAM");
 #else
-_Static_assert((0x80000000u | LOW_REGION) + VICTIM_OFFSET >= ACCU_OVERLAY_BASE + ACCU_OVERLAY_BYTES &&
-               (0x80000000u | LOW_REGION) + SCREEN_OFFSET + 320 * 240 * 2
+_Static_assert((0x80000000u | LOW_REGION) + SCREEN_OFFSET + 320 * 240 * 2
                    <= ACCU_RESIDENT_BASE,
                "The first placement fits below resident state");
 _Static_assert((0x80000000u | LOW_REGION) + REGION_BYTES >= ACCU_SCRATCH_BASE &&

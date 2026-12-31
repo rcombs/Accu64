@@ -234,7 +234,7 @@ build/accu64-ipl3.z64: patches/rdk-ipl3.patch src/boot_ipl3.h src/scope_mailbox.
 	    || { echo "IPL3 does not contain the pinned signed RDK development trampoline" >&2; exit 1; }
 	cp $(ipl3_image) $@
 
-build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S linker/probe_workspaces.def src/rdram_fixtures.h src/icache/icache_index_timing_layout.h src/test_overlay.h build/toolchain-config
+build/rdram_fixtures.ld: linker/rdram_fixtures.ld.S linker/probe_workspaces.def src/rdram_fixtures.h src/icache/icache_index_timing_layout.h src/test_overlay.h tests/dcache_zero_phase/layout.h build/toolchain-config
 	@mkdir -p $(@D)
 	$(N64_CC) -E -P -x assembler-with-cpp -Ibuild -Isrc -o $@ $<
 
