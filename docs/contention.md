@@ -1544,7 +1544,14 @@ to its verdict. The sample intervals bound points visible to
 software. A precise PI data-ready time or an internal data-bus
 grant would require a separate witness. Parameters 1 and 2 run
 both orders with opposite starting order. Default and selector
-3 run the same compact matrix across both release phases.
+3 run the same 80-visit compact matrix across both release phases.
+At pre-offer 324 and CPU delay 104 Count, Default checks the
+incoming DMEM word at cuts 12 and 24 and the outbound DMA_BUSY
+bit at cuts 4 and 24. Each tap has its own launch with both
+stock LAT and LAT +4. The old and new words and the asserted
+and clear BUSY values are exact checks. Each launch also checks
+the final qword, DMA cursors and guards. The intervening cuts
+remain in the expanded matrix.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 drt1.z64 4040 1
