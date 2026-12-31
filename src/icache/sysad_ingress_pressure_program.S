@@ -11,6 +11,7 @@
     .globl accu_sip_drain, accu_sip_spill
     .globl accu_sdp_first_data, accu_sdp_last_data, accu_sdp_ops
     .globl accu_spp_peer_setup, accu_spp_peer_setup_end, accu_spp_peer_load
+    .globl accu_sig_gate_setup, accu_sig_gate, accu_sig_prime, accu_sig_prime_end
 
 accu_sip_start:
     addiu   $sp,$sp,-80
@@ -56,8 +57,10 @@ accu_spp_peer_setup_end:
     bltz    $t0,2b
      nop
 
+accu_sig_gate_setup:
     li      $t9,SIP_CODE
     addiu   $t9,$t9,.Lgate_end-accu_sip_start
+accu_sig_gate:
     accu_count_phase_jump $s1
     .space  20,0
 .Lgate_end:
@@ -157,6 +160,22 @@ accu_sip_spill:
      addiu  $sp,$sp,80
     .balign 32
 accu_sip_end:
+
+/* Installed beyond the executed A/gap/B slots. Warm the result line
+   before the uncached primer, then record the primer without leaving
+   the cached scratch line before the phase gate. */
+accu_sig_prime:
+    lw      $t0,SIG_PRIME_WORD($s0)
+    li      $t2,SIG_PRIME
+    mfc0    $t0,$9
+    lw      $t1,0($t2)
+    or      $t1,$t1,$zero
+    mfc0    $t2,$9
+    sw      $t0,SIG_PRIME_LO($s0)
+    sw      $t2,SIG_PRIME_HI($s0)
+    sw      $t1,SIG_PRIME_WORD($s0)
+accu_sig_prime_end:
+    .balign 32
 
     /* Complete opcode pairs keep each successor and dependent use in
        the same slots. The SP observer never runs with a store train. */

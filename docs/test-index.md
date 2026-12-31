@@ -1973,20 +1973,21 @@ ID | Test | Run | Registration
 4095 | pi.mi-intr-sample-edge (CPU clocks) | [`mie_pi`](../src/pi/pi_mi_intr_edge.inc#L239) → [`mie_run`](../src/pi/pi_mi_intr_edge.inc#L176) | [`pi_staging.c`](../src/pi/pi_staging.c#L581)
 4096 | pi.mi-intr-dependent-return (CPU clocks) | [`mie_timing`](../src/pi/pi_mi_intr_edge.inc#L240) → [`mie_run`](../src/pi/pi_mi_intr_edge.inc#L176) | [`pi_staging.c`](../src/pi/pi_staging.c#L583)
 4097 | sp.mi-intr-sample-edge (CPU clocks) | [`mie_sp`](../src/pi/pi_mi_intr_edge.inc#L241) → [`mie_run`](../src/pi/pi_mi_intr_edge.inc#L176) | [`pi_staging.c`](../src/pi/pi_staging.c#L585)
-4098 | cpu.stalled-dmem-post-to-alu (CPU clocks) | [`test_alu`](../src/icache/sysad_ingress_pressure.c#L357) → [`run`](../src/icache/sysad_ingress_pressure.c#L265) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L374)
-4099 | cpu.stalled-dmem-post-to-mi (CPU clocks) | [`test_mi`](../src/icache/sysad_ingress_pressure.c#L358) → [`run`](../src/icache/sysad_ingress_pressure.c#L265) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L376)
+4098 | cpu.stalled-dmem-post-to-alu (CPU clocks) | [`test_alu`](../src/icache/sysad_ingress_pressure.c#L358) → [`run`](../src/icache/sysad_ingress_pressure.c#L266) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L376)
+4099 | cpu.stalled-dmem-post-to-mi (CPU clocks) | [`test_mi`](../src/icache/sysad_ingress_pressure.c#L359) → [`run`](../src/icache/sysad_ingress_pressure.c#L266) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L378)
 
 ## 4100–4199
 
 ID | Test | Run | Registration
 ---:|---|---|---
-4100 | cpu.stalled-dmem-post-to-ram (CPU clocks) | [`test_ram`](../src/icache/sysad_ingress_pressure.c#L359) → [`run`](../src/icache/sysad_ingress_pressure.c#L265) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L378)
+4100 | cpu.stalled-dmem-post-to-ram (CPU clocks) | [`test_ram`](../src/icache/sysad_ingress_pressure.c#L360) → [`run`](../src/icache/sysad_ingress_pressure.c#L266) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L380)
 4101 | cpu.index-writeback-follower (CPU clocks) | [`ivw_single`](../src/icache/sysad_indexed_writeback.inc#L256) → [`ivw_run`](../src/icache/sysad_indexed_writeback.inc#L186) | [`sysad_read_write.c`](../src/icache/sysad_read_write.c#L1124)
 4102 | cpu.index-writeback-after-posted-store (CPU clocks) | [`ivw_posted`](../src/icache/sysad_indexed_writeback.inc#L257) → [`ivw_run`](../src/icache/sysad_indexed_writeback.inc#L186) | [`sysad_read_write.c`](../src/icache/sysad_read_write.c#L1126)
-4103 | cpu.sp-dma-post-survivor | [`test_sp_post_survivor`](../src/icache/sysad_sp_post_survivor.inc#L321) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L380)
-4104 | cpu.sp-dma-post-peer-isolation | [`test_sp_post_peer`](../src/icache/sysad_sp_post_peer.inc#L197) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L382)
-4105 | cpu.sp-dma-post-lanes | [`test_sp_post_lanes`](../src/icache/sysad_sp_post_lanes.inc#L202) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L384)
-4106 | cpu.sp-posts-across-bidirectional-dma | [`sdr_run`](../src/icache/sysad_sp_post_reverse_dma.inc#L298) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L386)
+4103 | cpu.sp-dma-post-survivor | [`test_sp_post_survivor`](../src/icache/sysad_sp_post_survivor.inc#L321) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L382)
+4104 | cpu.sp-dma-post-peer-isolation | [`test_sp_post_peer`](../src/icache/sysad_sp_post_peer.inc#L197) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L384)
+4105 | cpu.sp-dma-post-lanes | [`test_sp_post_lanes`](../src/icache/sysad_sp_post_lanes.inc#L202) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L386)
+4106 | cpu.sp-posts-across-bidirectional-dma | [`sdr_run`](../src/icache/sysad_sp_post_reverse_dma.inc#L298) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L388)
+4107 | cpu.sp-post-interleaved-grant | [`test_sp_post_interleaved`](../src/icache/sysad_sp_post_interleaved.inc#L302) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L390)
 
 ## 65500–65599
 
