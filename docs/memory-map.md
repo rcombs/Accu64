@@ -4296,10 +4296,39 @@ configurations.
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 cpd-forward.z64 1457 150
 python3 -B tools/scope_mailbox.py select accu64.z64 cpd-reverse.z64 1457 151
-python3 -B tools/check_ifetch_sp_cart_pipeline.py forward/mailbox.bin --result forward/receipt.json
+python3 -B tools/check_ifetch_sp_cart_pipeline.py forward/mailbox.bin
 ```
 
 [Console qualification](qualification/memory-map.md#cpd1-halted-imem-cartridge-copy)
+
+The checker reports the guest verdict and coverage separately. If
+the cartridge identity is unrecognized, the guest still checks
+data and register-only timing. The checker reports how many
+cartridge-dependent checks the guest omitted. Use
+`--require-complete-coverage` when a partial guest result should
+fail the command. A raw CPD1 payload needs its guest verdict via
+`--result receipt.json`. The mailbox carries that verdict itself.
+
+To compare an emulator capture with a qualified console run,
+provide both the reference mailbox and its cold capture receipt.
+The checker verifies the receipt's mailbox and payload identities,
+the original cartridge, selector, clock settings, cartridge source,
+and active PI tuple. The console's opening phase and quiet BANK
+limits determine which candidate visits can be compared. The
+host checks the entry, terminal, exact return and both drain
+taps, plus the repeat and word-count differences. Missing
+openings are reported separately from timing mismatches. The
+276 later BANK-age and long holdout visits per selector remain
+observational.
+
+```sh
+python3 -B tools/check_ifetch_sp_cart_pipeline.py emulator/mailbox.bin \
+    --reference forward/mailbox.bin --reference-receipt forward/receipt.json
+```
+
+An explicit comparison returns a failure status for missing or
+different timings. The output retains the original guest verdict
+and identifies the reference ROM.
 
 ### UWR1 Count before a warm redirect
 
