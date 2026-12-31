@@ -3177,6 +3177,30 @@ native component receipts are in
 `Accu64Validation/runs/dbr1-ready-reply-direction-turn-dae3fb0d9583-scoped/`.
 [Fixture and scope selectors](../contention.md#cartridge-reply-and-sp-data-direction)
 
+### Two-sided DRT1 Default checks
+
+The 80-visit compact scope passed on NTSC Expansion Pak with the
+calibrated SummerCart64. Ordinary #4040 reported MATCH in 68.169 ms.
+Two ordinary dispatches on a separate boot returned MATCH in 68.708
+and 48.727 ms with all 80 raw visits passing in each dispatch. Both
+868-visit expanded scopes retain the original timed and terminal
+tuples. The compact path includes both visit orders and SP release
+phases 0 and 3 at stock LAT and LAT +4. Its 30–33 Count rising RI
+BANK brackets put release 187–190 Count after the upper stamp.
+
+With pre-offer 324 and CPU delay 104, the inbound DMEM word is
+`0x18be751b` at cut 12 and `0x79603c82` at cut 24. Outbound BUSY
+is 1 at cut 4 and 0 at cut 24. The native archive shows m882
+publishing too late at cut 24 and m883 publishing too early at
+cut 12. Replaying those words and the early-clear m883 BUSY tap
+through the production check rejects eight of eight relevant visits
+per compact dispatch. An injected late-clear violation also rejects
+eight visits. These are exact sampled states from separate launches
+with checked setup and qword payloads. They bracket the visible
+transitions between cuts, with cycle-level attribution left open.
+
+[Raw receipts and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/drt1-two-sided-local-release-59190b355e37-scoped/README.md>)
+
 ## PSR1 CPU register access across SP DMA return
 
 The tested source is `b1d1814119812949e560497ede69b4cad233f440` with
