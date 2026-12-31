@@ -439,3 +439,5 @@ static const struct accu_parameters prr_parameters = {
 const struct accu_test_meta accu_pif_rom_read_meta = {
     .begin = accu_memory_map_begin, .parameters = &prr_parameters,
 };
+
+#include "pif_word_chain.inc"

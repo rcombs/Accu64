@@ -23,7 +23,7 @@
     sw      \last,\offset+8($a0)
     .endm
 
-prr_image:
+    .macro prr_setup image,end,restore
     /* a0: work, a1/a2: tested address or zero, a3: exact gap loop count.
        All stack accesses and I-cache fills precede the last SI status read. */
     daddiu  $sp,$sp,-48
@@ -34,11 +34,11 @@ prr_image:
     sd      $s4,32($sp)
     sd      $s5,40($sp)
     li      $t0,PRR_CODE
-    addiu   $t1,$t0,prr_end-prr_image
-.Lwarm:
+    addiu   $t1,$t0,\end-\image
+1:
     cache   0x14,0($t0)
     addiu   $t0,$t0,32
-    bne     $t0,$t1,.Lwarm
+    bne     $t0,$t1,1b
      nop
     lui     $s3,0xa480
     lui     $s4,0xa430
@@ -49,13 +49,13 @@ prr_image:
     andi    $t0,$s0,0x1003
     andi    $t1,$s1,2
     or      $t0,$t0,$t1
-    bnez    $t0,.Lrestore
+    bnez    $t0,\restore
      ori    $t2,$zero,PRR_QUIET
-.Lsettle:
+2:
     mfc0    $t0,$9
     subu    $t0,$t0,$s2
     sltu    $t0,$t0,$t2
-    bnez    $t0,.Lsettle
+    bnez    $t0,2b
      nop
 
     /* The settled PIF RAM close anchors the SI grid as in #559.
@@ -65,6 +65,19 @@ prr_image:
     lw      $t3,0($s5)
     or      $t3,$t3,$zero
     prr_taps $t4,$t5,$t6
+    .endm
+
+    .macro prr_restore_registers
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    ld      $s3,24($sp)
+    ld      $s4,32($sp)
+    ld      $s5,40($sp)
+    .endm
+
+prr_image:
+    prr_setup prr_image,prr_end,.Lrestore
 .Lgap:
     bnez    $a3,.Lgap
      addiu  $a3,$a3,-1
@@ -99,12 +112,7 @@ prr_second:
     sw      $s0,PRR_PRE_STATUS($a0)
     sw      $s1,PRR_PRE_MI($a0)
     sw      $s2,PRR_QUIET_START($a0)
-    ld      $s0,0($sp)
-    ld      $s1,8($sp)
-    ld      $s2,16($sp)
-    ld      $s3,24($sp)
-    ld      $s4,32($sp)
-    ld      $s5,40($sp)
+    prr_restore_registers
     jr      $ra
      daddiu  $sp,$sp,48
     .balign 32
@@ -114,4 +122,5 @@ prr_opcodes:
     lw      $v1,0($a2)
 
 #include "pif_sp_store_runner.inc"
+#include "pif_word_chain_runner.inc"
     .set pop

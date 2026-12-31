@@ -1962,6 +1962,7 @@ ID | Test | Run | Registration
 4084 | cpu.sp-local-walk-dmem (CPU clocks) | [`slw_dmem`](../src/icache/ifetch_sp_local_walk.inc#L266) → [`slw_test`](../src/icache/ifetch_sp_local_walk.inc#L215) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L841)
 4085 | cpu.sp-local-walk-imem (CPU clocks) | [`slw_imem`](../src/icache/ifetch_sp_local_walk.inc#L267) → [`slw_test`](../src/icache/ifetch_sp_local_walk.inc#L215) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L843)
 4086 | cpu.sp-local-immediate-store (CPU clocks) | [`sli_test`](../src/icache/ifetch_sp_immediate.inc#L212) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L845)
+4087 | si.pif-locked-word-chain (CPU clocks) | [`pch_test`](../src/memory/pif_word_chain.inc#L179) | [`pif_word_chain.inc`](../src/memory/pif_word_chain.inc#L264)
 
 ## 65500–65599
 

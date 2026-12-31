@@ -1807,6 +1807,7 @@
     {"id": 4084, "name": "cpu.sp-local-walk-dmem (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4085, "name": "cpu.sp-local-walk-imem (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4086, "name": "cpu.sp-local-immediate-store (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4087, "name": "si.pif-locked-word-chain (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }
