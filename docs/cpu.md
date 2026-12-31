@@ -2937,6 +2937,10 @@ refresh BANK bracket identify the opening while refresh is enabled.
 VI is stopped after crossing an empty field. The ROM checks the two
 Count halves, code tags, the DMA source and destination, both cursor
 endpoints, the post destinations and the RDRAM store and guards.
+The RDRAM successor's drain cut reads a verified same-page primer at
+`0x1b0a10` after the BANK edge and before the DMA offer. This fixes the
+page setup for the later SYNC and MI read. The opening and closing
+positions and timing bounds are unchanged.
 
 The immediate 320-byte read leaves earlier posted words at their
 original seeds while the last word is written. At depths three and

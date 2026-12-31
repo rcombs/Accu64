@@ -88,6 +88,7 @@ static volatile uint32_t *const mi = (void *)0xa4300008u;
 extern const uint32_t accu_sip_start[], accu_sip_end[], accu_sip_offer[], accu_sip_open[];
 extern const uint32_t accu_sip_first[], accu_sip_close[], accu_sip_ops[];
 extern const uint32_t accu_sip_drain[], accu_sip_spill[];
+extern const uint32_t accu_sig_gate_setup[], accu_sip_ram_prime_gate[];
 
 static unsigned pc(const uint32_t *word)
 {
@@ -132,6 +133,11 @@ static void install(const struct schedule *schedule, unsigned width, unsigned de
         next += 2;
     }
     if (cut == DRAIN) {
+        if (sink == RAM) {
+            uint32_t *const gate = image + (accu_sig_gate_setup - accu_sip_start);
+            gate[0] = 0x08000000u | ((pc(accu_sip_ram_prime_gate) >> 2) & 0x03ffffffu);
+            gate[1] = 0;
+        }
         memcpy(next, accu_sip_drain, 12);
         next += 3;
     }
@@ -253,7 +259,10 @@ static void visit(struct packet *p, unsigned s, unsigned width, unsigned depth, 
     if (r->bad_dma || (r->post_status & (HALT | DMA_FLAGS)) != HALT ||
         r->mem_end != mem_end || r->dram_end != dram_end)
         r->flags |= BAD_DMA;
-    if (r->bad_ram)
+    if (r->bad_ram ||
+        (sink == RAM && cut == DRAIN &&
+         (LIVE.prime_word != seed(0x680) || LIVE.prime_hi - LIVE.prime_lo > 40 ||
+          r->offer[0] - LIVE.prime_hi > 80 || LIVE.prime_lo - b[1] < SIP_RI_AGE)))
         r->flags |= BAD_RAM;
     p->flags |= r->flags;
 }
@@ -295,6 +304,10 @@ static void run(struct accu_result *result, unsigned profile, enum sink sink)
         const bool reverse = profile == REVERSE;
         p->pending_before = *mi;
         seed_memory();
+        if (sink == RAM) {
+            data_cache_hit_writeback_invalidate((void *)(SIG_PRIME & 0xdfffffffu), 16);
+            *words(SIG_PRIME) = seed(0x680);
+        }
         for (unsigned i = 0; i < SCHEDULES; ++i) {
             const unsigned s = ordered(i, SCHEDULES, reverse);
             if (!profile && !schedules[s].compact)
