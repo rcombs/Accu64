@@ -2682,6 +2682,39 @@ python3 -B tools/scope_mailbox.py select accu64.z64 latch.z64 1457 180
 python3 -B tools/check_ifetch_instruction_latch.py --check --rows mailbox.bin
 ```
 
+#### Instruction replacement during halted SP fetch
+
+Cold #1457 selectors `182/183`, `184/185` and `186/187` run SIL2
+from uncached RDRAM, halted SP DMEM and halted SP IMEM, respectively.
+Each target has forward and reverse visit orders. One aligned SW
+replaces the immediate of a later ORI at executed distances one
+through four. The disjoint and preinstalled controls use a store in
+the same bank and the same slot as the patch.
+
+The straight path and the taken branch delay-slot path have the
+same number of executed words. The branch jumps to a separate,
+resolved address at the matching word parity. An ORI in the skipped
+fall-through would overwrite a register marker. The older-store
+control substitutes a disjoint SW for an ALU at the second instruction
+before the patch. Both write destinations and their neighbors are
+checked after drain, along with the rest of both staged windows.
+
+The patch executes the old immediate at distances one and two and
+the replacement at distances three and four. The patched word
+contains the replacement after drain at every distance. Both
+alignments, both directions, the redirect and the older-store
+control reproduce the cutoff. The extra older store adds 12 CPU
+clocks in RDRAM, 3 in DMEM and 9 in IMEM at the same launch phase.
+The ORI value and backing memory are exact checks independent of
+the elapsed and interior Count grades. The fixed SCE1 caller verifies
+the opening with the guarded DPC origin and RI BANK interval.
+[VR4300 User's Manual, Chapter 16](https://hack64.net/docs/VR43XX.pdf#page=385)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-replacement.z64 1457 184
+python3 -B tools/check_ifetch_instruction_replacement.py --check mailbox.bin
+```
+
 #### Uncached control writes and dependent Count consumers
 
 SCE1 version 2 extends cold #1457 with four reciprocal pairs.
