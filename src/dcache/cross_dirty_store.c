@@ -3,6 +3,7 @@
 #include "accu64.h"
 #include "cpu/count_phase.h"
 #include "contention/device_overlap.h"
+#include "dcache/cache_victim.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rdp/rdp_test.h"

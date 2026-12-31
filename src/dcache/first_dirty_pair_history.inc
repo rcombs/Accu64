@@ -36,6 +36,7 @@ struct fdh_phase {
 struct fdh_live {
     struct fdh_work history;
     struct fdh_phase phase;
+    uint32_t anchor;
 };
 
 struct fdh_row {
@@ -69,7 +70,8 @@ _Static_assert(offsetof(struct fdh_work, primer_addr) == FDH_PRIMER_ADDR &&
     offsetof(struct fdh_live, phase.prep_stamps) == FDH_IN_STAMPS &&
     offsetof(struct fdh_live, phase.bank) == FDH_BANK &&
     offsetof(struct fdh_live, phase.ri_close) == FDH_RI_CLOSE &&
-    sizeof(struct fdh_live) == FDH_PHASE_BYTES &&
+    offsetof(struct fdh_live, anchor) == FDH_ANCHOR &&
+    sizeof(struct fdh_live) == FDH_LIVE_BYTES &&
     sizeof(struct fdh_row) == 372 && sizeof(struct fdh_sample) == 400 &&
     offsetof(struct fdh_packet, rows) == 220 &&
     sizeof FDH_REPORT + 64 <= ACCU_probe_packet_BYTES,
@@ -142,6 +144,7 @@ static void fdh_measure(struct fdh_sample *sample)
     struct fdh_row *const r = &sample->row;
     const unsigned primer = r->profile < FDH_PRIMERS ? r->profile : 0;
     const uint32_t b = ipd_prepare_memory(r->dirty);
+    const unsigned anchor = (vi[4] & 0x3fe) + 4;
     /* The reverse pass crosses RCP classes at preparation while keeping
        the measured phase fixed. The expanded scopes cross the other way. */
     const unsigned incoming_step = FDH_REPORT.selector ? 5 : 1;
@@ -153,7 +156,10 @@ static void fdh_measure(struct fdh_sample *sample)
             .fresh = r->profile == 5 || r->profile == 7,
         },
         .phase = {.incoming = (r->phase + incoming_step * r->pass) % FDH_PHASES},
+        .anchor = anchor,
     };
+    vi[3] = anchor;
+    vi[4] = 0;
     dma_barrier();
     r->ri[0] = *ri;
 
@@ -162,11 +168,16 @@ static void fdh_measure(struct fdh_sample *sample)
     r->beam_after = vi[4];
     r->live = FDH_WORK.history;
     sample->phase = FDH_WORK.phase;
-    if (bad) {
+    if (bad || r->live.pair.beam[1] != anchor) {
         r->flags |= bad == 2 ? BAD_DEVICE : BAD_BEAM;
         return;
     }
     fdh_validate(r);
+    const struct ipd_work *const w = &r->live.pair;
+    const uint32_t edge_width = w->edge[1] - w->edge[0];
+    const uint32_t age = w->stamp[2] - w->edge[1];
+    if (edge_width < 2 || edge_width > 8 || age < FDH_OPEN_AGE || age > FDH_OPEN_AGE + 2)
+        r->flags |= BAD_BEAM;
     const uint32_t *const prep = sample->phase.prep_stamps;
     if (prep[1] - prep[0] - 1 > 1 || prep[2] - prep[0] != 4 ||
         fdh_phase_at(prep, r->live.pair.origin) != sample->phase.incoming ||
@@ -346,7 +357,7 @@ static void first_dirty_pair_history(struct accu_result *result)
     }
     const uint32_t start = TICKS_READ();
     C0_WRITE_STATUS((C0_STATUS() | 0x24000000u) & ~1u);
-    if (!accu_probe_claim_ai_video(result))
+    if (!accu_cache_probe_claim_vi_irq(result))
         return;
 
     const unsigned selector = accu_test_argument();

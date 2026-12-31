@@ -134,7 +134,7 @@ ipd_image:
 #ifdef IPD_HISTORY_ORIGIN
     addiu   $t1,$s0,(FDO_BYTES+15)&-16
 #elif defined(IPD_HISTORY_PHASE)
-    addiu   $t1,$s0,(FDH_PHASE_BYTES+15)&-16
+    addiu   $t1,$s0,(FDH_LIVE_BYTES+15)&-16
 #elif defined(IPD_HISTORY)
     addiu   $t1,$s0,(FDH_BYTES+15)&-16
 #elif defined(IPD_LINE_CROSSING)
@@ -199,12 +199,16 @@ ipd_image:
 #endif
     prepare_pair
 .Lbefore_edge:
-#ifdef IPD_LINE_CROSSING
+#ifdef IPD_HISTORY_PHASE
+    b       .Lcompare_edge
+     nop
+#elif defined(IPD_LINE_CROSSING)
     lw      $t0,DLC_COMPARE($s0)
-    bnez    $t0,.Ldlc_compare
+    bnez    $t0,.Lcompare_edge
      nop
 #endif
 
+#ifndef IPD_HISTORY_PHASE
     lui     $t0,0xa440
     mfc0    $t3,$9
     lw      $t2,16($t0)
@@ -234,16 +238,21 @@ ipd_image:
     move    $t2,$t5
     b       .Ledge
      move   $t3,$t7
+#endif
 .Ltimeout:
     b       .Lleave
      ori    $v0,$zero,1
-#ifdef IPD_LINE_CROSSING
-.Ldlc_compare:
+#if defined(IPD_LINE_CROSSING) || defined(IPD_HISTORY_PHASE)
+.Lcompare_edge:
     /* A VI_CURRENT load can complete at different points on the line.
        Observe the already armed compare in Cause and read CURRENT only
        after the time bracket is closed. */
     lui     $t0,0xa440
+#ifdef IPD_HISTORY_PHASE
+    lw      $v1,FDH_ANCHOR($s0)
+#else
     lw      $v1,DLC_ANCHOR($s0)
+#endif
     li      $t4,XDS_EDGE_LIMIT
     mfc0    $t3,$9
     addu    $t4,$t4,$t3
@@ -273,6 +282,9 @@ ipd_image:
     prepare_pair
 .Lafter_prepare:
     lw      $t6,IPD_EDGE+4($s0)
+#endif
+#ifdef IPD_HISTORY_PHASE
+    addiu   $t8,$t6,FDH_OPEN_AGE-10
 #endif
 #ifdef IPD_LINE_CROSSING
     lw      $t4,DLC_AGE($s0)
@@ -307,6 +319,22 @@ ipd_image:
     .rept 5
     nop
     .endr
+#ifdef IPD_HISTORY_PHASE
+    b       .Lfdh_wait
+     nop
+.Lfdh_wait:
+    /* Wait in six-clock steps after selecting the launch phase. The
+       final opening tap is exactly 20 CPU clocks after the last poll. */
+    mfc0    $t5,$9
+    nop
+    nop
+    subu    $t6,$t5,$t8
+    bltz    $t6,.Lfdh_wait
+     nop
+    .rept 4
+    nop
+    .endr
+#endif
     b       .Lopen
      nop
 

@@ -37,7 +37,10 @@ struct bus {
 };
 struct sample {
     uint32_t entry, first, last, step, open, close, cursor, flags;
-    uint32_t code_before[2], code_after[2];
+    union {
+        struct { uint32_t before[2], after[2]; } cached_code;
+        struct { uint32_t origin, launch, bank[2]; } dmem_entry;
+    };
     uint32_t before[MAX_LINES + 2], after[MAX_LINES + 2];
 };
 struct packet {
@@ -46,15 +49,20 @@ struct packet {
     struct sample samples[VISITS][ISSUERS][CACHES][SIZES][OPS];
 };
 
-enum { ACCU_cst_code_OFFSET = CST_CODE_OFFSET, ACCU_cst_code_BYTES = CST_WRAPPER_OFFSET + CST_WRAPPER_BYTES,
+enum { ACCU_cst_code_OFFSET = CST_CODE_OFFSET, ACCU_cst_code_BYTES = CST_CODE_BYTES,
+       ACCU_cst_wrapper_OFFSET = CST_WRAPPER_OFFSET, ACCU_cst_wrapper_BYTES = CST_WRAPPER_BYTES,
        ACCU_cst_saved_OFFSET = CST_CODE_OFFSET + 0x100, ACCU_cst_saved_BYTES = CST_CODE_BYTES };
 ACCU_SCRATCH_CHECK(cst_code, ACCU_cst_code_BYTES, 32);
+ACCU_SCRATCH_CHECK(cst_wrapper, CST_WRAPPER_BYTES, 32);
 ACCU_SCRATCH_CHECK(cst_saved, CST_CODE_BYTES, 16);
+ACCU_SCRATCH_BEFORE(cst_wrapper, cst_code);
 ACCU_SCRATCH_BEFORE(cst_code, cst_saved);
 ACCU_SCRATCH_BEFORE(cst_saved, probe_packet);
 _Static_assert(offsetof(struct sample, entry) == CST_ENTRY && offsetof(struct sample, first) == CST_FIRST &&
                offsetof(struct sample, last) == CST_LAST && offsetof(struct sample, step) == CST_STEP &&
                offsetof(struct sample, open) == CST_OPEN && offsetof(struct sample, close) == CST_CLOSE &&
+               offsetof(struct sample, dmem_entry.bank[0]) == CST_BANK_LO &&
+               offsetof(struct sample, dmem_entry.bank[1]) == CST_BANK_HI &&
                offsetof(struct sample, cursor) == CST_CURSOR && sizeof(struct packet) <= ACCU_probe_packet_BYTES,
                "CST1 observation ABI");
 _Static_assert((ACCU_SCRATCH_BASE + CST_CODE_OFFSET) % 0x4000 == 0x1200 &&
@@ -123,7 +131,8 @@ static void restore(void)
 
 /* Seed the selected slot before running the issuer. Read the tag back to see
  * which slot the operation actually addressed. */
-static void run_sample(volatile struct sample *s, unsigned issuer, bool data, unsigned lines, unsigned op)
+static void run_sample(volatile struct sample *s, unsigned issuer, bool data, unsigned lines, unsigned op,
+                       uint32_t origin)
 {
     uint32_t image[CST_CODE_BYTES / 4];
     const uintptr_t code = (uintptr_t)ACCU_SCRATCH(cst_code);
@@ -139,7 +148,7 @@ static void run_sample(volatile struct sample *s, unsigned issuer, bool data, un
         /* Retain an independent residency witness before patching TagLo. */
         __asm__ volatile("cache 0x14,0(%0); cache 0x14,32(%0)" :: "r"(code) : "memory");
         for (unsigned i = 0; i < 2; ++i)
-            s->code_before[i] = read_tag(code + 32 * i, false);
+            s->cached_code.before[i] = read_tag(code + 32 * i, false);
     } else {
         for (unsigned i = 0; i < CST_CODE_BYTES / 4; ++i)
             dmem[i] = image[i];
@@ -164,12 +173,25 @@ static void run_sample(volatile struct sample *s, unsigned issuer, bool data, un
 
     __asm__ volatile("sync" ::: "memory");
     set_cop0_tag(STORE_TAG, 0);
-    void (*const run)(volatile struct sample *) =
-        (void *)((code + CST_WRAPPER_OFFSET) | 0x20000000u);
-    run(s);
+    uint32_t (*const run)(volatile struct sample *, uint32_t) =
+        UncachedAddr(ACCU_SCRATCH(cst_wrapper));
+    const uint32_t launch = run(s, origin);
 
     if (s->cursor != first + lines * step || s->close == s->open)
         flags |= BAD_BODY;
+    if (!issuer) {
+        s->dmem_entry.origin = origin;
+        s->dmem_entry.launch = launch;
+        if (launch % 6)
+            flags |= BAD_BODY;
+        const uint32_t bank_lo = s->dmem_entry.bank[0], bank_hi = s->dmem_entry.bank[1];
+        const uint32_t bank_age = s->open - bank_hi;
+        /* The 128-line observation spans refresh opportunities. The
+           graded short arms fit between the rise and the next BANK edge. */
+        if (bank_hi - bank_lo > 128 || bank_age < CST_BANK_SETTLE || bank_age > 512 ||
+            (lines < MAX_LINES && s->close - bank_lo > 2600))
+            flags |= BAD_DEVICE;
+    }
     for (unsigned i = 0; i < lines + 2; ++i) {
         s->after[i] = read_tag(first - step + i * step, data);
         const bool guard = i == 0 || i == lines + 1;
@@ -181,9 +203,9 @@ static void run_sample(volatile struct sample *s, unsigned issuer, bool data, un
 
     if (issuer)
         for (unsigned i = 0; i < 2; ++i) {
-            s->code_after[i] = read_tag(code + 32 * i, false);
+            s->cached_code.after[i] = read_tag(code + 32 * i, false);
             const uint32_t expected = (PhysicalAddr((void *)code) >> 4 & 0x0fffff00u) | 0x80;
-            if ((s->code_before[i] & TAG_MASK) != expected || (s->code_after[i] & TAG_MASK) != expected)
+            if ((s->cached_code.before[i] & TAG_MASK) != expected || (s->cached_code.after[i] & TAG_MASK) != expected)
                 flags |= BAD_CACHE;
         }
     volatile const uint32_t *const installed = issuer ? UncachedAddr((void *)code) : dmem;
@@ -234,7 +256,7 @@ static void test(struct accu_result *result)
 
     memset((void *)p, 0, sizeof *p);
     p->magic = CST_MAGIC;
-    p->version = 1;
+    p->version = 3;
     p->bytes = sizeof(struct sample);
     p->cached = (uintptr_t)ACCU_SCRATCH(cst_code);
     p->dmem = CST_DMEM;
@@ -255,20 +277,21 @@ static void test(struct accu_result *result)
         saved[i] = dmem[i];
     accu_probe_save_video();
     accu_on_cleanup(restore);
-    if (!accu_probe_quiet_ntsc_video()) {
+    uint32_t origin;
+    if (!accu_probe_quiet_ntsc_video() || !accu_rdp_entry_phase(&origin)) {
         p->flags = BAD_DEVICE;
         accu_exact(result, p->flags, 0);
         return;
     }
     p->before = observe_bus();
 
-    if (!quiet(p->before)) {
+    if (!quiet(p->before) || (p->before.ri & ~TRAIN_RI_BANK) != TRAIN_RI_PROGRAM) {
         p->flags = BAD_DEVICE;
         accu_exact(result, p->flags, 0);
         return;
     }
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
-    accu_install_code(ACCU_SCRATCH(cst_code) + CST_WRAPPER_OFFSET, cst_wrapper, CST_WRAPPER_BYTES);
+    accu_install_code(ACCU_SCRATCH(cst_wrapper), cst_wrapper, CST_WRAPPER_BYTES);
     enum { CELLS = ISSUERS * CACHES * SIZES * OPS };
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned i = 0; i < CELLS; ++i) {
@@ -276,7 +299,7 @@ static void test(struct accu_result *result)
             const unsigned issuer = cell / (CACHES * SIZES * OPS), data = cell / (SIZES * OPS) % CACHES;
             const unsigned size = cell / OPS % SIZES, op = cell % OPS;
             volatile struct sample *const s = &p->samples[visit][issuer][data][size][op];
-            run_sample(s, issuer, data, lengths[size], op);
+            run_sample(s, issuer, data, lengths[size], op, origin);
             p->flags |= s->flags;
             ++p->complete;
         }

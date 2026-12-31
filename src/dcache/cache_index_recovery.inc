@@ -491,9 +491,9 @@ static CIR_CODE void cir_grade(volatile struct cir_packet *p, struct accu_result
 
 static CIR_CODE void cir_grade_legacy(volatile struct packet *p, struct accu_result *result)
 {
-    /* CST1 selector 0 isolates each CACHE with loop control. Its DMEM
-       taps do not resolve a Count half or exclude refresh over the long
-       train. Score the short brackets and their matched shams. */
+    /* CST1 selector 0 brackets each CACHE with the same loop control.
+       Score the short DMEM arms and their matched shams. The long
+       observation crosses refresh opportunities. */
     static const unsigned added[CACHES][OPS] CIR_DATA = {{0, 6, 3}, {0, 3, 3}};
     for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned data = 0; data < CACHES; ++data)

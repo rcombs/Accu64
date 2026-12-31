@@ -39,7 +39,7 @@ def decode(raw):
     if len(raw) != offset + ARMS * SAMPLE.size:
         raise ValueError("invalid CST1 packet size")
     magic, version, stride, complete, flags, cached, dmem, saved_lo, saved_hi = HEADER.unpack_from(raw)
-    if (magic, version, stride) != (b"CST1", 1, SAMPLE.size) or complete > ARMS:
+    if magic != b"CST1" or version not in (1, 3) or stride != SAMPLE.size or complete > ARMS:
         raise ValueError("invalid CST1 header")
     samples = iter(SAMPLE.iter_unpack(raw[offset:]))
     pairs = []
@@ -50,12 +50,19 @@ def decode(raw):
                     observations = {}
                     for op in OPS:
                         s = next(samples)
-                        observations[op] = dict(
+                        sample = dict(
                             entry=s[0], opcode_pc=s[0] + 4, first=s[1], last=s[2], stride=s[3],
                             count=[s[4], s[5]], elapsed=(s[5] - s[4]) & 0xffffffff,
-                            cursor=s[6], flags=s[7], code_before=s[8:10], code_after=s[10:12],
+                            cursor=s[6], flags=s[7],
                             before=s[12:14 + length], after=s[142:144 + length],
                         )
+                        if version == 3 and issuer == "dmem":
+                            sample.update(origin=s[8], launch_clocks=s[9], launch_phase=s[9] % 6,
+                                          bank=s[10:12], bank_open_age=elapsed(s[11], s[4]),
+                                          bank_close_age=elapsed(s[10], s[5]))
+                        else:
+                            sample.update(code_before=s[8:10], code_after=s[10:12])
+                        observations[op] = sample
                     sham = observations["sham"]["elapsed"]
                     deltas = {op: observations[op]["elapsed"] - sham for op in OPS[1:]}
                     pairs.append(dict(visit=visit, issuer=issuer, cache=cache, lines=length,
@@ -73,7 +80,7 @@ def decode(raw):
         ))
     before, after = (dict(zip(BUS_FIELDS, BUS.unpack_from(raw, i), strict=True))
                      for i in (HEADER.size, HEADER.size + BUS.size))
-    return dict(scope="CST1", version=1, mailbox=mailbox, complete=complete, flags=flags, cached=cached, dmem=dmem,
+    return dict(scope="CST1", version=version, mailbox=mailbox, complete=complete, flags=flags, cached=cached, dmem=dmem,
                 saved_tag=[saved_lo, saved_hi], before=before, after=after, pairs=pairs, slopes=slopes)
 
 

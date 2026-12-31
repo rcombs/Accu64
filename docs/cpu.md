@@ -785,9 +785,12 @@ decoder reports each signed operation-minus-ALU difference with a
 one-Count uncertainty and the 32→128 growth across 96 added trips.
 The isolated operation bracket includes any issue delay visible to
 the closing Count read. Cached timing checks allow either Count half-phase
-at each opening. DMEM timing stays diagnostic because the RCP issue phase
-can move the measured spans. The tag and execution checks cover both
-issuers.
+at each opening. Default's DMEM wrapper reads a rising BANK bracket with
+refresh enabled, waits for it to settle and launches from a fixed phase
+relative to the DPC origin. CST1 version 3 includes those launch witnesses.
+The 1- and 32-trip DMEM timing checks compare arms contained within that
+refresh interval. The 128-trip DMEM timing remains diagnostic. The tag and
+execution checks cover both issuers.
 
 [VR4300 User’s Manual §5.4.8](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=154) ·
 [Chapter 16, CACHE operation table](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=404)
@@ -7509,11 +7512,14 @@ The opening Count triplet labels all six CPU residues relative to
 the guarded DPC origin. A separate triplet records the phase before
 preparing A and B. The reciprocal traversal shifts that incoming
 phase by one clock in Default and by five clocks in the expanded
-scopes at each matched launch phase. A rising BANK
-bracket after the timed body and cache witnesses gives a separate
-refresh reference. The ROM requires intersecting line-relative
-opening and BANK apertures for every resident/dirty pair and for
-the original one-versus-two-iteration comparison.
+scopes at each matched launch phase. The worker timestamps the VI line
+interrupt through CPU Cause before reading VI_CURRENT. After the primer
+read, a six-clock polling loop retains the selected launch phase and
+places the final opening tap 260–262 Count after the upper VI bracket.
+A rising BANK bracket after the body and cache witnesses gives a separate
+refresh reference. The ROM requires intersecting line-relative opening
+and BANK apertures for every resident/dirty pair and for the original
+one-versus-two-iteration comparison.
 
 The last deliberate uncached read uses one of five addresses with the
 same instruction and source word. The original primer is physical

@@ -25,25 +25,6 @@ cst_body:
      sw    $a0,CST_CURSOR($a3)
     .org cst_body + CST_CODE_BYTES
 
-    /* Called from the uncached RDRAM alias. Nothing can displace the
-       two warmed lines between this fill and the cached entry. */
-    .balign 32
-cst_wrapper:
-    move   $a3,$a0
-    lw     $t9,CST_ENTRY($a3)
-    lw     $a0,CST_FIRST($a3)
-    lw     $a1,CST_LAST($a3)
-    lw     $a2,CST_STEP($a3)
-    srl    $t0,$t9,29
-    andi   $t0,$t0,1
-    bnez   $t0,2f
-     nop
-    cache  0x14,0($t9)
-    cache  0x14,32($t9)
-2:  jr     $t9
-     nop
-    .org cst_wrapper + CST_WRAPPER_BYTES
-
 cst_operations:
     or     $t2,$a0,$zero
     cache  0x08,0($a0)
@@ -404,4 +385,84 @@ cir_runner:
     jr     $ra
      addiu $sp,$sp,80
     .org cir_runner + CIR_RUN_BYTES
+    .section .rodata.accu64.after_scopes.tail.cache_index_tag_wrapper,"a",@progbits
+    /* Install this image before seeding any tags. The uncached entry
+       fills the cached issuer or warms the BANK and phase-gate lines. */
+    .balign 32
+cst_wrapper:
+    move   $t1,$a1
+    move   $a3,$a0
+    lw     $t9,CST_ENTRY($a3)
+    lw     $a0,CST_FIRST($a3)
+    lw     $a1,CST_LAST($a3)
+    lw     $a2,CST_STEP($a3)
+    srl    $t0,$t9,29
+    andi   $t0,$t0,1
+    bnez   $t0,.Lcst_dmem
+     nop
+    cache  0x14,0($t9)
+    cache  0x14,32($t9)
+    jr     $t9
+     move  $v0,$zero
+.Lcst_dmem:
+    move   $t8,$t9
+    li     $t0,ACCU_SCRATCH_BASE+CST_WRAPPER_OFFSET
+    addiu  $t9,$t0,.Lcst_gate-cst_wrapper
+    addiu  $t4,$t0,.Lcst_end-cst_wrapper
+    move   $t0,$t9
+2:  cache  0x14,0($t0)
+    addiu  $t0,$t0,32
+    bne    $t0,$t4,2b
+     nop
+    jr     $t9
+     move  $t5,$a3
+
+    .balign 32
+.Lcst_gate:
+    /* Keep refresh enabled and let the rising BANK boundary settle.
+       No MMIO access follows the phase gate before the DMEM close. */
+    sru_refresh_poll
+    beqz   $v1,.Lcst_no_bank
+     nop
+    sw     $v0,CST_BANK_LO($t5)
+    sw     $t7,CST_BANK_HI($t5)
+    addiu  $t0,$t7,CST_BANK_SETTLE
+2:  mfc0   $t2,$9
+    subu   $t2,$t2,$t0
+    bltz   $t2,2b
+     nop
+    li     $t9,ACCU_SCRATCH_BASE+CST_WRAPPER_OFFSET
+    addiu  $t9,$t9,.Lcst_runway-cst_wrapper+20
+    move   $a3,$zero
+    accu_count_phase_jump $t1
+.Lcst_runway:
+    .rept 5
+    nop
+    .endr
+    b      .Lcst_open
+     nop
+.Lcst_open:
+    mfc0   $v0,$9
+    nop
+    nop
+    mfc0   $t0,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0   $t2,$9
+    subu   $t0,$t0,$v0
+    addiu  $t0,$t0,-1
+    subu   $t2,$t2,$t1
+    sll    $t2,$t2,1
+    or     $v0,$t2,$t0
+    jr     $t8
+     move  $a3,$t5
+.Lcst_no_bank:
+    jr     $ra
+     ori   $v0,$zero,1
+    .balign 32
+.Lcst_end:
+    .org cst_wrapper + CST_WRAPPER_BYTES
+
     .set pop
