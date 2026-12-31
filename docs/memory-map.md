@@ -2586,6 +2586,49 @@ consecutive returns and later tap are checked individually.
 python3 -B tools/check_ifetch_count_epoch_edge.py --check --rows mailbox.bin
 ```
 
+#### Uncached control writes and dependent Count consumers
+
+SCE1 version 2 extends cold #1457 with four reciprocal pairs.
+All share the fixed SCE1 caller, two same-PC DPC reads, opening
+and closing Count triplets, and guarded RI BANK interval.
+The final uncached primer opens the row used by the subject.
+
+| Selectors | RDRAM instruction address |
+| --- | --- |
+| `166/167` | `0xa01ea800`, the original uncached placement |
+| `168/169` | `0xa01ea81c`, with the control write at the end of a 32-byte line |
+| `16a/16b` | `0xa020a800`, at the original row offset in a different bank and device |
+| `16c/16d` | `0x801ea800`, the warmed cached alias of the first placement |
+
+Each scope crosses six opening residues, `v0` and `a2` destinations,
+and NOP, MTC0 Count and MTC0 Compare control arms. The source slots
+between the control and MFC0 sweep 0, 1, 2 and 4. A second sweep
+holds the first gap at one and inserts 0, 1, 2 or 4 slots after
+MFC0. The dependent SW, independent SW, dependent OR and register
+NOP keep the corresponding consumer PC. The uncached dependent
+consumer can see a Count value earlier than the later held GPR.
+A second MFC0 at a fixed suffix PC samples the running Count.
+The ROM grades both read values, the immediate forwarded value,
+the exact elapsed duration, and either the written Count epoch
+or the continuous Count close.
+
+In uncached RAM, one three-clock elapsed cost covers the control
+write and immediate dependent consumer at gaps zero and one.
+At gaps two and four, the immediate dependency adds three clocks
+to the control-write arm. In the gap-one sequence, a slot after
+MFC0 lets the consumer see the settled register. The write's
+three-clock cost remains relative to the matched NOP control.
+The warmed alias retains a separate one-clock immediate dependency.
+The Count epoch and publication measurements locate visible
+effects of the write and read. Internal grant and execution
+boundaries below the available timing resolution remain open.
+[VR4300 User's Manual §§6.3.3–4 and Chapter 19](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 cp0-control.z64 1457 166
+python3 -B tools/check_ifetch_count_epoch_edge.py --check --rows mailbox.bin
+```
+
 #### Free-running Count branch interval
 
 Cold #1457 selectors `0x2c` and `0x30` run CBI1 in forward and
