@@ -432,6 +432,7 @@ and all flags against a scalar integer reference calculation.
 | --- | --- |
 | 2100–2111 | LBV, LSV, LLV, LDV, LQV, LRV, LPV, LUV, LHV, LFV, LWV and LTV routing. |
 | 2120–2131 | The corresponding vector stores, including packed/fractional and transpose behavior. |
+| 2132–2133 | [Signed vector-memory offsets](rsp-signed-offsets.md): −64/−1/0/+1/+63 across all twelve load/store forms and scales, DMEM wrapping and ignored high base bits. |
 | 2140 | VMOV destination element and accumulator effects. |
 | 2141–2142 | Every 16-bit input to VRCP and VRSQ, checking both halves of the 32-bit result. |
 | 2143 | Divider instructions and VMOV across element selectors, destination element encodings and source/destination aliases. |
