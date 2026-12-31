@@ -1922,7 +1922,7 @@ ID | Test | Run | Registration
 4037 | mi.register-opcode-overlap (half CPU clocks) | [`mi_overlap`](../src/rdp/rdp_mi_overlap.c#L427) → [`run_overlap`](../src/rdp/rdp_mi_overlap.c#L336) | [`rdp_mi_overlap.c`](../src/rdp/rdp_mi_overlap.c#L438)
 4038 | cpu.sp-store-hot-return-tail | [`srt_test`](../src/icache/ifetch_sp_store_return.inc#L242) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L833)
 4039 | rdram.cpu-sp-calibrated | [`cpu_sp_calibrated`](../src/rdram/rdram_cpu_sp_calibrated.c#L389) | [`rdram_cpu_sp_calibrated.c`](../src/rdram/rdram_cpu_sp_calibrated.c#L459)
-4040 | rcp.dbus-ready-reply-turn (CPU clocks) | [`ready_turn`](../src/contention/dbus_ready_turn.c#L410) | [`dbus_ready_turn.c`](../src/contention/dbus_ready_turn.c#L509)
+4040 | rcp.dbus-ready-reply-turn (CPU clocks) | [`ready_turn`](../src/contention/dbus_ready_turn.c#L516) | [`dbus_ready_turn.c`](../src/contention/dbus_ready_turn.c#L643)
 4041 | rdram.dirty-victim-half-publication (CPU clocks) | [`victim_halves`](../src/sp/sp_victim_halves.c#L429) | [`sp_victim_halves.c`](../src/sp/sp_victim_halves.c#L504)
 4042 | rdp.tagged-input-cut | [`tagged_inputs`](../src/rdp/rdp_tagged_input.c#L558) | [`rdp_tagged_input.c`](../src/rdp/rdp_tagged_input.c#L620)
 4043 | vi.fetch-donor-race | [`race`](../src/vi/vi_fetch_priority.c#L733) → [`run_priority`](../src/vi/vi_fetch_priority.c#L642) | [`vi_fetch_priority.c`](../src/vi/vi_fetch_priority.c#L741)

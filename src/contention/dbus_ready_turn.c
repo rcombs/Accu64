@@ -15,11 +15,12 @@
 
 enum { CAL, DRY, FAST, CART, BACKING };
 enum { OFF, SHAM, IN, OUT, RSP_END, DONOR };
-enum { MARK, LOCAL, BUSY, END };
+enum { MARK, LOCAL, BUSY, END, WR_LEN, SUCCESSOR, DRAM_CURSOR };
 enum { NO_WRITE, EQUAL, CPU_END };
 enum {
     ID = 4040, MAGIC = 0x44525431, /* DRT1 */
     MAX_PLANS = 220, PHASES = 2, ORDERS = 2, FIXED_SLOTS = 390,
+    OUT_FORWARD = 4, OUT_REVERSE = 5, OUT_TAIL = 48,
     DP_FREEZE = 2, SET_FREEZE = 8, CLEAR_FREEZE = 4,
     OLD_END = 0x1bb400, NEW_END = OLD_END + 8,
     RI_BANK = 0x10000, RI_ON = 0x20000, MI_SP = 1, MI_PI = 0x10,
@@ -32,6 +33,8 @@ enum {
 #define RAM1 UINT32_C(0xe5985607)
 #define LOCAL0 UINT32_C(0x18be751b)
 #define LOCAL1 UINT32_C(0x61f4aba8)
+#define NEXT0 UINT32_C(0xa91c7543)
+#define NEXT1 UINT32_C(0x52e80bd6)
 #define CART_HEADER UINT32_C(0x80371240)
 
 struct plan {
@@ -71,6 +74,7 @@ static volatile const uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const ri = (void *)0xa4700010u;
 extern const uint32_t drt_rsp[], drt_offer[], drt_tap[], drt_break[], drt_end[];
 extern const uint32_t drt_offers[], drt_taps[], drt_cpu_end[];
+extern const uint32_t drt_tap_store[], drt_tap_delay[], drt_full[], drt_next_load[], drt_next_set[];
 
 _Static_assert(sizeof LIVE == DBR_BYTES && sizeof LIVE <= ACCU_paced_wrap_work_BYTES &&
                sizeof(struct row) == 288 && sizeof PACKET <= ACCU_probe_packet_BYTES,
@@ -158,14 +162,30 @@ static bool stage(const struct packet *p, const struct plan *q)
         (dpc[DPC_STATUS] & (1 | DP_FREEZE | DMA_BUSY | START_VALID)) != (DP_FREEZE | START_VALID))
         return false;
 
-    RAM[-1] = RAM[2] = GUARD;
+    const bool successor = q->tap == SUCCESSOR;
+    RAM[-1] = RAM[successor ? 4 : 2] = GUARD;
     RAM[0] = RAM0;
     RAM[1] = RAM1;
     dmem[DBR_CPU_TAG / 4 - 1] = dmem[DBR_CPU_TAG / 4 + 1] = GUARD;
     dmem[DBR_CPU_TAG / 4] = OLD;
-    dmem[DBR_DMA_LOCAL / 4 - 1] = dmem[DBR_DMA_LOCAL / 4 + 2] = GUARD;
+    dmem[DBR_DMA_LOCAL / 4 - 1] = dmem[DBR_DMA_LOCAL / 4 + (successor ? 4 : 2)] = GUARD;
     dmem[DBR_DMA_LOCAL / 4] = LOCAL0;
     dmem[DBR_DMA_LOCAL / 4 + 1] = LOCAL1;
+    if (successor) {
+        RAM[2] = RAM0;
+        RAM[3] = RAM1;
+        dmem[DBR_DMA_LOCAL / 4 + 2] = NEXT0;
+        dmem[DBR_DMA_LOCAL / 4 + 3] = NEXT1;
+        dmem[DRT_NEXT_LOCAL / 4] = DBR_DMA_LOCAL + 8;
+        dmem[DRT_NEXT_DRAM / 4] = p->ram + 8;
+        /* Load the successor operands in the quiet pre-offer runway.
+           These two writes are the first two slots after the offer's
+           jump. Descriptor length is still written at the tap PC. */
+        for (unsigned i = 0; i < 2; ++i) {
+            imem[p->offer / 4 - 8 + i] = drt_next_load[i];
+            imem[p->tap / 4 - q->cut + i] = drt_next_set[i];
+        }
+    }
     dmem[DBR_RESULT / 4] = GUARD;
     dmem[DRT_PRE_TARGET / 4] = p->offer - 4 * q->pre;
     dmem[DRT_POST_TARGET / 4] = p->tap - 4 * q->cut;
@@ -173,6 +193,10 @@ static bool stage(const struct packet *p, const struct plan *q)
     dmem[DRT_ARG / 4] = q->rsp == RSP_END ? NEW_END : 7;
     imem[p->offer / 4] = drt_offers[q->rsp == OFF ? 0 : q->rsp - 1];
     imem[p->tap / 4] = drt_taps[q->tap];
+    /* The successor issues at the same tap PC, then reads FULL in the
+       next slot. Its result store moves to the jump's delay slot. */
+    imem[p->tap / 4 + (drt_tap_store - drt_tap)] = successor ? *drt_full : *drt_tap_store;
+    imem[p->tap / 4 + (drt_tap_delay - drt_tap)] = successor ? *drt_tap_store : *drt_tap_delay;
     *sp_pc = DBR_RSP_ENTRY;
     sp[0] = DBR_DMA_LOCAL;
     sp[1] = p->ram;
@@ -191,6 +215,8 @@ static unsigned check(struct row *r, const struct packet *p)
     const bool running = q->rsp != OFF;
     const bool dma = q->rsp == IN || q->rsp == OUT;
     const bool end = q->rsp == RSP_END || q->write == CPU_END;
+    const bool successor = q->tap == SUCCESSOR;
+    const unsigned bytes = successor ? 16 : 8;
     const unsigned expected_pc = q->rsp == OFF ? p->rsp_entry : 4 + (q->rsp == DONOR ? p->offer : p->rsp_break);
     unsigned flags = 0;
     if (!s->done || (s->bank & (RI_BANK | RI_ON)) != (RI_BANK | RI_ON) ||
@@ -206,6 +232,12 @@ static unsigned check(struct row *r, const struct packet *p)
             s->gate[2] - s->launch[0] < s->delay || s->gate[2] - s->launch[0] > s->delay + 72 ||
             s->close[0] - s->open[2] > 640)
             flags |= BAD_PHASE;
+        /* The DPC origin phases the realized CPU opening. The bounded
+           age also ties the read to the sampled SP release, including
+           the different Count half and poll exit in the two phases. */
+        const uint32_t open_after_delay = s->open[2] - s->launch[0] - q->delay;
+        if (q->tail == OUT_TAIL && (open_after_delay < 49 || open_after_delay > 52))
+            flags |= BAD_PHASE;
         r->outer = 2 * (s->close[0] - s->open[2]) + half(s->close) - half(s->open);
         const uint32_t expected = q->endpoint == FAST ? p->mi_version : q->endpoint == CART ? CART_HEADER : 0;
         if (q->endpoint == BACKING ? s->value != RAM0 && (q->rsp != OUT || s->value != LOCAL0) :
@@ -213,7 +245,7 @@ static unsigned check(struct row *r, const struct packet *p)
             flags |= BAD_DATA;
         if ((q->endpoint == DRY && r->outer != 3) || (q->endpoint == FAST && r->outer != 15))
             flags |= BAD_TIMING;
-        if (q->endpoint == CART && calibrated_cart(p)) {
+        if (q->endpoint == CART && !successor && calibrated_cart(p)) {
             /* Move the reply by three Count with LAT +4 and move the
                offer by the same three Count with four RSP NOPs.
                The extra CPU clock follows that matched pair. */
@@ -233,8 +265,9 @@ static unsigned check(struct row *r, const struct packet *p)
         flags |= BAD_DATA;
     if ((r->sp & 15) != (running ? 3u : 1u) || r->sp_pc != expected_pc ||
         (r->mi & (MI_SP | MI_DP | MI_PI)) != (running ? MI_SP : 0) || r->mask != MI_SP ||
-        (dma && (r->sp_local != DBR_DMA_LOCAL + 8 || r->sp_dram != p->ram + 8)) ||
-        r->local[0] != (q->rsp == IN ? RAM0 : LOCAL0) || r->local[1] != (q->rsp == IN ? RAM1 : LOCAL1) ||
+        (dma && (r->sp_local != DBR_DMA_LOCAL + bytes || r->sp_dram != p->ram + bytes)) ||
+        r->local[0] != (successor ? NEXT0 : q->rsp == IN ? RAM0 : LOCAL0) ||
+        r->local[1] != (successor ? NEXT1 : q->rsp == IN ? RAM1 : LOCAL1) ||
         r->ram[0] != (q->rsp == OUT ? LOCAL0 : RAM0) || r->ram[1] != (q->rsp == OUT ? LOCAL1 : RAM1))
         flags |= BAD_DMA;
     if (r->start != NEW_END || r->end != (end ? NEW_END : OLD_END) || r->current != r->end ||
@@ -242,6 +275,19 @@ static unsigned check(struct row *r, const struct packet *p)
         flags |= BAD_ROUTE;
     if (!running || q->rsp == DONOR) {
         if (r->tap != GUARD)
+            flags |= BAD_DATA;
+    } else if (q->tap == SUCCESSOR) {
+        if (r->tap > 1 || ((q->cut == 4 || q->cut == 24) && !r->tap))
+            flags |= BAD_DATA;
+    } else if (q->tap == WR_LEN) {
+        if (q->rsp == OUT && (q->cut == 4 || q->cut == 24) && r->tap != 0xff8)
+            flags |= BAD_DATA;
+    } else if (q->tap == DRAM_CURSOR) {
+        if (r->tap != p->ram + 8 && (r->tap != p->ram || q->cut == 4 || q->cut == 24))
+            flags |= BAD_DATA;
+    } else if (q->tap == BUSY && q->rsp == OUT &&
+               (q->endpoint == BACKING || (q->tail == OUT_TAIL && q->cut != 4 && q->cut != 24))) {
+        if (r->tap > 1)
             flags |= BAD_DATA;
     } else {
         /* The early and late observers are separate visits. Grade
@@ -308,11 +354,24 @@ static bool visit(struct row *r, const struct packet *p, unsigned phase)
     r->dp = dpc[DPC_STATUS];
     r->ram[0] = RAM[0];
     r->ram[1] = RAM[1];
-    r->local[0] = dmem[DBR_DMA_LOCAL / 4];
-    r->local[1] = dmem[DBR_DMA_LOCAL / 4 + 1];
-    r->guards = (RAM[-1] != GUARD) + (RAM[2] != GUARD) +
+    const bool successor = q->tap == SUCCESSOR;
+    const unsigned guard_word = successor ? 4 : 2;
+    /* Reuse these two packet words for the second destination on
+       successor visits. The DMEM sources still have their own checks. */
+    r->local[0] = successor ? RAM[2] : dmem[DBR_DMA_LOCAL / 4];
+    r->local[1] = successor ? RAM[3] : dmem[DBR_DMA_LOCAL / 4 + 1];
+    r->guards = (RAM[-1] != GUARD) + (RAM[guard_word] != GUARD) +
                 (dmem[DBR_CPU_TAG / 4 - 1] != GUARD) + (dmem[DBR_CPU_TAG / 4 + 1] != GUARD) +
-                (dmem[DBR_DMA_LOCAL / 4 - 1] != GUARD) + (dmem[DBR_DMA_LOCAL / 4 + 2] != GUARD);
+                (dmem[DBR_DMA_LOCAL / 4 - 1] != GUARD) + (dmem[DBR_DMA_LOCAL / 4 + guard_word] != GUARD);
+    if (successor)
+        r->guards += (dmem[DBR_DMA_LOCAL / 4] != LOCAL0) + (dmem[DBR_DMA_LOCAL / 4 + 1] != LOCAL1) +
+                     (dmem[DBR_DMA_LOCAL / 4 + 2] != NEXT0) + (dmem[DBR_DMA_LOCAL / 4 + 3] != NEXT1);
+    if (successor && (r->sp & 0x0d) == 1) {
+        for (unsigned i = 0; i < 2; ++i) {
+            imem[p->offer / 4 - 8 + i] = 0;
+            imem[p->tap / 4 - q->cut + i] = 0;
+        }
+    }
     r->flags = check(r, p);
     return (r->sp & 0x0d) == 1 && !(r->pi_status & 3);
 }
@@ -407,6 +466,53 @@ static unsigned full_plans(struct plan *plans)
     return n;
 }
 
+static struct plan outbound_plan(unsigned endpoint, unsigned lat, unsigned rsp, unsigned tap,
+                                 unsigned cut, unsigned delay)
+{
+    return (struct plan){endpoint, lat, rsp, tap, 324, cut, OUT_TAIL, NO_WRITE, delay};
+}
+
+static unsigned outbound_plans(struct plan *plans)
+{
+    static const unsigned cuts[] = {4, 5, 6, 7, 8, 9, 10, 11, 12, 24};
+    enum { BACKING_STEPS = 9 };
+    _Static_assert(1 + 2 * (2 + 8 + 7 * (sizeof cuts / sizeof *cuts) + 2 + 3 * BACKING_STEPS) <= MAX_PLANS,
+                   "Outbound schedule fits the packet");
+    unsigned n = 0;
+    plans[n++] = (struct plan){CAL, 0, DONOR, MARK, 324, 0, 0, NO_WRITE, DBR_ISSUE_AGE};
+    for (unsigned lat = 0; lat <= 4; lat += 4) {
+        for (unsigned cut = 4; cut <= 24; cut += 20)
+            plans[n++] = (struct plan){CART, lat, OUT, BUSY, 324, cut, 0, NO_WRITE, DBR_ISSUE_AGE};
+        for (unsigned cut = 0; cut < 4; ++cut) {
+            plans[n++] = outbound_plan(CART, lat, OUT, BUSY, cut, DBR_ISSUE_AGE);
+            plans[n++] = outbound_plan(CART, lat, OUT, WR_LEN, cut, DBR_ISSUE_AGE);
+        }
+        for (unsigned i = 0; i < sizeof cuts / sizeof *cuts; ++i) {
+            const unsigned cut = cuts[i];
+            plans[n++] = outbound_plan(CART, lat, SHAM, MARK, cut, DBR_ISSUE_AGE);
+            plans[n++] = outbound_plan(CART, lat, SHAM, BUSY, cut, DBR_ISSUE_AGE);
+            if (cut == 4 || cut == 24)
+                plans[n++] = outbound_plan(CART, lat, SHAM, WR_LEN, cut, DBR_ISSUE_AGE);
+            plans[n++] = outbound_plan(CART, lat, OUT, MARK, cut, DBR_ISSUE_AGE);
+            plans[n++] = outbound_plan(CART, lat, OUT, BUSY, cut, DBR_ISSUE_AGE);
+            plans[n++] = outbound_plan(CART, lat, OUT, WR_LEN, cut, DBR_ISSUE_AGE);
+            plans[n++] = outbound_plan(CART, lat, OUT, SUCCESSOR, cut, DBR_ISSUE_AGE);
+            plans[n++] = outbound_plan(CART, lat, OUT, DRAM_CURSOR, cut, DBR_ISSUE_AGE);
+        }
+        /* Move the uncached load by three Count per cell and the independent
+           BUSY tap by four RSP slots. Retain realized stamps for comparison.
+           BACKING replaces the cartridge LW in every matched launch. */
+        for (unsigned i = 0; i < BACKING_STEPS; ++i) {
+            const unsigned delay = 196 + 3 * i;
+            const unsigned cut = i ? 4 * i - 2 : 0;
+            plans[n++] = outbound_plan(BACKING, lat, SHAM, MARK, cut, delay);
+            plans[n++] = outbound_plan(BACKING, lat, OUT, MARK, cut, delay);
+            plans[n++] = outbound_plan(BACKING, lat, OUT, BUSY, cut, delay);
+        }
+    }
+    return n;
+}
+
 static void ready_turn(struct accu_result *result)
 {
     if (get_tv_type() != TV_NTSC) {
@@ -484,16 +590,35 @@ static void ready_turn(struct accu_result *result)
     };
     struct plan plan[MAX_PLANS];
     const bool full = p->profile == 1 || p->profile == 2;
-    const struct plan *const schedule = full ? plan : compact;
-    const unsigned n = full ? full_plans(plan) : sizeof compact / sizeof *compact;
+    const bool outbound = p->profile == OUT_FORWARD || p->profile == OUT_REVERSE;
+    unsigned n;
+    if (full) {
+        n = full_plans(plan);
+    } else if (outbound) {
+        n = outbound_plans(plan);
+    } else {
+        memcpy(plan, compact, sizeof compact);
+        n = sizeof compact / sizeof *compact;
+        for (unsigned lat = 0; lat <= 4; lat += 4) {
+            for (unsigned cut = 4; cut <= 24; cut += 20) {
+                plan[n++] = outbound_plan(CART, lat, OUT, WR_LEN, cut, DBR_ISSUE_AGE);
+                plan[n++] = outbound_plan(CART, lat, OUT, DRAM_CURSOR, cut, DBR_ISSUE_AGE);
+                plan[n++] = outbound_plan(CART, lat, OUT, SUCCESSOR, cut, DBR_ISSUE_AGE);
+            }
+            plan[n++] = outbound_plan(BACKING, lat, SHAM, MARK, 0, 196);
+            plan[n++] = outbound_plan(BACKING, lat, OUT, MARK, 0, 196);
+            plan[n++] = outbound_plan(BACKING, lat, SHAM, MARK, 30, 220);
+            plan[n++] = outbound_plan(BACKING, lat, OUT, MARK, 30, 220);
+        }
+    }
     const unsigned cells = n * PHASES;
     p->expected = cells * ORDERS;
     for (unsigned order = 0; order < ORDERS; ++order) {
-        const bool reverse = (order != 0) != (p->profile == 2);
+        const bool reverse = (order != 0) != (p->profile == 2 || p->profile == OUT_REVERSE);
         for (unsigned i = 0; i < cells; ++i) {
             const unsigned cell = reverse ? cells - 1 - i : i;
             struct row *const r = &p->rows[p->count++];
-            *r = (struct row){.order = order, .plan = schedule[cell % n]};
+            *r = (struct row){.order = order, .plan = plan[cell % n]};
             const bool settled = visit(r, p, 3 * (cell / n));
             p->flags |= r->flags;
             if (!settled)
@@ -505,8 +630,17 @@ done:
         p->flags |= BAD_SETUP;
 }
 
+static const struct accu_parameter_range drt_ranges[] = {
+    {ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_COMPACT, 1, "Forward, reverse, compact"},
+    {OUT_FORWARD, OUT_REVERSE, 1, "Outbound release and successor, reciprocal orders"},
+};
+static const struct accu_parameters drt_parameters = {
+    .ranges = drt_ranges, .range_count = sizeof drt_ranges / sizeof *drt_ranges,
+};
+const struct accu_test_meta accu_meta_4040 = {.parameters = &drt_parameters};
+
 ACCU_TEST_TABLE(accu_dbus_ready_turn_tests) = {
     {ID, "rcp.dbus-ready-reply-turn (CPU clocks)", ready_turn,
-     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_reciprocal_scope},
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4040},
     {0},
 };

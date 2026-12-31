@@ -10,5 +10,7 @@
 #define DRT_POST_TARGET 0x104
 #define DRT_TAIL_TARGET 0x108
 #define DRT_ARG 0x10c
+#define DRT_NEXT_LOCAL 0x110
+#define DRT_NEXT_DRAM 0x114
 
 #endif

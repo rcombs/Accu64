@@ -6,7 +6,7 @@
     .section .rodata.dbus_ready_turn_rsp,"a",@progbits
     .balign 4
     .globl drt_rsp, drt_offer, drt_tap, drt_break, drt_end
-    .globl drt_offers, drt_taps, drt_cpu_end
+    .globl drt_offers, drt_taps, drt_tap_store, drt_tap_delay, drt_full, drt_next_load, drt_next_set, drt_cpu_end
 
 drt_rsp:
     /* The target words are read before the offer. The same NOP
@@ -29,8 +29,10 @@ drt_offer:
     .endr
 drt_tap:
     or      $11,$zero,$zero
+drt_tap_store:
     sw      $11,DBR_RESULT($zero)
     jr      $12
+drt_tap_delay:
      nop
     .rept DRT_TAIL_SLOTS
     nop
@@ -50,6 +52,17 @@ drt_taps:
     lw      $11,DBR_DMA_LOCAL($zero)
     mfc0    $11,$6
     mfc0    $11,$9
+    mfc0    $11,$3
+    mtc0    $10,$3
+    mfc0    $11,$1
+drt_full:
+    mfc0    $11,$5
+drt_next_load:
+    lw      $13,DRT_NEXT_LOCAL($zero)
+    lw      $14,DRT_NEXT_DRAM($zero)
+drt_next_set:
+    mtc0    $13,$0
+    mtc0    $14,$1
 drt_cpu_end:
     lui     $a1,0xa410
     sw      $s3,4($a1)

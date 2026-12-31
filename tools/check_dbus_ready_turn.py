@@ -22,7 +22,7 @@ open0 open1 open2 close0 close1 close2 post_lo post_hi cause_before cause_after 
 release0 release1 release2""".split()
 ENDPOINTS = ("calibration", "dry", "mi", "cart", "backing")
 RSP = ("off", "sham", "into-sp", "from-sp", "private-end", "offer-donor")
-TAPS = ("marker", "local-word", "busy", "end")
+TAPS = ("marker", "local-word", "busy", "end", "write-length", "successor-full", "dram-cursor")
 WRITES = ("none", "same-value", "cpu-end")
 RAM0, LOCAL0 = 0x79603c82, 0x18be751b
 
@@ -61,6 +61,8 @@ def match(a, b):
 def measure(r):
     r["endpoint_name"], r["rsp_name"] = ENDPOINTS[r["endpoint"]], RSP[r["rsp"]]
     r["tap_name"], r["write_name"] = TAPS[r["tap_kind"]], WRITES[r["write"]]
+    if r["tap_name"] == "successor-full":
+        r["successor_ram"] = [r["local0"], r["local1"]]
     if not r["done"]:
         return
     r["bank_release_count"] = [delta(r["edge_hi"], r["launch_lo"]), delta(r["edge_lo"], r["launch_hi"])]
@@ -81,13 +83,10 @@ def measure(r):
         # The marker upper bound includes possible local/observer stalls.
         earliest_offer = 3 * (6 + r["pre"]) // 4 - r["launch_width"]
         r["offer_floor_count"] = earliest_offer
-        if r["rsp"] not in (1, 5):
+        if r["rsp"] != 5:
             earliest_tap = 3 * (9 + r["pre"] + r["cut"]) // 4 - r["launch_width"]
             min_tail_count = 3 * (4 + r["tail"]) // 4
             r["tap_count"] = [earliest_tap, r["marker_count"][1] - min_tail_count]
-        elif r["tap_kind"] == 3:
-            r["tap_count"] = [3 * (9 + r["pre"] + r["cut"]) // 4 - r["launch_width"],
-                              r["marker_count"][1] - 3 * (4 + r["tail"]) // 4]
 
 
 def event_bounds(group):
@@ -121,26 +120,57 @@ def observer_pairs(rows):
         if control is not None and match(r, control):
             a, b = r["marker_count"], control["marker_count"]
             yield {"order": r["order"], "phase": r["phase"], "rsp": r["rsp_name"],
-                   "endpoint": r["endpoint_name"], "latency": r["latency"], "pre": r["pre"],
+                   "endpoint": r["endpoint_name"], "latency": r["latency"], "pre": r["pre"], "cut": r["cut"],
                    "observer": r["tap_name"], "marker_delta_count": [a[0] - b[1], a[1] - b[0]],
                    "dependent_return_delta_cpu_clocks": r["outer"] - control["outer"]}
 
 
 def backing_pairs(rows):
     parked = {(r["order"], r["phase"], r["delay"]): r for r in rows if r["endpoint"] == 4 and not r["rsp"]}
+    fields = ("order", "phase", "latency", "pre", "cut", "tail", "delay")
+    controls = {tuple(r[key] for key in fields): r for r in rows if r["endpoint"] == 4 and r["rsp"] == 1}
     for r in rows:
         if r["endpoint"] != 4 or r["rsp"] != 3:
             continue
-        control = parked.get((r["order"], r["phase"], r["delay"]))
+        control = controls.get(tuple(r[key] for key in fields))
+        if control is not None:
+            if not intersection(r["cpu_open_count"], control["cpu_open_count"]):
+                continue
+        else:
+            control = parked.get((r["order"], r["phase"], r["delay"]))
         if control is not None and match(r, control):
             yield {"order": r["order"], "phase": r["phase"], "pre": r["pre"], "delay": r["delay"],
+                   "latency": r["latency"], "cut": r["cut"], "tap_kind": r["tap_name"],
+                   "tap_value": r["tap"], "tap_count": r["tap_count"],
                    "opening_count": r["cpu_open_count"], "consume_count": r["cpu_return_count"],
+                   "quiet_opening_count": control["cpu_open_count"], "quiet_consume_count": control["cpu_return_count"],
                    "word": r["backing_word"], "dependent_return_delta_cpu_clocks": r["outer"] - control["outer"]}
+
+
+def outbound_windows(rows):
+    groups = defaultdict(list)
+    for r in rows:
+        if r["endpoint"] == 3 and r["rsp"] == 3 and r["tail"] == 48 and r["pre"] == 324:
+            groups[r["order"], r["phase"], r["latency"]].append(r)
+    for (order, phase, latency), group in sorted(groups.items()):
+        anchors = [r for r in group if r["tap_kind"] == 2 and r["cut"] == 4]
+        if not anchors:
+            continue
+        matched = [r for r in group if match(r, anchors[0])]
+        busy = event_bounds(matched)
+        yield {"order": order, "phase": phase, "latency": latency,
+               "busy_retirement_count": busy["busy_retirement_count"],
+               "busy_asserted_cuts": busy["busy_asserted_cuts"],
+               "busy_later_clear_cuts": busy["busy_later_clear_cuts"],
+               "write_length": {r["cut"]: r["tap"] for r in matched if r["tap_kind"] == 4},
+               "successor_full": {r["cut"]: r["tap"] for r in matched if r["tap_kind"] == 5},
+               "dram_cursor": {r["cut"]: r["tap"] - r["target_dram"] for r in matched if r["tap_kind"] == 6}}
 
 
 def report(path):
     head, rows = load(path)
     for row in rows:
+        row["target_dram"] = head["ram"]
         measure(row)
     good = [r for r in rows if valid(r)]
     donors = {(r["order"], r["phase"], r["pre"]): r for r in good if r["rsp"] == 5}
@@ -180,7 +210,8 @@ def report(path):
                         "solo_return_publication_overlap_count": window_overlap,
                         "cpu_return_delta_cpu_clocks": sorted({r["cpu_return_delta_cpu_clocks"] for r in c
                                                                if "cpu_return_delta_cpu_clocks" in r})})
-    return {"header": head, "rows": rows, "windows": windows, "observer_comparisons": list(observer_pairs(good)),
+    return {"header": head, "rows": rows, "windows": windows, "outbound_windows": list(outbound_windows(good)),
+            "observer_comparisons": list(observer_pairs(good)),
             "backing_comparisons": list(backing_pairs(good))}
 
 
