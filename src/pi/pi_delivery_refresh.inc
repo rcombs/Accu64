@@ -12,9 +12,10 @@ enum {
     PDR_LADDER_ID = 2854, PDR_LADDER = 0xc7, PDR_LADDER_REVERSE = 0xc8,
     PDR_BUFFER_BYTES = 128, PDR_BUFFERS = PDR_BYTES / PDR_BUFFER_BYTES,
     PDR_AGES = 2, PDR_WINDOWS = 2, PDR_LADDER_CELLS = PDR_BUFFERS * PDR_AGES * PDR_WINDOWS,
-    /* The quiet offer precedes the crossover. Keep the late offer
-       between the long waits at 2170 and the short tail at 2174. */
-    PDR_QUIET_AGE = 2144, PDR_LATE_AGE = 2172, PDR_LADDER_SOURCE = 0x1006c980,
+    /* The earlier VI gate selects a different BANK interval. Keep
+       the late offer centered between the neighboring passing ages. */
+    PDR_LADDER_LINE = PIG_LINE - 6,
+    PDR_QUIET_AGE = 2144, PDR_LATE_AGE = 2168, PDR_LADDER_SOURCE = 0x1006c980,
     PDR_FINAL_DELAY_MIN = 40, PDR_FINAL_DELAY_NOMINAL = 60,
 };
 struct pdr_clock {
@@ -126,10 +127,11 @@ static PDT_CODE void pdr_visit(struct pdr_row *r, const struct pdt_fixture *f, u
     pdt_seed_frame(PDT_D_SHAM);
     pdt_seed_frame(PDT_D_ALIAS);
     PDR_WORK = r->clock;
+    const unsigned line = ladder_window ? PDR_LADDER_LINE : PIG_LINE - 2;
     if (!wait_pi_idle() || (pi[REG_STATUS] & 15) || (*mi & MI_PI) || (*sp_status & 0xd) != 1 ||
         (*dp_status & 0x742) || (*si_status & 3) || ai[1] || (ai[3] & 0xc0000000u) || vi[9] ||
         (ladder_window && !pdr_ladder_rephase(f->vi[6], ladder_window)) ||
-        !wait_line(PIG_LINE - 2)) {
+        !wait_line(line)) {
         r->flags |= BAD_SETUP;
         return;
     }
@@ -149,7 +151,7 @@ static PDT_CODE void pdr_visit(struct pdr_row *r, const struct pdt_fixture *f, u
     if ((c->ri_old & PDR_BANK) || !(c->ri_new & PDR_BANK) ||
         !(c->ri_old & c->ri_new & r->ri_after & PDR_REFRESH) ||
         ((c->ri_old ^ c->ri_new) & ~PDR_BANK) || ((c->ri_new ^ r->ri_after) & ~PDR_BANK) ||
-        c->edge.hi - c->edge.lo > 96 || (c->beam & 0x3fe) < PIG_LINE - 2 ||
+        c->edge.hi - c->edge.lo > 96 || (c->beam & 0x3fe) < line ||
         (c->beam & 0x3fe) > PIG_LINE + 20 || (ladder_window && c->edge.lo == c->edge.hi))
         r->flags |= BAD_BEAM;
 
@@ -325,7 +327,7 @@ static PDT_CODE void pdr_ladder_run(struct accu_result *result, bool compact, bo
     const unsigned cells = compact ? PDR_AGES * 2 : PDR_LADDER_CELLS;
     const unsigned lengths = compact ? 2 : PDR_BUFFERS;
     p->magic = PDR_MAGIC;
-    p->version = 5;
+    p->version = 6;
     p->stride = sizeof(struct pdr_row);
     p->expected = compact ? cells : PDR_VISITS * cells;
     p->order = reverse;

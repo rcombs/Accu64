@@ -3394,7 +3394,7 @@ python3 -B tools/check_pi_delivery_refresh.py capture.bin --check
 #### PI refresh prefix ladder
 
 #1443 profiles `0xC7` and `0xC8` measure all 32 successive
-128-byte prefixes at +2144 and +2172 Count from the rising RI
+128-byte prefixes at +2144 and +2168 Count from the rising RI
 BANK sample. The source is cartridge `0x1006c980`, the destination
 is physical `0x1e8800` and Domain 1 uses `40/12/07/03`.
 The quiet offer precedes the final-buffer refresh crossover and the
@@ -3405,9 +3405,11 @@ delay even at the lower endpoint of its measured difference. Its
 upper limit and the shorter-prefix checks use the original limits.
 The ladder crosses an empty field and stops VI before preparing V_SYNC
 and the vertical window. A warmed instruction-cache line waits 184
-Count from the closing falling-BANK stamp and enables VI. The original
-C5 rising-edge path then gates the PI offer.
-The beam at the subsequent rising BANK edge is retained. The WR_LEN instruction, Count half
+Count from the closing falling-BANK stamp and enables VI. The ladder
+starts its rising-edge search at halfline 204. This earlier gate and
+the +2168 Count offer keep the final transfer inside the qualified
+refresh-delay interval across the sampled restart phases. The rising
+BANK aperture and beam are retained. The WR_LEN instruction, Count half
 stamps and held Cause.IP2 loop remain at their C5 PCs.
 
 H_START stays closed. Each full profile measures the configured
