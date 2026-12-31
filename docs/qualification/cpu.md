@@ -10483,6 +10483,65 @@ data. Raw packets, inverse orders for both DMA placements,
 and the #4098/0, #4099/1 and #4100/0 holdouts are in
 `Accu64Validation/runs/sp-dma-post-survivor-7a49371f92af-scoped/`.
 
+## SPLN SP post lanes during DMA release
+
+[#4105](../cpu.md#sp-word-lanes-at-the-dma-release-boundary) uses
+the standard direct-boot NTSC console and SDP1's fixed
+`0x802165a8` first store slot. A 320-byte inbound DMA uses its
+existing source and begins at local `0x0400` or `0x1400`.
+The guarded DPC Count origin and rising RI BANK gate establish
+all six opening phases. Offer and opening stamps check actual
+age, the I-cache tags verify the fixed path, and the completed
+DMA payload and cursors are checked. VI crosses an empty field
+with its comparator parked before scanout stops. Each bank's
+readback covers 32 bytes, including both aligned doublewords
+and their two flanking doublewords.
+
+The first half and second half are changed independently.
+The full pair is also tested with both halves of a single
+doubleword in either order, after shifting the targets by
+32 bytes, and with repainted seeds at the original address.
+Single posts preserve the unselected words at every age.
+
+At the 76-clock runway the DD second data goes to the first
+word address, irrespective of either selected half. The II
+pair at runways 76 and 78 writes the second word and copies
+its companion half from the first aligned doubleword. At
+runway 80 the II map depends on the opening residue. Residues
+0 and 1 put the second data at the first word address, while
+residue 2 has the companion copy. For the copy map, changing
+the first SW's half leaves the source lane unchanged.
+Changing the second SW's half flips the copied lane in both
+doublewords. Repainting changes the copied seed. When both
+posts address the same doubleword, the copied word retains
+its own seed. The companion copy accounts for a change
+outside the two SW destinations. Internal latch placement
+and individual SysAD handshake events remain observational.
+
+Default passed 360 original-console visits in 171.533 ms.
+Each DD and II traversal qualifies 1,716 visits. Each mirror
+traversal qualifies 1,368. In Default, a replay of the guest
+scorer rejected all 66 cases replacing a mixed address and
+data result with a write to the second address. It rejected
+all 40 cases that preserved the copied half or supplied
+incoming SW data there. Independent quiet and single-post
+controls preserve their complete maps and the BUSY status
+cuts are exact. The Count and BANK aperture bounds apply to
+every case.
+
+On the exact compact scope ROM, the pinned ares a967 and
+Mupen m967 each failed the SP word map on 148 of 360 visits
+with correct BUSY cuts and offer ages. The artifacts are in
+`Accu64Validation/runs/sp-post-pair-lanes-c7510ecc1bb1-scoped/`.
+
+All reciprocal maps agree at every realized phase. The 720
+shared DD and II cases also agree across DMA destination banks.
+The earliest measured lower bound on the opening was 832 CPU
+clocks from the BANK edge. The latest upper bound on the
+closing tap was 585 Count ticks. SIP1 #4099/1 matches its
+2,448 archived visits. The SDP1 controls #4103/0, /1 and /3
+match all 378, 1,932 and 1,932 archived observations.
+
 ## SRW1 cached demand after older DMEM posts
 
 [SRW1 selectors 0x0f and 0x10](../cpu.md#allocating-demand-after-older-dmem-posts)
