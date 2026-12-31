@@ -3853,6 +3853,43 @@ rule to later mixed accesses.
 python3 -B tools/check_ifetch_sp_two_edge.py --check --rows forward/mailbox.bin reverse/mailbox.bin
 ```
 
+#### Mixed SP return cuts and quiet continuations
+
+SLT1 version 2 adds reciprocal cold selectors `160/161` for the
+stock two-edge window, `162/163` for the translated single edge,
+and `164/165` for H_SYNC and LEAP 2047. Each captures 184
+visits at the guarded DPC opening phase 5. The stock launch
+requests half-clock BANK ages 3911, 3917, 3919, 3921 and 3926.
+The report saves independent bounds for the first and subject edges,
+the guard-relative BANK polarity and the opening and closing Count
+halves. The single-edge control moves the subject from pair 8 to pair 2
+and shifts the edge forecast by the quiet pair stride. Additional
+single-edge visits isolate the first opportunity of the two-edge train.
+
+Each arm preserves the load prefix through the selected cut, then takes
+the original Count tail, continues through twelve register-only
+instructions, or reads Count at the original cut and continues through
+the same suffix. The continuation keeps a quiet tail Count sample and a
+separate terminal and return stamp. The store sham and displaced load
+have separate DMEM and checksum expectations. Paused visits retain the
+divider opportunity under the bounded RI guard.
+
+The exact mixed delay checks require the enabled stock cadence and
+an independently enclosed launch. At the slot 15 quiet continuation,
+the stationary load arms, including the store sham, require three
+extra CPU clocks. The displaced load requires the quiet duration.
+The dependent arm's quiet continuation also requires the delay at
+the later slot 17 cut. The ROM grades the exact elapsed duration,
+the terminal Count and the first quiet-suffix Count where applicable.
+Other cases include graded quiet plateaus and observations of
+intervals where the bounds can admit different outcomes.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mixed-forward.z64 1457 160
+python3 -B tools/scope_mailbox.py select accu64.z64 mixed-reverse.z64 1457 161
+python3 -B tools/check_ifetch_sp_two_edge.py --check forward/mailbox.bin reverse/mailbox.bin
+```
+
 #### SP instruction and data memory turnaround
 
 #1457 SIP1 reuses the ten-trip straight instruction layout from
