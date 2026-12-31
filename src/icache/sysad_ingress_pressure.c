@@ -106,6 +106,14 @@ static uint32_t seed(unsigned i)
 /* VR4300 UM §§4.9, 12.6.3–4 and 12.7.1–2 distinguish receiver
  * acceptance, CPU-side write slots and a read response. The cuts here
  * measure instruction progress and a later read, without probing EOK. */
+static void install_cut(uint32_t *image, uint32_t *next, unsigned bytes)
+{
+    memcpy(next, accu_sip_close, 7 * sizeof *next);
+    next[7] = 0x08000000u | ((pc(accu_sip_spill) >> 2) & 0x03ffffffu);
+    next[8] = 0;
+    accu_install_code((void *)SIP_CODE, image, bytes);
+}
+
 static void install(const struct schedule *schedule, unsigned width, unsigned depth,
                     enum sink sink, enum cut cut, unsigned bytes)
 {
@@ -126,10 +134,7 @@ static void install(const struct schedule *schedule, unsigned width, unsigned de
         memcpy(next, accu_sip_drain, 12);
         next += 3;
     }
-    memcpy(next, accu_sip_close, 7 * sizeof *next);
-    next[7] = 0x08000000u | ((pc(accu_sip_spill) >> 2) & 0x03ffffffu);
-    next[8] = 0;
-    accu_install_code((void *)SIP_CODE, image, bytes);
+    install_cut(image, next, bytes);
 }
 
 static void seed_memory(void)
@@ -158,6 +163,21 @@ static void prepare_visit(void)
     (void)sp[4];
 }
 
+static unsigned verify_dma(unsigned local, unsigned bytes)
+{
+    unsigned flags = 0;
+    const volatile uint32_t *const source = words(KSEG1 | ((DMA_SOURCE - 16) & PHYS_MASK));
+    for (unsigned i = 0; i < (DMA_MAX + 32) / 4; ++i)
+        if (source[i] != seed(0x200 + i))
+            flags |= 1;
+    for (unsigned i = 0; i < (DMA_MAX + 16) / 4; ++i) {
+        const uint32_t expect = i >= 2 && i < 2 + bytes / 4 ? seed(0x202 + i) : seed(0x100 + i);
+        if (words(0xa4000000u + local - 8)[i] != expect)
+            flags |= 2u << (i < 2 ? 0 : i >= 2 + bytes / 4 ? 2 : 1);
+    }
+    return flags;
+}
+
 static void verify_memory(struct row *r, unsigned depth, unsigned bytes, bool ram_written)
 {
     /* The halted SP window accepts the upper word of an aligned SD
@@ -171,15 +191,7 @@ static void verify_memory(struct row *r, unsigned depth, unsigned bytes, bool ra
         else if (got != (target ? SIP_WORD : seed(i)))
             r->bad_posts |= 1u << (16 + i);
     }
-    const volatile uint32_t *const source = words(KSEG1 | ((DMA_SOURCE - 16) & PHYS_MASK));
-    for (unsigned i = 0; i < (DMA_MAX + 32) / 4; ++i)
-        if (source[i] != seed(0x200 + i))
-            r->bad_dma |= 1;
-    for (unsigned i = 0; i < (DMA_MAX + 16) / 4; ++i) {
-        const uint32_t expect = i >= 2 && i < 2 + bytes / 4 ? seed(0x202 + i) : seed(0x100 + i);
-        if (words(0xa4000000u + DMA_DEST - 8)[i] != expect)
-            r->bad_dma |= 2u << (i < 2 ? 0 : i >= 2 + bytes / 4 ? 2 : 1);
-    }
+    r->bad_dma = verify_dma(DMA_DEST, bytes);
     for (unsigned i = 0; i < 8; ++i)
         if (words(SIP_RAM - 16)[i] != (i == 4 && ram_written ? SIP_WORD : seed(0x400 + i)))
             r->bad_ram |= 1u << i;
@@ -346,6 +358,8 @@ static void test_alu(struct accu_result *r) { run(r, accu_test_argument(), ALU);
 static void test_mi(struct accu_result *r) { run(r, accu_test_argument(), MI); }
 static void test_ram(struct accu_result *r) { run(r, accu_test_argument(), RAM); }
 
+#include "sysad_sp_post_survivor.inc"
+
 static const struct accu_parameter_range ranges[] = {
     {FORWARD, REVERSE, 1, "Full stalled ingress and reciprocal order"},
 };
@@ -360,5 +374,7 @@ ACCU_TEST_TABLE(accu_sysad_ingress_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4099},
     {RAM_ID, "cpu.stalled-dmem-post-to-ram (CPU clocks)", test_ram,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4100},
+    {SDP_TEST_ID, "cpu.sp-dma-post-survivor", test_sp_post_survivor,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4103},
     {0},
 };

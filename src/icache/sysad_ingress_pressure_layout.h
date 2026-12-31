@@ -23,4 +23,8 @@
 #define SIP_WORD       0x2468acf1
 #define SIP_MI_VERSION 0xa4300004
 
+#define SDP_FIRST_WORD  0x1357
+#define SDP_LAST_WORD   0xace2
+#define SDP_RAM_WORD    SIP_WORD
+
 #endif

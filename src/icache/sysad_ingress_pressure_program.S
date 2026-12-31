@@ -9,6 +9,7 @@
     .globl accu_sip_start, accu_sip_end, accu_sip_offer, accu_sip_open
     .globl accu_sip_first, accu_sip_close, accu_sip_ops
     .globl accu_sip_drain, accu_sip_spill
+    .globl accu_sdp_first_data, accu_sdp_last_data, accu_sdp_ops
 
 accu_sip_start:
     addiu   $sp,$sp,-80
@@ -66,8 +67,10 @@ accu_sip_start:
 accu_sip_offer:
     sw      $a1,8($a0)
     mfc0    $s7,$9
+accu_sdp_first_data:
     move    $v0,$zero
     jr      $a2
+accu_sdp_last_data:
      move   $v1,$zero
     .space  4*SIP_LEAD,0
 accu_sip_open:
@@ -169,3 +172,13 @@ accu_sip_drain:
     sync
     lw      $v1,0($s3)
     or      $v1,$v1,$zero
+
+/* Alternate three-slot train for SDP1. The two post values are already
+   live at the opening. The RAM word comes from SIP1's preserved $s5. */
+accu_sdp_ops:
+    ori     $v0,$zero,SDP_FIRST_WORD
+    ori     $v1,$zero,SDP_LAST_WORD
+    sw      $v0,0($s2)
+    sw      $v1,8($s2)
+    sw      $s5,0($s4)
+    lw      $v0,16($a0)
