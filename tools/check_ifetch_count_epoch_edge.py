@@ -60,6 +60,18 @@ def plan(profile):
     return order[::-1] if profile & 1 else order
 
 
+def decode_witness(w, index):
+    pad, target, gap, mode, phase, bad, origin = w[:7]
+    consumer, copy, compare, cause, elapsed, epoch = w[39:45]
+    before = dict(open=w[25:28], close=w[28:31], value=w[31])
+    after = dict(open=w[32:35], close=w[35:38], value=w[38])
+    return dict(index=index, pad=pad, target=target, gap=gap, mode=mode, phase=phase,
+                flags=bad, origin=origin, open=w[7:10], close=w[10:13], bank=w[13:15],
+                ri=w[15:17], seed=w[17], prime=w[18], early=w[19], late=w[20], gpr=w[21],
+                marker=w[22], vi=w[23], done=w[24], ref=(before, after), consumer=consumer,
+                copy=copy, compare=compare, cause=cause, elapsed=elapsed, epoch=epoch)
+
+
 def decode(data):
     box, data = decode_mailbox(data) if data.startswith(b"ASMB") else (None, data)
     if len(data) < HEADER.size:
@@ -78,23 +90,16 @@ def decode(data):
 
     rows = []
     for index, w in enumerate(layout.iter_unpack(data[HEADER.size:])):
-        pad, target, gap, mode, phase, bad, origin = w[:7]
-        consumer, copy, compare, cause, elapsed, epoch = w[39:45]
-        coordinates = (pad, target, gap, phase, consumer, mode)
+        row = decode_witness(w, index)
+        coordinates = tuple(row[k] for k in ("pad", "target", "gap", "phase", "consumer", "mode"))
         if version == 2:
             coordinates += w[45:47]
         if coordinates != order[index]:
             raise ValueError(f"Unexpected SCE1 coordinates in visit {index}")
 
-        before = dict(open=w[25:28], close=w[28:31], value=w[31])
-        after = dict(open=w[32:35], close=w[35:38], value=w[38])
-        rows.append(dict(index=index, pad=pad, target=target, gap=gap, mode=mode, phase=phase,
-                         flags=bad, origin=origin, open=w[7:10], close=w[10:13], bank=w[13:15],
-                         ri=w[15:17], seed=w[17], prime=w[18], early=w[19], late=w[20], gpr=w[21],
-                         marker=w[22], vi=w[23], done=w[24], ref=(before, after), consumer=consumer,
-                         copy=copy, compare=compare, cause=cause, elapsed=elapsed, epoch=epoch))
         if version == 2:
-            rows[-1].update(after_read=w[45], destination=w[46], publication=w[47])
+            row.update(after_read=w[45], destination=w[46], publication=w[47])
+        rows.append(row)
     return dict(version=version, profile=profile, complete=complete, expected=expected, flags=flags, mailbox=box,
                 original=h[7:10], restored=h[10:13], sp=h[13:15], vi=h[15:17], dpc=h[17:19],
                 boot=h[19:21], saved=h[21], rows=rows)
