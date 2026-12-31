@@ -5532,6 +5532,37 @@ same candidate. Compact Default reported MATCH for #1457 in
 
 [Scoped ROMs, pinned comparisons, and C scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/uncached-store-instruction-latch-eaebbd635fde-scoped/README.md>)
 
+## SIL2 instruction replacement during halted SP fetch
+
+[#1457 selectors `0x182`–`0x187`](../memory-map.md#instruction-replacement-during-halted-sp-fetch)
+ran on the original NTSC Expansion Pak console with SummerCart64
+direct boot and four neutral controllers. The guarded DPC origin
+selected each of six opening residues inside the rising RI BANK
+interval.
+
+All 6,912 visits passed exact executed-tag, memory and timing checks on
+TAS-Mini. The reciprocal orders agree in both SP banks and the RDRAM
+control.
+
+At offsets +1/+2 the patched ORI still executed its old immediate.
+At +3/+4 it executed the replacement. Every patched instruction
+word contained the replacement after drain. The cutoff agreed
+across the resolved branch and the straight path. It also agreed
+with and without the older disjoint store. In RDRAM, DMEM and
+IMEM the older store added 12, 3 and 9 CPU clocks respectively.
+The exact address-admission and data-sampling events remain open.
+
+The C replay rejected 1,152 unconditional replacement tags, 1,152
+unconditional old tags, 576 redirect-only and 576 older-store-only
+cutoff shifts. It also rejected a six-clock excess on 3,456 visits with
+the ALU lead-in and a dropped older-store cost on 3,456 visits.
+
+The original SIL1 180/181 holdouts passed 720 visits and the SFH1
+#1494/0b holdout passed 576 visits. Compact #1457 passed in 15,804.812
+ms.
+
+[Scoped ROMs, raw captures, and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-instruction-replacement-2b35380b2f5e-scoped/README.md>)
+
 ## SLT1 mixed SP return cuts
 
 [#1457 selectors `0x160`–`0x165`](../memory-map.md#mixed-sp-return-cuts-and-quiet-continuations)
