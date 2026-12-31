@@ -1,0 +1,139 @@
+#include "sp_absent_mix_layout.h"
+#include "cpu/count_phase_gate.inc"
+#include "rdram/sru_refresh_poll.inc"
+
+    .set noreorder
+    .set nomacro
+    .section .rodata.accu64.after_scopes.final.sp_absent_mix,"a",@progbits
+    .balign 32
+    .globl mix_fetch_caller, mix_fetch_body, mix_fetch_branch, mix_fetch_store
+    .globl mix_fetch_seq, mix_fetch_jump, mix_fetch_tail, mix_fetch_end, mix_fetch_sham
+
+    .macro stamp first,second,third
+    mfc0  \first,$9
+    nop
+    nop
+    mfc0  \second,$9
+    nop
+    nop
+    mfc0  \third,$9
+    .endm
+
+mix_fetch_caller:
+    /* a0 is the fixed live record, a1 the body entry, a2 the guarded
+       DPC origin and a3 its requested CPU/RCP phase and Count half. */
+    sw    $ra,MIX_FETCH_RA($a0)
+    lui   $t0,%hi(MIX_GATE_LAUNCH)
+    addiu $t1,$t0,MIX_FETCH_CALLER_BYTES
+1:  cache 0x14,0($t0)
+    addiu $t0,$t0,32
+    bne   $t0,$t1,1b
+     nop
+    /* Only warm the body when its entry is a cached alias. */
+    srl   $t0,$a1,29
+    addiu $t0,$t0,-4
+    bnez  $t0,2f
+     or   $t0,$a1,$zero
+    addiu $t1,$t0,MIX_GATE_CODE_BYTES
+1:  cache 0x14,0($t0)
+    addiu $t0,$t0,32
+    bne   $t0,$t1,1b
+     nop
+2:  sync
+    sru_refresh_poll
+    beqz  $v1,9f
+     nop
+    sw    $v0,MIX_FETCH_EDGE($a0)
+    sw    $t7,MIX_FETCH_EDGE+4($a0)
+    lw    $t4,16($t9)
+    sw    $t4,MIX_FETCH_EDGE+8($a0)
+    addiu $t8,$t7,384
+    lw    $v0,MIX_FETCH_TARGET($a0)
+    lw    $v1,MIX_FETCH_COMMAND($a0)
+    lw    $t1,MIX_FETCH_SET($a0)
+    lw    $t2,MIX_FETCH_CLEAR($a0)
+    lui   $t0,0xa430
+1:  mfc0  $t7,$9
+    subu  $t7,$t7,$t8
+    bltz  $t7,1b
+     nop
+    lui   $t9,%hi(MIX_GATE_LAUNCH)
+    ori   $t9,$t9,.Lphase-mix_fetch_caller+20
+    accu_count_phase_jump $a2
+    .balign 32
+.Lphase:
+    .rept 5
+    nop
+    .endr
+    nop
+    nop
+    b     .Lopen
+     nop
+.Lopen:
+    stamp $t3,$t4,$t5
+    jalr  $a1
+     nop
+    stamp $t6,$t7,$a3
+
+    /* No sample store precedes the trailing SYNC or the fixed local
+       read. The load is consumed before the return tap. */
+    sync
+    mfc0  $a1,$9
+    nop
+    nop
+    lw    $t0,MIX_FETCH_READ($a0)
+    mfc0  $a2,$9
+    lw    $t1,0($t0)
+    or    $t1,$t1,$zero
+    mfc0  $v1,$9
+
+    sw    $t3,MIX_FETCH_STAMP($a0)
+    sw    $t4,MIX_FETCH_STAMP+4($a0)
+    sw    $t5,MIX_FETCH_STAMP+8($a0)
+    sw    $t6,MIX_FETCH_STAMP+12($a0)
+    sw    $t7,MIX_FETCH_STAMP+16($a0)
+    sw    $a3,MIX_FETCH_STAMP+20($a0)
+    sw    $t8,MIX_FETCH_INNER($a0)
+    sw    $t9,MIX_FETCH_INNER+4($a0)
+    sw    $a1,MIX_FETCH_ORDERED($a0)
+    sw    $a2,MIX_FETCH_LOADED($a0)
+    sw    $v1,MIX_FETCH_RETURNED($a0)
+    sw    $t1,MIX_FETCH_VALUE($a0)
+9:  lw    $ra,MIX_FETCH_RA($a0)
+    jr    $ra
+     nop
+    .org mix_fetch_caller+MIX_FETCH_CALLER_BYTES
+
+    .balign 32
+mix_fetch_body:
+    mfc0  $t8,$9
+    sw    $t1,0($t0)         /* SAM1 MI upper-mode set. */
+    sync
+mix_fetch_branch:
+    b     mix_fetch_jump
+mix_fetch_store:
+     sw   $v1,0($v0)
+mix_fetch_seq:
+    sync
+    sw    $t2,0($t0)         /* The identical MI gate clear. */
+    sync
+mix_fetch_tail:
+    mfc0  $t9,$9
+    jr    $ra
+     nop
+
+    /* The redirect target has the same offset within its I-cache
+       line as the fall-through. Both execute the same suffix. */
+    .org mix_fetch_body+0x54
+mix_fetch_jump:
+    sync
+    sw    $t2,0($t0)
+    sync
+    mfc0  $t9,$9
+    jr    $ra
+     nop
+    .org mix_fetch_body+MIX_GATE_CODE_BYTES
+mix_fetch_end:
+
+mix_fetch_sham:
+    or    $zero,$v1,$zero

@@ -2124,6 +2124,33 @@ python3 -B tools/check_sp_absent_mix.py capture.bin --check
 
 [Console and emulator qualification](qualification/memory-map.md#sp-local-store-and-load-order)
 
+#### Continuing SP fetch after a posted write
+
+SFH1 (#1494 selectors `0x0b` and `0x0c`) uses the qualified SAM1 MI
+gate pair and one inner SW. The inner slot writes the far absent MODE
+selector at `0xa3f7fc0c`, writes a guarded DMEM or IMEM word, or runs a
+register-only sham. The code executes from fixed DMEM, IMEM and
+warmed KSEG0 addresses. The active slot is either straight-line or
+in a branch delay slot, with a redirect to an equivalent suffix. The
+suffix inserts 0, 1, 2 or 4 independent slots after the MI clear.
+
+The 576-visit matrix sweeps all six CPU/RCP phases from a guarded DPC
+origin. Each visit starts inside the same rising RI BANK interval.
+The ROM checks that each four-way comparison shares a BANK age and
+scores the full Count tuple for each opening phase, including the
+Count half at the body return. It records the inner body, through-SYNC
+close and a separate dependent DMEM load and return. Writes to the
+packet follow the dependent load. Installed and absent selector
+readbacks, both local sink and code guards, the original MI gate
+state and restoration are checked.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sfh1.z64 1494 0b
+python3 -B tools/check_sp_absent_fetch_handoff.py capture.bin --check
+```
+
+[Original-console qualification](qualification/memory-map.md#sfh1-continuing-sp-fetch)
+
 ### MI repeat commands and active memory transfers
 
 MIC1 (#2679) is the installed-map companion to SAM1 (#1494 parameter

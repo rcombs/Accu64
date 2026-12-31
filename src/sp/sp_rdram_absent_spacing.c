@@ -18,6 +18,7 @@ static const struct accu_parameter_range ranges_1494[] = {
     {0x1, 0x8, 1, "Absent spacing"},
     {MIX_GATE_PROFILE, MIX_GATE_PROFILE, 1, "MI gate vs DMEM and no-store"},
     {MIX_ORDER_PROFILE, MIX_ORDER_PROFILE, 1, "SP-local store and load order"},
+    {MIX_FETCH_FORWARD, MIX_FETCH_REVERSE, 1, "Posted write with sequential and redirected SP fetch"},
 };
 
 static const struct accu_parameters parameters_1494 = {
