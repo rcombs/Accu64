@@ -234,3 +234,4 @@ count_redirect_forward accu_count_redirect_forward_tests
 si_completion accu_si_completion_tests
 si_dma_count accu_si_dma_count_tests
 cause_ce_lifetime accu_cause_ce_tests
+sysad_ingress_pressure accu_sysad_ingress_tests

@@ -1,0 +1,171 @@
+#include "sysad_ingress_pressure_layout.h"
+#include "cpu/count_phase_gate.inc"
+#include "rdram/sru_refresh_poll.inc"
+
+    .set noreorder
+    .set noat
+    .section .rodata,"a",@progbits
+    .balign 32
+    .globl accu_sip_start, accu_sip_end, accu_sip_offer, accu_sip_open
+    .globl accu_sip_first, accu_sip_close, accu_sip_ops
+    .globl accu_sip_drain, accu_sip_spill
+
+accu_sip_start:
+    addiu   $sp,$sp,-80
+    sd      $s0,0($sp)
+    sd      $s1,8($sp)
+    sd      $s2,16($sp)
+    sd      $s3,24($sp)
+    sd      $s4,32($sp)
+    sd      $s5,40($sp)
+    sd      $s6,48($sp)
+    sd      $s7,56($sp)
+    move    $s0,$a0
+    lw      $s1,SIP_ORIGIN($s0)
+    lw      $a3,SIP_PHASE($s0)
+    lw      $a2,SIP_RUNWAY($s0)
+    lw      $a1,SIP_LENGTH($s0)
+    lui     $a0,0xa404
+    li      $s2,SIP_DMEM
+    li      $s3,SIP_MI_VERSION
+    li      $s4,SIP_RAM
+    li      $s5,SIP_WORD
+    dsll32  $t0,$s5,0
+    or      $s5,$s5,$t0
+    li      $t0,SIP_CODE
+    addiu   $t1,$t0,accu_sip_end-accu_sip_start
+1:  cache   0x14,0($t0)
+    addiu   $t0,$t0,32
+    bne     $t0,$t1,1b
+     nop
+
+    sru_refresh_poll
+    beqz    $v1,.Lreturn
+     nop
+    sw      $v0,SIP_BANK($s0)
+    sw      $t7,SIP_BANK+4($s0)
+    lw      $t4,16($t9)
+    sw      $t4,SIP_BANK+8($s0)
+    addiu   $t7,$t7,SIP_RI_AGE
+2:  mfc0    $t0,$9
+    subu    $t0,$t0,$t7
+    bltz    $t0,2b
+     nop
+
+    li      $t9,SIP_CODE
+    addiu   $t9,$t9,.Lgate_end-accu_sip_start
+    accu_count_phase_jump $s1
+    .space  20,0
+.Lgate_end:
+    b       .Loffer_stamp
+     nop
+.Loffer_stamp:
+    mfc0    $s6,$9
+    nop
+    nop
+accu_sip_offer:
+    sw      $a1,8($a0)
+    mfc0    $s7,$9
+    move    $v0,$zero
+    jr      $a2
+     move   $v1,$zero
+    .space  4*SIP_LEAD,0
+accu_sip_open:
+    mfc0    $t3,$9
+    nop
+    nop
+    mfc0    $t4,$9
+    nop
+    nop
+    nop
+    nop
+    mfc0    $t5,$9
+accu_sip_first:
+    .space  4*SIP_SLOTS,0
+    nop
+    nop
+    nop
+    nop
+    nop
+accu_sip_close:
+    mfc0    $t6,$9
+    nop
+    nop
+    mfc0    $t7,$9
+    nop
+    nop
+    mfc0    $t8,$9
+    /* The installer appends a jump back to the common spill path. */
+    .space  8,0
+accu_sip_spill:
+    /* Leave the local DMA port alone after an early cut. In particular,
+       the RI readback belongs after DMA, outside the cached sampler. */
+    addiu   $t2,$t8,160
+4:  mfc0    $t0,$9
+    subu    $t0,$t0,$t2
+    bltz    $t0,4b
+     nop
+    sync
+    lw      $zero,0($s3)
+    sw      $s6,SIP_OFFER($s0)
+    sw      $s7,SIP_OFFER+4($s0)
+    sw      $t3,SIP_STAMP($s0)
+    sw      $t4,SIP_STAMP+4($s0)
+    sw      $t5,SIP_STAMP+8($s0)
+    sw      $t6,SIP_STAMP+12($s0)
+    sw      $t7,SIP_STAMP+16($s0)
+    sw      $t8,SIP_STAMP+20($s0)
+    sw      $v0,SIP_VALUE($s0)
+    sw      $v1,SIP_DRAIN($s0)
+    mfc0    $t6,$28
+    mfc0    $t7,$29
+    li      $t0,SIP_CODE
+    addiu   $t1,$t0,(accu_sip_spill-accu_sip_start+31)&-32
+    addiu   $t0,$t0,(accu_sip_offer-accu_sip_start)&-32
+    li      $t2,(SIP_CODE&0x1ffff000)>>4 | 0x80
+    move    $a1,$zero
+3:  cache   0x04,0($t0)
+    addiu   $t0,$t0,32
+    nop
+    nop
+    mfc0    $t3,$28
+    li      $t4,0x0fffff80
+    and     $t3,$t3,$t4
+    xor     $t3,$t3,$t2
+    or      $a1,$a1,$t3
+    bne     $t0,$t1,3b
+     nop
+    mtc0    $t6,$28
+    mtc0    $t7,$29
+    sw      $a1,SIP_TAGS($s0)
+.Lreturn:
+    ld      $s0,0($sp)
+    ld      $s1,8($sp)
+    ld      $s2,16($sp)
+    ld      $s3,24($sp)
+    ld      $s4,32($sp)
+    ld      $s5,40($sp)
+    ld      $s6,48($sp)
+    ld      $s7,56($sp)
+    jr      $ra
+     addiu  $sp,$sp,80
+    .balign 32
+accu_sip_end:
+
+    /* Complete opcode pairs keep each successor and dependent use in
+       the same slots. The SP observer never runs with a store train. */
+accu_sip_ops:
+    sw      $s5,0($s2)
+    sd      $s5,0($s2)
+    ori     $v0,$zero,0x351d
+    or      $v0,$v0,$zero
+    lw      $v0,0($s3)
+    or      $v0,$v0,$zero
+    sw      $s5,0($s4)
+    ori     $v0,$zero,0x351d
+    lw      $v0,16($a0)
+    or      $v0,$v0,$zero
+accu_sip_drain:
+    sync
+    lw      $v1,0($s3)
+    or      $v1,$v1,$zero

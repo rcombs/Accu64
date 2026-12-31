@@ -1818,6 +1818,9 @@
     {"id": 4095, "name": "pi.mi-intr-sample-edge (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4096, "name": "pi.mi-intr-dependent-return (CPU clocks)", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4097, "name": "sp.mi-intr-sample-edge (CPU clocks)", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4098, "name": "cpu.stalled-dmem-post-to-alu (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4099, "name": "cpu.stalled-dmem-post-to-mi (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4100, "name": "cpu.stalled-dmem-post-to-ram (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

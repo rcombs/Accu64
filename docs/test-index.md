@@ -1973,6 +1973,14 @@ ID | Test | Run | Registration
 4095 | pi.mi-intr-sample-edge (CPU clocks) | [`mie_pi`](../src/pi/pi_mi_intr_edge.inc#L235) → [`mie_run`](../src/pi/pi_mi_intr_edge.inc#L172) | [`pi_staging.c`](../src/pi/pi_staging.c#L581)
 4096 | pi.mi-intr-dependent-return (CPU clocks) | [`mie_timing`](../src/pi/pi_mi_intr_edge.inc#L236) → [`mie_run`](../src/pi/pi_mi_intr_edge.inc#L172) | [`pi_staging.c`](../src/pi/pi_staging.c#L583)
 4097 | sp.mi-intr-sample-edge (CPU clocks) | [`mie_sp`](../src/pi/pi_mi_intr_edge.inc#L237) → [`mie_run`](../src/pi/pi_mi_intr_edge.inc#L172) | [`pi_staging.c`](../src/pi/pi_staging.c#L585)
+4098 | cpu.stalled-dmem-post-to-alu (CPU clocks) | [`test_alu`](../src/icache/sysad_ingress_pressure.c#L345) → [`run`](../src/icache/sysad_ingress_pressure.c#L253) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L357)
+4099 | cpu.stalled-dmem-post-to-mi (CPU clocks) | [`test_mi`](../src/icache/sysad_ingress_pressure.c#L346) → [`run`](../src/icache/sysad_ingress_pressure.c#L253) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L359)
+
+## 4100–4199
+
+ID | Test | Run | Registration
+---:|---|---|---
+4100 | cpu.stalled-dmem-post-to-ram (CPU clocks) | [`test_ram`](../src/icache/sysad_ingress_pressure.c#L347) → [`run`](../src/icache/sysad_ingress_pressure.c#L253) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L361)
 
 ## 65500–65599
 

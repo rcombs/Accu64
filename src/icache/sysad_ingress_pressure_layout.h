@@ -1,0 +1,26 @@
+#ifndef ACCU64_SYSAD_INGRESS_PRESSURE_LAYOUT_H
+#define ACCU64_SYSAD_INGRESS_PRESSURE_LAYOUT_H
+
+#define SIP_CODE       0x80216000
+#define SIP_LEAD       224
+#define SIP_GAP        24
+#define SIP_SLOTS      (4 * SIP_GAP + 1)
+#define SIP_RI_AGE     384
+
+#define SIP_ORIGIN     0
+#define SIP_PHASE      4
+#define SIP_RUNWAY     8
+#define SIP_LENGTH     12
+#define SIP_BANK       16
+#define SIP_OFFER      32
+#define SIP_STAMP      40
+#define SIP_VALUE      64
+#define SIP_DRAIN      68
+#define SIP_TAGS       72
+
+#define SIP_DMEM       0xa4000a00
+#define SIP_RAM        0xa01b0a00
+#define SIP_WORD       0x2468acf1
+#define SIP_MI_VERSION 0xa4300004
+
+#endif
