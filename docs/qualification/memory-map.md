@@ -3668,6 +3668,59 @@ The addressed request SHA-256 is
 The exact ROMs, linked layout, results and native manifests are under
 `Accu64Validation/runs/dram-register-return-gaps-dde92e11b570-scoped/`.
 
+### MRP1 paired register spacing and lane selection
+
+Both reciprocal [#2504 MRP1 scopes](../memory-map.md#paired-register-spacing-and-word-lane-selection)
+pass 828 visits each. The two Count cuts agree by issuer, spacing,
+arm, and phase. The gated MODE pair adds 33 Count on both SP
+issuers at either spacing. Each single read adds 16 or 17 Count
+according to the release phase. The interaction is consequently +1
+or −1 Count at the captured resolution. It supplies no finer grant
+timestamp. The six added slots cost 90 Count on either SP issuer
+and 3 Count when cached.
+
+| Issuer | Pair spacing in slots | MODE pair | Gated local pair | Ungated local pair | Sham |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DMEM or IMEM | 0 | 393 | 390 | 387 | 360 |
+| DMEM or IMEM | 6 | 483 | 480 | 477 | 450 |
+| Cached | 0 | 46 | 41–42 | 40 | 12 |
+| Cached | 6 | 49 | 44–45 | 43 | 15 |
+
+The SP local surcharge stays at +3 Count when the second read
+moves independently. Earlier MRG1 reaches 387 Count when it moves
+the MI command away from each read instead. The new grade checks
+both the absolute first return and the signed second-cut contrast
+against the matched sham. The MRG1 grade now checks the corroborated
+SP pair totals. Cached MRG1 totals and the MRP1 MI restoration time
+remain diagnostic.
+
+At TYPE `0xb4190010`, LW and LWU have the same first and pair
+intervals within either gate state. LW returns upper word
+`0xffffffff`; LWU returns zero. LBU returns `0xb4` and `0x10`.
+LHU returns `0xb419` and `0x0010`. Each narrow read matches the
+word timing in its phase, including on the matched SP-local word.
+All six release phases, four resolved cached openings and both
+45/75-Count SP opening spacings are retained. The 28–31 Count
+BANK brackets overlap for every scored contrast. The SP internal
+sub-Count opening and individual receiver grants remain unresolved.
+
+Scorer replay rejects 24/24 missing-Count SP register pairs, 24/24
+pairs with the gated local surcharge removed, and 36/36 held first
+results shifted past the first cut per boot. It also rejects 72/72
+shortened TYPE LWU visits, 144/144 incorrect LWU extensions,
+72/72 zero-extended TYPE LW visits and 288/288 narrow lane swaps.
+Default retains 40 MRD1 and 28 MRG1 visits and adds 96 MRP1 visits.
+The reciprocal sweep spends over 292 ms between the first and last
+visits alone. The compact row takes 80.719 and 80.681 ms after the
+forward and reverse MRG1 runs respectively, including the USB dispatch.
+
+On the exact forward ROM, a887 and m886 preserve the lane values
+and the equal LW/LWU timing within each gate state. Both anticipate
+the SP register pair by one Count. The gated local excess is +1 on
+a887 and 0 on m886, against +3 on the console.
+
+[Scoped ROMs, reciprocal packets and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/dram-pair-turn-and-lanes-84b3f6c01c8e-scoped/README.md>)
+
 ## Manual RDRAM current and bit survival
 
 On-demand #1504 passed 252/252 arms on each of two independent
