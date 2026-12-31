@@ -28,9 +28,11 @@ enum { WITHIN, CROSS };
 enum { UNPROBED, COUNT_SHAM, REGISTER, PIO, PIO_STATUS, STATUS, CURSOR, FIRST, LAST, PIO_ALT, RAW_MI };
 enum { RACE, KNOWN_ORDER, BUSY_CONTROL, REJECT_CONTROL, RECOVERY_EARLY, RECOVERY_LATE };
 enum { DENSE_FORWARD = 4, DENSE_REVERSE, DENSE_VERSION = 4 };
+enum { RETURN_FORWARD = 6, RETURN_REVERSE, RETURN_VERSION = 5, COMPACT_LEGACY_ROWS = 8 };
 enum {
     BAD_SETUP = 1, BAD_CLOCK = 2, BAD_IO = 4, BAD_PAYLOAD = 8,
     BAD_RESTORE = 16, BAD_ACK = 32, BAD_OVERLAP = 64, BAD_RECOVERY = 128,
+    BAD_LATENCY = 256,
 };
 #define GUARD UINT32_C(0x29a4ec70)
 #define OLD UINT32_C(0x621d930b)
@@ -171,14 +173,20 @@ static void restore(void)
         p->flags |= BAD_RESTORE;
 }
 
+static void score_return(struct accu_result *result, struct packet *p);
+
 static void capture(struct accu_result *result)
 {
     struct packet *const p = &PACKET;
     p->elapsed = TICKS_READ() - p->elapsed;
     if (result->kind == ACCU_FAULT && p->count)
         p->rows[p->count - 1].c = STATE;
-    else if (result->kind != ACCU_SKIPPED)
+    else if (result->kind != ACCU_SKIPPED) {
         accu_exact(result, p->flags, 0);
+        if (p->version == RETURN_VERSION && p->expected && p->count == p->expected &&
+            !(p->flags & (BAD_SETUP | BAD_CLOCK | BAD_RESTORE)))
+            score_return(result, p);
+    }
     accu_probe_capture(ID, p, offsetof(struct packet, rows) + p->count * sizeof *p->rows);
 }
 
@@ -211,7 +219,7 @@ static struct clock schedule(const struct plan *q, const struct packet *p, unsig
                           .op = op, .active = q->active, .cart = p->dma_source[q->geometry]};
 }
 
-static unsigned verify(struct row *r, const struct packet *p)
+static unsigned verify(struct row *r, const struct packet *p, bool exact)
 {
     const struct plan *const q = &r->plan;
     const struct clock *const c = &r->c;
@@ -226,7 +234,7 @@ static unsigned verify(struct row *r, const struct packet *p)
         const int32_t age = c->open[2] - (q->age < 0 ? c->ri.hi + PBC_LEAD : c->offer[2]);
         const uint32_t duration = c->close[0] - c->open[2];
         if (!triplet(c->open) || !triplet(c->close) || duration > 2300 ||
-            (p->version != DENSE_VERSION && (age < q->age || age > q->age + 90)))
+            (!exact && (age < q->age || age > q->age + 90)))
             flags |= BAD_CLOCK;
         const uint32_t open_word = q->kind == FIRST ? c->cart : c->cart + PBC_BYTES - 4;
         if (((q->kind == FIRST || q->kind == LAST) && c->value != OLD && c->value != pattern(open_word, p->asset)) ||
@@ -296,7 +304,7 @@ static unsigned verify_dense(const struct row *r, const struct packet *p)
     return flags;
 }
 
-static bool visit(const struct plan *plan, unsigned reverse, unsigned phase)
+static bool visit(const struct plan *plan, unsigned reverse, unsigned phase, bool exact)
 {
     struct packet *const p = &PACKET;
     struct row *const r = &p->rows[p->count++];
@@ -324,7 +332,7 @@ static bool visit(const struct plan *plan, unsigned reverse, unsigned phase)
     r->terminal.hi = TICKS_READ();
     r->beam_after = vi[4];
     r->ri_after = ri[0];
-    if (p->version == DENSE_VERSION)
+    if (exact)
         r->c.dense.domain = read_domain();
     if (drained)
         acknowledge(r->pi_status);
@@ -340,8 +348,8 @@ static bool visit(const struct plan *plan, unsigned reverse, unsigned phase)
             r->mismatches += value != (plan->active ? pattern(r->c.cart + i * 4, p->asset) : OLD);
         }
     }
-    r->flags = verify(r, p);
-    if (p->version == DENSE_VERSION)
+    r->flags = verify(r, p, exact);
+    if (exact)
         r->flags |= verify_dense(r, p);
     p->flags |= r->flags;
     return drained && r->c.done;
@@ -412,6 +420,7 @@ static unsigned cases(struct plan *plan)
 }
 
 #include "pi_pbus_recovery.inc"
+#include "pi_pbus_return.inc"
 
 static void pi_pbus_collision(struct accu_result *result)
 {
@@ -429,7 +438,8 @@ static void pi_pbus_collision(struct accu_result *result)
     p->magic = MAGIC;
     p->profile = accu_test_argument();
     const bool dense = p->profile == DENSE_FORWARD || p->profile == DENSE_REVERSE;
-    p->version = dense ? DENSE_VERSION : 2;
+    const bool returns = p->profile == RETURN_FORWARD || p->profile == RETURN_REVERSE;
+    p->version = dense ? DENSE_VERSION : returns || !p->profile ? RETURN_VERSION : 2;
     p->stride = sizeof *p->rows;
     p->code = (uintptr_t)CODE;
     p->source_pc = p->code + 4 * (pbc_source - pbc_start);
@@ -477,7 +487,9 @@ static void pi_pbus_collision(struct accu_result *result)
     data_cache_hit_writeback_invalidate((void *)(0x80000000u | (DEST - 16)), ACCU_pbc_payload_BYTES);
     accu_install_code(CODE, pbc_start, 4 * (pbc_end - pbc_start));
 
-    if (dense) {
+    if (returns) {
+        return_sweep(p, false);
+    } else if (dense) {
         dense_recovery(p);
     } else if (p->profile == ACCU_RECIPROCAL_FORWARD || p->profile == ACCU_RECIPROCAL_REVERSE) {
         struct plan plan[MAX_CASES];
@@ -491,7 +503,7 @@ static void pi_pbus_collision(struct accu_result *result)
         for (unsigned pass = 0; pass < 2 && running; ++pass) {
             const unsigned reverse = pass ^ (p->profile == ACCU_RECIPROCAL_REVERSE);
             for (unsigned i = 0; i < n && running; ++i)
-                running = visit(&plan[reverse ? n - 1 - i : i], reverse, 3 * pass);
+                running = visit(&plan[reverse ? n - 1 - i : i], reverse, 3 * pass, false);
         }
     } else {
         static const struct plan compact[] = {
@@ -504,10 +516,13 @@ static void pi_pbus_collision(struct accu_result *result)
             {CROSS, LIVE_DMA, PIO_STATUS, RACE, 640},
             {CROSS, LIVE_DMA, PIO, KNOWN_ORDER, 2240},
         };
+        _Static_assert(sizeof compact / sizeof *compact == COMPACT_LEGACY_ROWS, "Stable PBC1 compact packet prefix");
         p->expected = sizeof compact / sizeof *compact;
         bool running = true;
         for (unsigned i = 0; i < p->expected && running; ++i)
-            running = visit(&compact[i], i & 1, 3 * (i & 1));
+            running = visit(&compact[i], i & 1, 3 * (i & 1), false);
+        if (running && !p->profile)
+            return_sweep(p, true);
     }
     if (p->count != p->expected)
         p->flags |= BAD_CLOCK;

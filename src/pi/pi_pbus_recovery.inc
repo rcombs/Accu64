@@ -58,17 +58,24 @@ static bool dense_take(struct packet *p, const struct plan *plan, unsigned rever
         return false;
     }
     ++p->expected;
-    return visit(plan, reverse, phase);
+    return visit(plan, reverse, phase, true);
+}
+
+static bool enable_dense(struct packet *p)
+{
+    if (!dense_tags(p) || read_domain() != DENSE_DOMAIN) {
+        p->flags |= BAD_SETUP;
+        return false;
+    }
+    dense_branch(pbc_offer_gate, pbc_dense_offer);
+    dense_branch(pbc_probe_gate, pbc_dense_probe);
+    return true;
 }
 
 static void dense_recovery(struct packet *p)
 {
-    if (!dense_tags(p) || read_domain() != DENSE_DOMAIN) {
-        p->flags |= BAD_SETUP;
+    if (!enable_dense(p))
         return;
-    }
-    dense_branch(pbc_offer_gate, pbc_dense_offer);
-    dense_branch(pbc_probe_gate, pbc_dense_probe);
 
     const bool reverse = p->profile == DENSE_REVERSE;
     static const unsigned visitors[] = {PIO, PIO_ALT, REGISTER, CURSOR, LAST, RAW_MI, STATUS};
@@ -140,6 +147,7 @@ static void dense_recovery(struct packet *p)
 static const struct accu_parameter_range pbc_parameters[] = {
     {ACCU_RECIPROCAL_FORWARD, ACCU_RECIPROCAL_COMPACT, 1, "Forward, reverse, compact"},
     {DENSE_FORWARD, DENSE_REVERSE, 1, "Single-clock PIO recovery sweeps"},
+    {RETURN_FORWARD, RETURN_REVERSE, 1, "Phase-matched dependent PI return timing"},
 };
 static const struct accu_parameters pbc_schema = {
     .ranges = pbc_parameters, .range_count = sizeof pbc_parameters / sizeof *pbc_parameters,

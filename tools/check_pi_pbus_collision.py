@@ -25,7 +25,7 @@ geometry active kind known age reverse flags beam_before beam_after ri_after pi_
 pi_dram mi ack_status ack_mi mismatches guards terminal_lo terminal_hi
 """.split()
 TAGGED_ROW = ROW[:-2] + ["primer_address", "primer_word"] + ROW[-2:]
-ROWS = {1: ROW, 2: TAGGED_ROW, 3: TAGGED_ROW, 4: TAGGED_ROW}
+ROWS = {1: ROW, 2: TAGGED_ROW, 3: TAGGED_ROW, 4: TAGGED_ROW, 5: TAGGED_ROW}
 CLOCK = """
 origin phase age target op active cart ri_lo ri_hi bank setup_lo setup_hi
 offer_a offer_b offer_c offer_close open_a open_b open_c close_a close_b close_c value
@@ -38,6 +38,8 @@ PIO_KINDS = ("pio", "pio-status", "pio-alt")
 GEOMETRY = ("within-page", "cross-page")
 OLD = 0x621D930B
 DENSE_VISITS = {3: 668, 4: 740}
+RETURN_VISITS = {0: 248, 6: 276, 7: 276}
+COMPACT_LEGACY_ROWS = 8
 RECOVERY_FLANKS = (4, 5)
 BAD_RECOVERY = 128
 
@@ -113,7 +115,8 @@ def decode(raw):
                 row["cpu_clocks"] = 2 * signed(c["close_a"] - c["open_c"]) + close_half - open_half
             if c["op"] == 3:
                 row["post_pio_aperture"] = relative(c["status_lo"], c["status_hi"], offer)
-            if head["version"] in DENSE_VISITS:
+            if (head["version"] in DENSE_VISITS or
+                    head["version"] == 5 and (head["profile"] or len(rows) >= COMPACT_LEGACY_ROWS)):
                 row["timing"] = dense_timing(row)
         if row["visit"] in PIO_KINDS:
             row["alias_addresses"] = [addr for addr in range(c["cart"], c["cart"] + head["bytes"] - 2, 2)
@@ -282,6 +285,43 @@ def dense_phase_pairs(rows):
     return result
 
 
+def return_comparisons(rows):
+    cells = defaultdict(dict)
+    for row in rows:
+        if "timing" in row and "load" in row["timing"]:
+            key = row["geometry"], row["active"], row["c"]["phase"], row["age"]
+            cells[key][row["visit"]] = row
+    result = []
+    for key, cell in cells.items():
+        control = cell.get("register")
+        if control is None:
+            continue
+        for name, row in cell.items():
+            if row is control:
+                continue
+            result.append(dict(
+                key=key, visit=name, matched=matched_visitor(row, control),
+                opening=row["timing"]["load"][0], close=row["timing"]["load"][1],
+                clocks=row["cpu_clocks"], register_clocks=control["cpu_clocks"],
+                signed_clocks=row["cpu_clocks"] - control["cpu_clocks"],
+                value=row["c"]["value"], pi_error=row["pi_error"], flags=row["flags"],
+            ))
+    return result
+
+
+def return_phases(rows):
+    groups = defaultdict(dict)
+    for row in rows:
+        if "timing" not in row or row["visit"] != "last":
+            continue
+        geometry, phase = row["geometry"], row["c"]["phase"]
+        relative_age = row["age"] - ((2529, 2647)[geometry] + phase)
+        if relative_age in (-9, -6, -3):
+            groups[geometry, phase][relative_age] = dict(value=row["value_class"], load=row["timing"]["load"])
+    return [dict(geometry=GEOMETRY[geometry], phase=phase, last_word=markers)
+            for (geometry, phase), markers in sorted(groups.items())]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -295,11 +335,15 @@ def main():
     if head["version"] in DENSE_VISITS:
         data["dense"] = dense_comparisons(rows, head["bytes"])
         data["phase_pairs"] = dense_phase_pairs(rows)
+    elif head["version"] == 5:
+        data["returns"] = return_comparisons(rows)
+        data["publication_phases"] = return_phases(rows)
     else:
         data.update(comparisons=comparisons(rows), publication=publication(rows))
     print(json.dumps(data, indent=2))
     if args.check and (head["flags"] or head["count"] != head["expected"] or not rows or
                        (head["version"] in DENSE_VISITS and head["count"] != DENSE_VISITS[head["version"]]) or
+                       (head["version"] == 5 and head["count"] != RETURN_VISITS.get(head["profile"])) or
                        any(r["flags"] or not r["c"]["done"] for r in rows)):
         parser.exit(1, "PBC1 did not pass the guest checks\n")
 

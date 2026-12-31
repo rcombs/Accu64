@@ -3866,6 +3866,37 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pbc1-recovery.z64 4034 4
 python3 -B tools/check_pi_pbus_collision.py mailbox.bin --check
 ```
 
+#### PBC1 dependent return timing
+
+Selectors `06` and `07` use the same worker and both primers at
+early rejection, around the final competing packet, after drain and
+with DMA parked. The visitor uses a fixed cart LW and a dependent OR.
+The measured interval starts at the last opening Count stamp, three
+CPU clocks before the LW, and ends at the first closing stamp after
+the dependent use and branch delay slot. The two triplets resolve the
+Count halves. This defines the CPU-clock aperture used in the grade.
+
+Separate MI_VERSION visits use the same opening, offer phase and
+overlapping RI BANK bracket. The ROM checks the absolute return and
+the signed difference against this peer. It checks tag and PI_ERROR
+independently, with explicit early-rejected, parked and post-drain
+controls. At the transition it grades the duration for the response
+observed and retains the response class. Three independent RDRAM
+last-word visits bracket publication and identify the phase of the
+final packet. The middle word distinguishes the two openings whose
+publication times differ by three CPU clocks. Each phase selects one
+exact timing expectation.
+
+The compact Default row appends a shorter timing schedule to the
+existing eight functional visits and retains the phase witness,
+both geometries, both Count halves and the late and parked controls.
+The original selectors `01`–`05` keep their separate grades.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pbc1-return.z64 4034 6
+python3 -B tools/check_pi_pbus_collision.py --check mailbox.bin
+```
+
 #### PRD1 PI short final drain across a refresh edge
 
 **#2513** reuses [PIB1](#pib1-pi-staging-boundary-at-fixed-cartridge-page-count)'s
