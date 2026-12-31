@@ -10265,6 +10265,68 @@ Mupen64Plus bundle rejected 240, 480 and 486. At the phase-zero
 same-row slot-56 endpoint, ares already reported clear at tap 23.
 The installed Mupen64Plus still reported busy at tap 24.
 
+## SDR1 SP post publication by DMA direction
+
+[#4106](../cpu.md#sp-post-publication-with-dma-in-either-direction)
+uses the SDP1 offer and post PCs on the original NTSC Expansion
+Pak console. The guarded DPC Count origin and both timestamp
+triplets resolve each opening residue. A rising RI BANK bracket
+qualifies the opening at the requested cached runway. The first
+slot has the SDP1 offer-age bracket of runway plus 12–18 CPU
+clocks. The terminal SP and DRAM cursors, every transfer word,
+and the SP and RAM guard windows qualify the programmed direction.
+The separate BUSY visits issue only the status load at the
+selected cut.
+
+| Transfer | First changed plain-pair runway | All plain and gap pairs publish both | Last BUSY at first slot | Last BUSY at third slot | First RAM-gap pair by residue |
+| --- | ---: | ---: | --- | --- | --- |
+| RAM→SP, 320 bytes | 76 | 84 | 82, 82, 82 | 80, 80, 80 | 40, 40, 40 |
+| SP→RAM, 320 bytes | 56 | 64 | 62, 64, 62 | 60, 60, 62 | 34, 34, 34 |
+| RAM→SP, 512 bytes | 116 | 124 | 122, 124, 122 | 120, 120, 122 | 68, 68, 70 |
+| SP→RAM, 512 bytes | 96 | 104 | 102, 102, 102 | 100, 100, 100 | 62, 60, 62 |
+
+Early in a live transfer every DD, DI, ID and II pair publishes
+the second data at the second address, in both directions.
+Every single-post control publishes its word. At a 56-clock
+runway the 320-byte outward transfer reaches address/data mixing
+while the 512-byte outward transfer still has the original
+last-write-only behavior. The long transfer moves the first
+publication change 40 clocks later, and changing direction
+moves that change 20 clocks earlier. The phase-resolved post
+and BUSY maps account for the observed differences between
+the configurations around their own release edges.
+
+An intervening RAM store changes publication from last-only
+to both words earlier than the plain or NOP-gap release.
+The RAM-store threshold also moves with the direction and
+length. This behavior occurs even when the DMA is reading
+SP memory and writing RDRAM. The comparison constrains
+publication during shared SP DMA activity. It leaves the
+internal queue or latch location unresolved.
+
+The 234-visit Default scope rejects the publish-both model
+on 132 visits, including 16 early outward pairs when the
+counterexample is limited to that window. Pairing the short
+release aperture with a long transfer fails 57 visits.
+Borrowing the inward map for outward DMA fails 53. Erasing
+the IMEM neighbor update and the RAM-gap effect each fails
+10 visits. The payload and guard checks reject corruption in
+each of the 220 active Default transfers.
+
+The 320-byte configurations each passed 1,134 visits per
+order. The 512-byte configurations each passed 1,140. The
+reciprocal visits match in clocks, status and data, and the
+234 compact visits match the full-sweep controls. The unselected
+Default path passed in 188.401 and 195.669 ms on two console
+boots. The existing #4103 `0/1/4` and #4098–#4100 SIP1
+holdouts reproduced their archived timing and word checks.
+
+Both native bundles from the request reproduce the archived
+#4103 control packet byte for byte. On the new Default scope,
+ares `433518f8` and Mupen64Plus `29e1d250` each fail 132
+post results. They also miss nine and five outward BUSY taps,
+respectively, with the transferred words and guards correct.
+
 ## MRR1 MI local read reply cadence
 
 [#4089–#4091 MRR1](../cpu.md#mi-local-read-reply-cadence)
