@@ -254,10 +254,8 @@ static void visit(struct packet *p, unsigned s, unsigned width, unsigned depth, 
         t[0] - r->offer[1] > 160 || t[5] - b[0] > 800)
         r->flags |= BAD_OPEN;
     else
-        r->phase = accu_count_phase_unwrap(2 * ((t[2] - p->origin) % 3) + t[1] - t[0] - 1,
-                                          t[2], p->origin) % PHASES;
-    const unsigned expected_phase = accu_count_phase_unwrap(phase + schedule->lead + 2,
-                                                             t[2], p->origin) % PHASES;
+        r->phase = accu_count_phase_elapsed(t[2], p->origin, t[1] - t[0] - 1);
+    const unsigned expected_phase = (phase + schedule->lead + 2) % PHASES;
     if (r->phase != expected_phase)
         r->flags |= BAD_OPEN;
     if (LIVE.bad_tags)

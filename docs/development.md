@@ -1030,7 +1030,9 @@ stamp modulo three or six can still rotate the device phase by two CPU
 clocks. For a cohort shorter than one free-running Count lap, use the
 same Count origin for each phase gate and for the grade. The shared
 assembly Count phase gate accepts an origin, and `accu_count_phase_unwrap` in
-`src/cpu/count_phase.h` applies the carry to raw phase stamps. Compare the
+`src/cpu/count_phase.h` applies the carry to phase labels reduced from raw
+Count. For an origin-relative gate, use `accu_count_phase_elapsed` to reduce
+the unsigned difference, which already accounts for rollover. Compare the
 controls with Count near rollover when pairing visits by phase.
 
 For paired grades, compare visits that satisfy the same qualified phase

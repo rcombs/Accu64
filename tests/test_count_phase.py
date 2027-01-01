@@ -44,6 +44,8 @@ class CountPhaseTests(unittest.TestCase):
                     phase = (2 * ticks + half) % 6
                     program += (f'if(accu_count_phase_relative(accu_count_phase_unwrap({raw}u,'
                                 f'{stamp}u,{origin}u),{origin}u)!={phase}u)return 2;\n')
+                    program += (f'if(accu_count_phase_elapsed({stamp}u,{origin}u,{half}u)'
+                                f'!={phase}u)return 3;\n')
         program += 'return 0;}\n'
         with TemporaryDirectory() as d:
             p = Path(d);(p/'phase.c').write_text(program)

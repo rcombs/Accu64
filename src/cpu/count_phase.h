@@ -17,6 +17,13 @@ static inline unsigned accu_count_phase_relative(unsigned phase, uint32_t origin
     return (phase + 6u - 2u * (origin % 3u)) % 6u;
 }
 
+/* A gate based on Count - origin has already accounted for rollover in
+ * the unsigned difference. Reduce that elapsed Count directly. */
+static inline unsigned accu_count_phase_elapsed(uint32_t stamp, uint32_t origin, unsigned half)
+{
+    return 2u * ((stamp - origin) % 3u) + half;
+}
+
 /* Count reads spaced 3/5 CPU cycles before the window and 3/3 afterward.
  * Unsigned differences handle Count wrap. Reject inconsistent timestamp
  * spacing instead of manufacturing a sub-Count measurement. */

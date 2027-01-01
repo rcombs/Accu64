@@ -205,9 +205,8 @@ static void sig_check_open(struct sig_row *r, unsigned origin, bool primed)
         t[2] - s->offer[1] != age || t[5] - b[0] > 800)
         s->flags |= BAD_OPEN;
     else
-        s->phase = accu_count_phase_unwrap(2 * ((t[2] - origin) % 3) + half,
-                                           t[2], origin) % PHASES;
-    if (s->phase != accu_count_phase_unwrap(s->requested_phase + runway + 2, t[2], origin) % PHASES)
+        s->phase = accu_count_phase_elapsed(t[2], origin, half);
+    if (s->phase != (s->requested_phase + runway + 2) % PHASES)
         s->flags |= BAD_OPEN;
     if (LIVE.bad_tags)
         s->flags |= BAD_CACHE;
