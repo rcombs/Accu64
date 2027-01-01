@@ -3476,6 +3476,37 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sif1.z64 4118 1
 python3 -B tools/decode_sp_issue_floor.py sif1/mailbox.bin
 ```
 
+### SP continuation timing across a source page
+
+SRE1 (#4120) compares CRW1's original source at `0x246010` with
+aligned sources at `0x246700` and `0x246780`. Every first packet
+fits within the same 2 KiB page. At the last source, a continued
+descriptor places the second packet at `0x246800`. Both aligned
+visits read the same word from the first page before the existing
+clean CPU RAM primer. The 128-byte terminal visit controls
+the effect of moving the source address.
+
+The ordered read uses CRW1's fixed A and RAM store slots and moves
+either SP_STATUS or stopped VI_V_INTR through warmed slots. The
+source crossing adds 7–8 CPU clocks to the adjacent continued
+returns. The 136- and 144-byte cuts agree at every matched spacing.
+Both aligned sources already report idle in the adjacent ordered
+SP_STATUS observation.
+
+A second sweep reads SP_STATUS without the A and RAM stores and
+varies the runway after the DMA offer. With a short continuation,
+the crossing delays first idle by 7–8 CPU clocks. The earlier
+status-only timing interval is identical for the two aligned
+sources. The ROM checks the exact clock and BUSY predictions
+independently, alongside the source primer, transfer contents and
+terminal cursors.
+
+Default samples the early delay, original BUSY split, and
+aligned-source controls. Selectors 1 through 12 sweep the ordered
+returns, and 13 through 18 sweep the status-only openings. Adjacent
+selector pairs use reciprocal order. See the
+[qualification record](qualification/cpu.md#sre1-sp-successor-restart).
+
 ### Which SP write survives a DMA overlap
 
 **SDP1 #4103** uses SIP1's cached offer and 320-byte DMA into
