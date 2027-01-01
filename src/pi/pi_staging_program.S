@@ -156,6 +156,7 @@ accu_pi_stage_rise_end:
     .balign 32
     .globl pbd_runner, pbd_offer, pbd_poll, pbd_cause_tap, pbd_cursor_tap
     .globl pcs_warm_end, pcs_before_prime, pcs_anchor
+    .globl pcs_prime_branch
     .globl pbd_launch_phase
     .globl pbp_after_offer
     .globl pbd_save
@@ -332,6 +333,7 @@ pcs_anchor:
     subu    $t7,$t7,$t6
     bltz    $t7,10b
      nop
+pcs_prime_branch:
     b       .Lpcs_prime
      lw     $s7,16($t0)
     .org pbd_runner + PCS_CODE_BYTES

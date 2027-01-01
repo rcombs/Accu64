@@ -69,18 +69,19 @@ static unsigned smd_inspect(struct smd_packet *p, struct pds_row *row, unsigned 
     return r->flags;
 }
 
-static unsigned smd_visit(struct smd_packet *p, struct pds_row *row, unsigned irq_age, uint32_t hash)
+static unsigned smd_visit_phase(struct smd_packet *p, struct pds_row *row, unsigned instruction,
+                                uint32_t address, uint32_t reference, unsigned residue,
+                                unsigned irq_age, uint32_t hash)
 {
     uint32_t now = TICKS_READ();
     while (now >= UINT32_MAX - 0x20000u)
         now = TICKS_READ();
-    const unsigned phase = (2 * p->origin + 6 - 2 * (now < p->header.elapsed)) % 6;
+    const unsigned phase = (2 * p->origin + residue + 6 - 2 * (now < p->header.elapsed)) % 6;
     struct pbp_row *const r = &row->base;
-    const unsigned port = r->observer;
-    const unsigned instruction = port == SMD_DRY ? PDS_DRY : port == SMD_CAUSE ? PDS_CAUSE : PDS_MI;
-    const uint32_t address = port == SMD_LAST ? smd_addresses[SMD_FIRST] + r->bytes - 4
-                                            : port == SMD_CAUSE ? 0 : smd_addresses[port];
-    pds_install(instruction, row->active, 0, phase, irq_age);
+    if (reference)
+        pds_install_ram_reference(instruction, row->active, phase, irq_age, reference);
+    else
+        pds_install(instruction, row->active, 0, phase, irq_age);
     if (!pbp_prepare_source(r, p->header.source))
         return BAD_SETUP;
     row->beam_before = vi[4];
@@ -94,10 +95,10 @@ static unsigned smd_visit(struct smd_packet *p, struct pds_row *row, unsigned ir
     return smd_inspect(p, row, phase, hash);
 }
 
-static bool smd_setup(struct smd_packet *p, unsigned profile)
+static bool smd_setup(struct smd_packet *p, unsigned profile, uint32_t magic)
 {
     struct pds_packet *const cal = &PDS_PACKET;
-    if (!pbd_setup(&p->header, TICKS_READ(), profile, SMD_MAGIC, 2, sizeof(struct pds_row), 0, 0) ||
+    if (!pbd_setup(&p->header, TICKS_READ(), profile, magic, 2, sizeof(struct pds_row), 0, 0) ||
         pds_end - pds_dispatch > (PDS_CODE_LIMIT - PCS_CODE_BYTES) / 4)
         return false;
 
@@ -164,7 +165,10 @@ static bool smd_arm(struct smd_packet *p, unsigned group, unsigned opening, unsi
     *row = (struct pds_row){.base = {.visit = group, .bytes = smd_extents[group].bytes,
                                     .observer = port, .age = pbp_ages[0]},
                             .pad = opening - 13, .active = active};
-    row->base.flags = smd_visit(p, row, irq_age, hash);
+    const unsigned instruction = port == SMD_DRY ? PDS_DRY : port == SMD_CAUSE ? PDS_CAUSE : PDS_MI;
+    const uint32_t address = port == SMD_LAST ? smd_addresses[SMD_FIRST] + row->base.bytes - 4
+                                            : port == SMD_CAUSE ? 0 : smd_addresses[port];
+    row->base.flags = smd_visit_phase(p, row, instruction, address, 0, 0, irq_age, hash);
     p->header.flags |= row->base.flags;
     return !(row->base.flags & (BAD_SETUP | BAD_IRQ | BAD_ACK));
 }
@@ -314,7 +318,7 @@ static void smd_test(struct accu_result *result)
 
     struct smd_packet *const p = &SMD_PACKET;
     const unsigned profile = accu_test_argument();
-    const bool ready = smd_setup(p, profile);
+    const bool ready = smd_setup(p, profile, SMD_MAGIC);
     accu_after_cleanup(smd_capture);
     if (!ready || profile > 6) {
         p->header.flags |= BAD_SETUP;

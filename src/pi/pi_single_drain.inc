@@ -29,6 +29,7 @@ struct pds_row {
         struct { uint32_t pub_age, pub_word; };
         struct { uint32_t pulse_width, completion_gate; };
         struct { uint32_t observer_tag_before, observer_tag_after; };
+        uint32_t launch_residue;
     };
 };
 struct pds_packet {
@@ -44,6 +45,8 @@ _Static_assert(sizeof(struct pds_row) == 192 && offsetof(struct pds_packet, rows
 extern const uint32_t pds_dispatch[], pds_read[], pds_idle[], pds_cause[], pds_save_jump[], pds_done[], pds_end[];
 extern const uint32_t pds_publish_select[], pds_publish_age[], pbd_launch_phase[];
 extern const uint32_t pds_completion_age[];
+extern const uint32_t pcs_prime_branch[], ppr_prime_resume[];
+extern const uint32_t pds_prime_other[], pds_prime_other_lo[], pds_prime_resume[], pds_clear_prime[], pds_ref_end[];
 #define PDS_OFFSET(symbol) (PCS_CODE_BYTES / 4 + ((symbol) - pds_dispatch))
 
 static uint32_t pds_branch(unsigned from, unsigned to)
@@ -83,6 +86,21 @@ static void pds_install(unsigned port, bool active, unsigned pub_age, unsigned p
     uint32_t image[PDS_CODE_LIMIT / 4];
     const size_t bytes = pds_image(image, port, active, pub_age, phase, irq_age);
     accu_install_code(CODE, image, bytes);
+}
+
+static void pds_install_ram_reference(unsigned port, bool active, unsigned phase, unsigned irq_age, uint32_t address)
+{
+    uint32_t image[PDS_CODE_LIMIT / 4];
+    const size_t base = pds_image(image, port, active, 0, phase, irq_age);
+    const size_t extra = 4 * (pds_ref_end - pds_end);
+    memcpy(image + base / 4, pds_end, extra);
+    image[pcs_warm_end - pbd_runner] = (*pcs_warm_end & 0xffff0000) | (base + extra);
+    image[pcs_prime_branch - pbd_runner] = pds_branch(pcs_prime_branch - pbd_runner, PDS_OFFSET(pds_prime_other));
+    image[PDS_OFFSET(pds_prime_other)] |= address >> 16;
+    image[PDS_OFFSET(pds_prime_other_lo)] |= address & 0xffffu;
+    image[PDS_OFFSET(pds_prime_resume)] = pds_branch(PDS_OFFSET(pds_prime_resume), ppr_prime_resume - pbd_runner);
+    image[PDS_OFFSET(pds_clear_prime)] = 0;
+    accu_install_code(CODE, image, base + extra);
 }
 
 static uint32_t pds_reference(void)

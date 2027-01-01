@@ -31,6 +31,7 @@
     .balign 32
     .globl pds_dispatch,pds_read,pds_idle,pds_cause,pds_save_jump,pds_end
     .globl pds_publish_select,pds_publish_age,pds_done,pds_completion_age
+    .globl pds_prime_other,pds_prime_other_lo,pds_prime_resume,pds_clear_prime,pds_ref_end
 pds_dispatch:
     srl     $t0,$s1,1
     andi    $t1,$s1,1
@@ -53,6 +54,7 @@ pds_read:
     move    $v0,$zero
     move    $a3,$zero
     move    $t2,$zero
+pds_clear_prime:
     move    $t8,$zero
     move    $t9,$zero
     move    $s2,$zero
@@ -99,3 +101,18 @@ pds_save_jump:
      nop
     .balign 32
 pds_end:
+
+    /* Optional read of the base-RAM control page before the existing
+       destination prime and the absolute WR_LEN phase gate. t8 retains
+       the dependent value until after the observation closes. */
+pds_prime_other:
+    lui     $t4,0
+pds_prime_other_lo:
+    ori     $t4,$t4,0
+    lw      $t8,0($t4)
+pds_prime_resume:
+    b       pds_prime_resume
+     or     $t8,$t8,$zero
+
+    .balign 32
+pds_ref_end:
