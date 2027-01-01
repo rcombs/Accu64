@@ -11765,3 +11765,38 @@ and a damaged DMA suffix. The total dependent return is an
 observation. The internal latch timing remains unresolved.
 
 [Scoped ROMs, original-console packets and production scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-io-full-cb0d40123504-scoped/README.md>)
+
+## IFX1 reciprocal SP DMA destination
+
+Both [#4127 reciprocal scopes](../cpu.md#reciprocal-dma-destination-for-sp-input-latch-release)
+passed 1,644 visits on independent original NTSC Expansion Pak direct
+SummerCart64 boots. The compact row passed 276 visits and took
+189.3 ms in an ordinary stock dispatch. All 312 retained #4122
+Default holdout visits matched their earlier checked witnesses.
+
+| DMA destination | DMEM post IO_FULL minus BUSY | IMEM post IO_FULL minus BUSY |
+| --- | --- | --- |
+| `0x0400` | 3/3/3 | 8/8/7 |
+| `0x1400` | 3/3/3 | 8/8/7 |
+
+The signed spacing differences use measured residues 0/1/2. At
+each corresponding residue A first survives one slot after the
+sampled IO_FULL fall. Both DMA destinations preserve the same
+seed-only and B-at-A apertures. The 136-byte clean conflict and
+256-byte holdout retain the destination invariance at their separate
+cuts. The longer status and post samples agree with the 21-slot
+shift at those cuts.
+
+The scorer replay rejects an IMEM-DMA bank-reversal prediction in
+6 compact visits and 56 per expanded traversal. It independently
+rejects 44 and 236 BUSY-copied-into-IO_FULL mutations, and 54 and 172
+unconditional B-at-its-address mutations. Opposite-bank DMA
+writes fail the unchanged-span guard. The scout's initial cursor
+readback assertion was replaced with independent staged-bank and
+terminal data checks because the public cursor retains the last
+completed descriptor before the new offer.
+
+The request SHA-256 is
+`f89b4909309e92bcec0a1290304a4dea422f7d8b03c054e725dcd5331b8e3c3c`.
+Exact ROMs, raw packets and scorer replay are in
+`Accu64Validation/runs/sp-io-full-reciprocal-destination-1c72861b562e-scoped/`.
