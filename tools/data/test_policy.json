@@ -1744,6 +1744,7 @@
     {"id": 2913, "name": "rdp.edge.fill-clip", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2914, "name": "rdp.edge.aa-clamp", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2915, "name": "rdp.edge.aa-wrap", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2917, "name": "cpu.watch.write-masks", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4000, "name": "vi.clock-drift (B to stop)", "flags": 273, "on_demand": true, "expansion": false, "observation": true, "signed_observation": true},
     {"id": 4001, "name": "cpu.dcache-visible-dirty-read-recovery (CPU clocks)", "flags": 16401, "on_demand": false, "expansion": true, "observation": false},
     {"id": 4002, "name": "ri.uncached-register-turn (CPU clocks)", "flags": 17, "on_demand": true, "expansion": false, "observation": false},
