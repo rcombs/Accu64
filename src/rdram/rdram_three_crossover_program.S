@@ -14,7 +14,7 @@
     .globl \prefix\()_pi,\prefix\()_owner,\prefix\()_read
     .globl \prefix\()_first_data,\prefix\()_start,\prefix\()_tap_half,\prefix\()_tap_data
     .globl \prefix\()_retire_age,\prefix\()_retire_half,\prefix\()_probe_age
-    .globl \prefix\()_first_gate,\prefix\()_owner_gate,\prefix\()_release_status
+    .globl \prefix\()_first_gate,\prefix\()_owner_gate,\prefix\()_release_status,\prefix\()_release_gate
     .endif
 \prefix\()_cpu:
     addiu   $sp,$sp,-80
@@ -188,6 +188,7 @@
     ori     $v1,$zero,0x00ad
     addu    $t5,$t5,$s5
     bal     \prefix\()_at
+\prefix\()_release_gate:
      nop
     mfc0    $t0,$9
     nop

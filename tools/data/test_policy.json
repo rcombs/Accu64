@@ -1859,6 +1859,7 @@
     {"id": 4137, "name": "pi.sp-memory-reply-at-drain", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 4138, "name": "pi.short-write-read-recovery (CPU clocks)", "flags": 17, "on_demand": false, "expansion": true, "observation": false},
     {"id": 4139, "name": "rcp.dp-local-vi-return", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4140, "name": "rcp.sp-clear-halt-during-dpc-train", "flags": 16400, "on_demand": false, "expansion": true, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

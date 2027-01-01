@@ -19,6 +19,7 @@ enum {
     DLK_DMEM = CGR_POST_SIGNAL + 1, DLK_QUIET = CGR_SIGNAL_TAP + 1, DLK_BEFORE,
     DLK_TRAIN_CURSOR, DLK_TRAIN_DRY,
 };
+enum { DLK_CAUSE = DLK_DMEM + 1 };
 enum dlk_train_origin { DLK_TRAIN_CPU, DLK_TRAIN_CPU_LATE, DLK_TRAIN_SP, DLK_TRAIN_SP_EARLY };
 struct dlk_train_phase { int16_t release_offset; uint8_t end_slot; };
 static const struct dlk_train_phase dlk_train_phases[] = {
@@ -69,7 +70,7 @@ struct crb_packet {
 };
 struct crb_scope {
     unsigned id, magic, last_profile;
-    bool shift_rsp, owner_phase, dmem_operand;
+    bool shift_rsp, owner_phase, dmem_operand, halt_sweep;
     const struct crb_owner_window *windows;
     void (*schedule)(struct crb_packet *);
     void (*report)(struct accu_result *, struct crb_packet *);
@@ -81,7 +82,7 @@ _Static_assert(sizeof(struct crb_row) == 172 && sizeof CRB_PACKET <= ACCU_probe_
 extern const uint32_t accu_tc_first_data[], accu_tc_start[], accu_tc_tap_half[], accu_tc_tap_data[];
 extern const uint32_t accu_tc_retire_age[], accu_tc_retire_half[], accu_tc_probe_age[];
 extern const uint32_t accu_tc_first_gate[], accu_tc_owner_gate[];
-extern const uint32_t accu_tc_release_status[];
+extern const uint32_t accu_tc_release_status[], accu_tc_release_gate[];
 
 static void crb_opcode(const uint32_t *site, uint32_t word)
 {
@@ -232,7 +233,7 @@ static unsigned crb_grade(const struct crb_row *r, unsigned end, bool legacy)
     };
     const uint32_t sp_data = k->dma ? SP_HIGH : GUARD;
     unsigned flags = 0;
-    if (r->time.cpu_word != word[k->command] || r->compare != compare)
+    if ((k->command != DLK_CAUSE && r->time.cpu_word != word[k->command]) || r->compare != compare)
         flags |= BAD_WORD;
     if ((k->observer == CRB_WORD && r->local != GUARD && r->local != sp_data) ||
         ((k->observer == CRB_BUSY || k->observer == CGR_SIGNAL_TAP) &&
@@ -325,9 +326,14 @@ static void crb_visit(const struct crb_packet *p, struct crb_row *r, const struc
     const uint32_t end = OWNER_LIST + window->bytes;
     const bool train = dlk_train_observer(k);
     const bool rsp_end = train && dlk_train_phases[k->delay].end_slot;
-    const unsigned release_age = TC_SP_RELEASE + (train ? dlk_train_phases[k->delay].release_offset : k->release_shift);
+    const int release_clock = (int8_t)k->release_shift;
+    const unsigned release_first = scope->halt_sweep ? (unsigned)release_clock & 1 : 0;
+    const int release_offset = scope->halt_sweep ? (release_clock + (int)release_first) / 2 :
+                               train ? dlk_train_phases[k->delay].release_offset : k->release_shift;
+    const unsigned release_age = TC_SP_RELEASE + release_offset;
     const unsigned owner_age = rsp_end ? DLK_TRAIN_PARKED_GATE : window->age;
-    const unsigned front_age = train ? DLK_TRAIN_FRONT : CRB_FRONT;
+    const bool cause_sample = k->command == DLK_CAUSE;
+    const unsigned front_age = cause_sample ? release_age + 40 : train ? DLK_TRAIN_FRONT : CRB_FRONT;
     const uint32_t source = PAGE_A + SP_WORD;
     const bool post = k->command == CRB_POST_VI || k->command == CGR_POST_SIGNAL;
     const unsigned data = k->command == CGR_POST_SIGNAL ? SP_WSTATUS_SET_SIG2 : CRB_VI_POST;
@@ -368,8 +374,11 @@ static void crb_visit(const struct crb_packet *p, struct crb_row *r, const struc
     crb_opcode(accu_tc_tap_half, k->half ? 0x2404ffffu : *accu_tc_tap_half);
     if (scope->owner_phase)
         crb_opcode(accu_tc_first_gate, k->owner_first ? 0x2404ffffu : *accu_tc_first_gate);
+    if (scope->halt_sweep)
+        crb_opcode(accu_tc_release_gate, release_first ? 0x2404ffffu : *accu_tc_release_gate);
     crb_opcode(accu_tc_tap_data, post ? 0x34020000u | data : *accu_tc_tap_data);
-    crb_opcode(accu_tc_read, k->command == CRB_NOP ? 0 : post ? 0xac620000u : *accu_tc_read);
+    crb_opcode(accu_tc_read, cause_sample ? 0x40026800u : /* MFC0 v0, Cause. */
+               k->command == CRB_NOP ? 0 : post ? 0xac620000u : *accu_tc_read);
     dma_barrier();
     inst_cache_hit_invalidate(CODE, (accu_tc_cpu_end - accu_tc_cpu) * 4);
     typedef void (*worker)(const struct tc_plan *, struct tc_trace *, const void *);
@@ -391,7 +400,7 @@ static void crb_visit(const struct crb_packet *p, struct crb_row *r, const struc
         t->ri_end != t->bank[2] || t->row.hi - t->bank[0] >= 2910 ||
         t->pi.lo - open != owner_age || t->sp.lo - open != release_age ||
         t->dp.lo - open != front_age || t->cpu.lo - open != k->age ||
-        t->half_tap[0] - t->pi.lo != 2u - k->owner_first || t->half_tap[1] - t->sp.lo != 2 ||
+        t->half_tap[0] - t->pi.lo != 2u - k->owner_first || t->half_tap[1] - t->sp.lo != 2u - release_first ||
         t->half_tap[3] - t->cpu.lo != (unsigned)(2 + k->half) ||
         t->retire.lo - open != CRB_RETIRE || t->row.lo - open != CRB_POST ||
         !t->marker.hi || t->prime_word != PRIME_TAG || t->row_word != PRIME_TAG)

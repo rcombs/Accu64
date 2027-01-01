@@ -12,6 +12,7 @@ ID = 4124
 RETRY_ID = 4132
 TAIL_ID = 4134
 LINK_ID = 4135
+HALT_ID = 4140
 HEADER = Struct(">4s18I")
 ROW = Struct(">HHb7B40I")
 KEYS = (
@@ -25,6 +26,7 @@ OWNER_LENGTHS = {1: (0, 1536, 1920), 2: (0, 1120, 1536), 3: (0, 1120, 1536)}
 RETRY_LENGTHS = (0, 1536) + (4096,) * 10
 LINK_LENGTHS = (0, 140 * 8, 141 * 8, 149 * 8, 150 * 8, 4096)
 TAIL_LENGTHS = tuple(8 * (140 + qwords) for qwords in (0, 1, 2, 5, 9, 10, 11)) + (4096,) * 6
+HALT_LENGTHS = (0, 4096, 30 * 8, 31 * 8, 40 * 8)
 
 
 def delta(a, b):
@@ -38,24 +40,27 @@ def parse(raw):
     if len(raw) < HEADER.size:
         raise ValueError("truncated CRB1 header")
     h = dict(zip(KEYS, HEADER.unpack_from(raw), strict=True))
-    retry = h["magic"] in (b"CGR1", b"DRT1", b"DLK1")
+    halt = h["magic"] == b"SHD1"
+    retry = h["magic"] in (b"CGR1", b"DRT1", b"DLK1") or halt
     tail = h["magic"] == b"DRT1"
     link = h["magic"] == b"DLK1"
-    test_id = LINK_ID if link else TAIL_ID if tail else RETRY_ID if retry else ID
-    last_profile = 12 if link or tail else 20 if retry else 2 if h["version"] >= 3 else 7
-    if (h["magic"] not in (b"CRB1", b"CGR1", b"DRT1", b"DLK1") or h["version"] not in OWNER_LENGTHS or h["stride"] != ROW.size
+    test_id = HALT_ID if halt else LINK_ID if link else TAIL_ID if tail else RETRY_ID if retry else ID
+    last_profile = 6 if halt else 12 if link or tail else 20 if retry else 2 if h["version"] >= 3 else 7
+    if (h["magic"] not in (b"CRB1", b"CGR1", b"DRT1", b"DLK1", b"SHD1") or h["version"] not in OWNER_LENGTHS or h["stride"] != ROW.size
             or retry and h["version"] != 3
             or h["count"] > h["expected"] or h["profile"] > last_profile
             or len(raw) != HEADER.size + h["expected"] * ROW.size
             or mailbox and (mailbox["id"], mailbox["parameter"]) != (test_id, h["profile"])):
         raise ValueError("invalid CRB1 header or mailbox")
     h["magic"] = h["magic"].decode()
-    owners = LINK_LENGTHS if link else TAIL_LENGTHS if tail else RETRY_LENGTHS if retry else OWNER_LENGTHS[h["version"]]
+    owners = HALT_LENGTHS if halt else LINK_LENGTHS if link else TAIL_LENGTHS if tail else RETRY_LENGTHS if retry else OWNER_LENGTHS[h["version"]]
     commands = (*GAPS, "sp-signal") if retry else GAPS
     taps = (*OBSERVERS, "signal") if retry else OBSERVERS
-    if link:
+    if halt or link:
         commands = (*commands, "dmem-read")
         taps = (*taps, "dry", "before-current", "train-current", "train-break")
+    if halt:
+        commands = (*commands, "cause")
     rows = []
     for i, v in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         age, slot, half, owner, dma, command, observer, delay, owner_first, release_shift = v[:10]
@@ -70,7 +75,7 @@ def parse(raw):
         incoming, local, cpu = list(t[6:8]), list(t[8:10]), list(t[12:14])
         issue_half = delta(t[31], cpu[0]) - 1
         start = t[5]
-        train = link and taps[observer] in ("train-current", "train-break")
+        train = (link or halt) and taps[observer] in ("train-current", "train-break")
         if train:
             origins = ("cpu-end", "cpu-end-late-sp", "sp-end", "sp-end-early-sp")
             if delay >= len(origins):
@@ -113,6 +118,15 @@ def parse(raw):
             out["train_origin"] = origins[delay]
             out["rsp_end_slot"] = (None, None, 16, 32)[delay]
             out["cause_since_release"] = [delta(stamp, local[0]) for stamp in t[15:17]]
+            if halt:
+                step = release_shift if release_shift < 128 else release_shift - 256
+                release_half = delta(t[29], local[0]) - 1
+                out["release_shift_clocks"] = step
+                out["realized_release_shift_clocks"] = 2 * (delta(local[0], start) - 1160) + release_half - 1
+                out["release_half"] = release_half
+                if out["command"] == "cause":
+                    out["cause_open_after_release"] = 2 * delta(cpu[0], local[0]) + issue_half - release_half
+                    out["cause_pending"] = bool(t[14] & 0x400)
         elif t[16]:
             # The delay loop executes three additional instructions per
             # additional iteration. The
@@ -149,7 +163,7 @@ def main():
         timing = mailbox["result"] if mailbox else [0, 0, 0, 0]
         kind, value, lo, hi = timing
         good_result = timing == [1, 0, 0, 0] if h["version"] < 3 else kind == 8 and lo <= value <= hi
-        if h["magic"] in ("CGR1", "DRT1", "DLK1") and timing == [1, 0, 0, 0]:
+        if h["magic"] in ("CGR1", "DRT1", "DLK1", "SHD1") and timing == [1, 0, 0, 0]:
             good_result = True
         if args.check and (h["flags"] or len(rows) != h["expected"] or any(r["flags"] for r in rows)
                            or not mailbox or mailbox["status"] or not good_result):
