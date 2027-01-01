@@ -1095,16 +1095,14 @@ The enabled arm never rewrites an already-enabled RI register. Each pair
 starts from an observed refresh-bank transition, with Count bounds retained
 for that observation. An individual run uses sixteen phase offsets and both
 visit orders. Default uses offsets 0, 2, 8, 11, 12 and 15 for CPU loads
-and offsets 8 and 12 for the longer and shorter SP-read regimes. Each
-selected offset runs in both orders. The SP write and RDP fill cohorts complete and verify an enabled
-priming write before sampling the paired timings. The primed writes remain
-in one timing regime across the phase sweep, so Default checks offset 12
-in both orders.
+and the device-specific offsets below. Each selected offset runs in
+both orders. The SP write and RDP fill cohorts complete and verify an
+enabled priming write before sampling the paired timings.
 
 | IDs | Workload |
 | --- | --- |
 | 1200–1205 | Resident cached dependent loads with an RI observer and a cached control |
-| 1206–1211 | The same dependent load ring through the uncached alias |
+| 1206–1211 | Uncached dependent loads with one controlled refresh per enabled block |
 | 1212–1217 | SP DMA from RDRAM to DMEM |
 | 1218–1223 | SP DMA from DMEM to RDRAM |
 | 1224–1229 | RDP RGBA16 framebuffer fill and FullSync |
@@ -1146,25 +1144,96 @@ brackets, and identifies skipped *expected* opportunities when the
 opening and post-body bracket leave only one intervening opportunity.
 [Original-console qualification](qualification/timing-state.md#rhc1-resident-ring-and-ri-observer)
 
+### Controlled refresh collisions in the uncached ring
+
+#1210 and #1211 score the minimum and maximum paired slowdown of
+2,048 dependent KSEG1 loads on the [64-node ring](#one-refresh-opportunity-in-the-uncached-ring).
+The comparison sums 40 separately synchronized blocks. It excludes the
+waits, primers and RI reads between blocks. The first 32 blocks each
+follow 48 pointers and the last eight follow 64. Both arms start each
+block at physical `0x276000` and check the terminal pointer. Parameters
+1–4 of #1211 run the separate word-handoff scopes.
+
+The installed loop at `0x80286000` warms its instruction lines and
+the 40 × 96-byte trace at `0x80277000`. From the first tap through
+the last tap of a block, only the uncached ring and the resident
+trace are accessed. Every eight loads, a dependent OR completes the
+last word and two Count reads three clocks apart identify the CPU
+half. On NTSC with 8 MiB, the ROM checks **every** tap-to-tap interval
+in CPU clocks. Only the final sum is converted to Count for the six
+result rows.
+
+Both arms park VI with H_SYNC and both LEAP halves set to 1535 on
+NTSC. The nominal line is 2,958 CPU clocks. The shared guard acquires
+a rising BANK edge and handles the pause, resume and recovery sweeps.
+
+* **Paused.** Issue the first primer ten lines plus 60 Count after
+  the guard's upper timestamp. Advance each subsequent gate by 1,479
+  Count from its scheduled time. This keeps the loads away from
+  horizontal edges even with automatic refresh off. At ±500 ppm the
+  drift through the 49th line is under 74 CPU clocks. The 120-clock
+  offset and the space after the longest block absorb that drift.
+* **Enabled.** A bounded BANK poll locates a transition after warming.
+  Issue a dependent read of the last ring node during the following
+  burst. It returns the first pointer when RAM becomes available.
+  Use that release as the time reference for the next collision.
+  Schedule the next primer two lines less 42 Count from this return.
+  Each block therefore projects just one line to the measured event,
+  with less than 1.5 clocks of drift at ±500 ppm. A quiet primer
+  takes 17–18 Count. The setup check requires more than 24 and at
+  most 64 Count to distinguish a held primer and bound its return.
+  The two outer RI reads must see a BANK change and the opening
+  must be at phase zero modulo three from the DPC origin. The
+  paused arm checks the same opening phase and stable BANK.
+
+A quiet turn takes `8 × 33 + 9 = 273` CPU clocks. The seventh turn
+of each long block includes three more clocks for the length decision.
+A refresh arriving while the preceding word still holds RAM starts
+at slot 12 from its admission. Service takes 54 RCP slots and the next
+word would have been admitted at slot 22. This leaves
+`(12 + 54 − 22) × 3/2 = 66` extra CPU clocks. Across a tap the nine
+clocks of spacing absorb part of the hold, leaving **57**.
+
+For phase `p`, let `q = p / 4` using integer division and `m = p % 4`.
+The launch delay moves the edge earlier in the chain by 273 clocks
+per increment of `q`. The other offsets move by a word or across a
+tap. The predictions below use one-based word and turn numbers.
+
+| Placement | Edge after word | Turn charged | Extra CPU clocks |
+| --- | ---: | ---: | ---: |
+| m = 0, short block | 41 − 8q | 6 − q | 66 |
+| m = 0, long block | 40 − 8q | 6 − q | 57 |
+| m = 1, 2 or 3 | 40 − m − 8q | 5 − q | 66 |
+
+All other turns must take their quiet cost. Each disabled visit
+sums to 34,956 Count. Mode zero adds `(32 × 66 + 8 × 57) / 2 = 1,284`
+Count and the other modes add `40 × 66 / 2 = 1,320` Count. Both
+orders must satisfy the same predictions. A correct extremum cannot
+compensate for a misplaced hold.
+
+In the `REFRESH` record, `start` is the first block opening and
+`edges` counts blocks with different BANK endpoints. The enabled and
+disabled start ages intentionally differ. On a checkpoint failure
+`REFRESH_RING` reports the emitting ID, cohort, sample, zero-based
+block, one-based turn (zero for setup), observed and expected values,
+primer issue and return Count, both RI words and terminal pointer.
+[Original-console controls](qualification/timing-state.md#uncached-ring-refresh-collisions)
+
 ### Refresh contention grades
 
 Each group reports disabled minimum/maximum, enabled minimum/maximum, and
 minimum/maximum paired enabled-minus-disabled differences, all in Count.
 Differences are signed. On NTSC with 8 MiB, the ROM scores the paired
-minimum and maximum against their own bands. The uncached-load arms
-warm the ring and sampler before a shared launch target at
-`2528 + 3 × phase` Count after the upper bracket of a rising BANK edge.
-The assembly checks that warming finished before the launch window,
-and the ROM requires the opening within eight Count of the target.
-Both orders use the same launch rule. The SP DMA and RDP fill grades
-bracket each paired difference from the last busy and first complete polls
-in both arms. Every pair must resolve a positive cost. The grade uses the feasible
-value nearest the center of the calibrated band for each extremum. The
-retained timestamps still give the raw poll endpoints. The full CPU
-trials with RI reads and refresh enabled must witness bank transitions
-during the scored interval. Device trials retain the before/after bank parity. A zero
-does not mean no refresh, since an even number of transitions also yields
-zero. The bank edge before launch separately verifies that refresh runs.
+minimum and maximum. The uncached ring uses the exact predictions
+above. The cached ring retains separate bounds for the two extrema.
+The SP DMA and RDP fill grades bracket each paired difference from
+the last busy and first complete polls in both arms. Every pair must resolve
+a positive cost. The grade uses the feasible value nearest the center of
+the calibrated band for each extremum. The retained timestamps give
+the raw poll endpoints. Enabled CPU trials must witness BANK transitions.
+Device trials retain the before/after BANK parity. An even number of
+transitions leaves the endpoints equal. The bank edge before launch
+separately verifies that refresh runs.
 For SP DMA and RDP fill both visits use a rising BANK edge and a launch gate at
 `1024 + 64 × phase` Count after its upper timestamp. The ROM checks that
 the launch-age brackets overlap. The scratch sampler reads RI shortly
@@ -1192,7 +1261,7 @@ by a polling interval as either arm crossed that poll.
 Data and device completion checks must pass before any
 cohort is accepted; a failed witness produces an exact failure.
 
-The CPU kernel includes identical RI polling in both arms. Device probes
+The cached ring includes matched RI polling in both arms. Device probes
 read RI only before launch and after completion. Pilot probes that also
 polled RI during SP/RDP work lost payload blocks or failed to complete,
 even with refresh enabled; removing those reads restored their data and
@@ -1211,12 +1280,13 @@ these differences are not predictions for a native PAL or NTSC workload.
 Use `python3 -B tools/check_refresh.py console.txt --apertures` to
 inspect the actual CPU start apertures alongside the existing grades. A
 start stamp has age `[(start - edge_hi) mod 2^32, (start - edge_lo) mod 2^32]`
-relative to the preparation edge. The stamp precedes the RI read and
-device write. In the refresh-disabled arm this is elapsed time since
-preparation. Match actual apertures, visit order and starting BANK as well
-as the requested phase. An intersection only establishes a possible
-match. Ending BANK parity reports whether the two observed endpoints
-differ.
+relative to the preparation edge. The uncached ring aligns each block
+independently. For device workloads the stamp precedes the RI read
+and device write. In the refresh-disabled arm this is elapsed time
+since preparation. Match actual apertures, visit order and starting
+BANK as well as the requested phase. An intersection only establishes
+a possible match. Ending BANK parity reports whether the two observed
+endpoints differ.
 
 The archived #1212 phase-8 data show why this matters. Across six
 cohorts, the OFF→ON order had disjoint CPU start apertures in all six
