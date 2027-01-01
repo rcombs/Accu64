@@ -1132,8 +1132,23 @@ ROM checks both against the opening Count at each realized phase.
 
 Default runs positions 1, 2 and 5 to cover both early effects and the
 settled result. `RUN 4019 00000001` selects all five positions in forward
-order first, and `00000002` starts with the reverse sweep. Every selection
-completes both orders in both SP memories and all six phases.
+order first, and `00000002` starts with the reverse sweep. These selections
+complete both orders in both SP memories and all six phases.
+
+The paired CLOCK companion uses the same eleven words in halted IMEM
+and the independent ALU lead. It reads into distinct GPRs at positions
+(1, 2), (1, 3), (2, 3), and (3, 4) after the DMEM store or OR.
+The same body with either load removed and the no-load sham give each
+pair its own controls. Both GPR results and the two outer Count triplets
+survive the return. The cached references project each CLOCK edge
+independently from the measured opening. The decoder also reports the
+second projection minus its single-load control and the measured cost
+of the earlier load. The body contains no Count taps or consumers of
+the CLOCK results. [VR4300 User's Manual, §§4.6.5 and 6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+
+Default runs the paired matrix once at all six phases. Select
+`00000003` or `00000004` to run both orders, starting forward or
+reverse respectively.
 Use `RAW 4019` after a single run, or extract the cold mailbox packet.
 
 ```sh
