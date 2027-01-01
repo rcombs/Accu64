@@ -6414,7 +6414,7 @@ ROM SHA-256
   [RI](refresh.md), and [SI](si.md) functional fixtures.
 
 The mirror checks sample the documented register blocks and sweep the
-SP memory mirror bits. Active BIST and span diagnostics and PIF ROM
+SP memory mirror bits. [SP IMEM BIST](sp-ibist.md) has separate active tests. RDP span diagnostics and PIF ROM
 access before boot lockout remain open. [N64brew memory map](https://n64brew.dev/wiki/Memory_map)
 
 ## Independent BANK, SP fetch and PI publication cuts

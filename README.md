@@ -72,6 +72,7 @@ These projects have informed Accu64's coverage and presentation:
 
 - [AccuracyCoin](https://github.com/100thCoin/AccuracyCoin) — inspiration for
   a standalone accuracy-test ROM and its results display.
+- [Snapper64](https://github.com/HailToDodongo/snapper64) — IMEM BIST and hardware diagnostic modes.
 - [nemu64-test](https://github.com/thelemmy/nemu64-test) — CPU, COP0, COP1,
   and RSP instruction semantics and corner cases.
 - [Dillonb/n64-tests](https://github.com/Dillonb/n64-tests) — integer
