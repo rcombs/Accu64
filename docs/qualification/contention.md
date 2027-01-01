@@ -5159,3 +5159,42 @@ nine. The archived a1051 and corrected m1052 native packets fall
 within the 208–209-clock range but fail 186 exact checks per dense
 scope. The earlier m1051 packets fail all 1,656 progress checks
 per scope. These failures reach the final exact result row.
+
+### SRS1 consecutive issue clocks
+
+The [#4133 companion](../contention.md#consecutive-cpu-issue-clocks-during-a-blocked-sp-load)
+qualified on original NTSC hardware with Expansion Pak in direct
+SummerCart64 boots. Compact Default passed 276 visits at 130.906 ms
+from menu dispatch. The reciprocal captures cover 1,776 unprobed
+visits and 1,590 medium, 1,638 long, and 1,044 short-and-quiet
+probe visits per order. The original #4125/01 holdout covers
+1,818 visits.
+
+The first waiting issue is +96 in phase 0 and +95 in phases 1–2,
+with the same cuts in phases 3–5. A narrow onset transient raises
+the absolute dependent close by up to three clocks. Between +107
+and +116, every issue in a fixed launch phase has the same absolute
+dependent close. For 136, 256 and 448 bytes the closes in phases
+0–2 are 176/175/175, 197/196/196 and 242/241/241 CPU clocks.
+The CPU triplet measures the dependent close from the pre-release
+Count witness. The final issue ring straddles the first quiet-floor
+latencies at 146/145/145, 167/166/166 and 212/211/211 respectively.
+
+The quiet one-tick RSP delay moves with CPU issue. In each active
+DMA width the 19-slot clock pattern starts at slot 73 in the sham
+and load arms. Relative to the identical sham, the load adds one
+tick only at slot 96, 110 or 140 for these three widths. The 512-byte
+scout gives a release slot of 148 and a later plateau. The 448-byte
+graded case reaches the quiet floor within the original CPU runway.
+Interior null observations bound the visible displacement for the
+frozen END operation. Private retry and acceptance remain unresolved.
+
+The ROM rejects a coherent issue-phase sawtooth on 126 unprobed
+visits per order and 36 Default pairs. Removing the paired release
+tick fails all 33 expanded probe pairs per order and 27 Default
+pairs. Removing the shared cadence from both arms fails 657 expanded
+probe pairs per order and nine Default pairs. Original a1051 and
+m1052 traces miss all six matched release cuts on each of the
+historical #4125/01 and /05 selections. The exact new Default ROM
+also fails on both pinned reference emulators with CPU timing and
+RSP progress flags.

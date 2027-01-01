@@ -2203,6 +2203,48 @@ local register interfaces. [VR4300 User's Manual §§12.5.4, 12.6](https://hack6
 
 [Original-console qualification](qualification/contention.md#sbr1-stalled-sp-memory-loads)
 
+### Consecutive CPU issue clocks during a blocked SP load
+
+**#4133 SRS1** keeps the SBR1 RSP length offer, resident program,
+CPU release and dependent load site. Each visit gates release on
+the DPC Count origin after bracketing a new rising RI BANK edge
+and priming the same source page. The aligned source at `0x1b6100`
+allows the longer descriptor to stay in that page clear of the
+empty DPC list. The same address is used with 136, 256 and 448
+bytes. The CPU loads a separate DMEM word. VI is quiet, refresh
+stays enabled and the timed path uses hot code, register state
+and internal Cause. The packet captures the actual launch and
+issue halves, both Count triplets, RSP clock interval, terminal
+cursor and guarded source and destination words.
+
+Selectors 1 and 2 advance the CPU offer through consecutive clocks
+in all six launch phases, with no RSP probe after the launch. The
+first waiting issue is +96 / +95 / +95 CPU clocks, repeated across
+the second three phases. The earliest waiting cuts have a transient
+one- to three-clock change in dependent close. Across all ten
+interior ages +107–116, each phase has one absolute close for each
+length. The 256-byte descriptor moves it 21 clocks later than the
+136-byte control, and 448 bytes move it 66 clocks later. Late cuts
+return to the phase-specific quiet timing.
+
+Selectors 3–8 move one frozen END publication through consecutive
+RSP slots and pair each visit with the CPU load annulled. The quiet
+collision moves as CPU issue advances. During DMA the alternating
+19-slot pattern is present in the sham and in the load arm. The
+paired extra tick is at RSP slot 96, 110 or 140 for the three
+descriptor lengths, independent of the tested interior CPU issue
+residues. The ROM checks both absolute RSP clock measurements and
+their paired difference. The negative interior result limits the
+effect visible to this probe. Private acceptance and retries remain
+unresolved. Default retains each release and a neighboring slot,
+the cadence control, the quiet collision and the CPU wait boundaries.
+[Original-console qualification](qualification/contention.md#srs1-consecutive-issue-clocks)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srs-forward.z64 4133 1
+python3 -B tools/decode_sp_blocked_release.py mailbox.bin --check
+```
+
 ## Arbitration history and sustained request controls
 
 [SRC1](rdp.md#src1-fixed-device-clean-row-crossover) has the
