@@ -8,17 +8,50 @@ enum {
     SPD_PRIME = SPD_PAGE + 0x80, SPD_SHORT = 128, SPD_WIDE = 256,
     SPD_BUSY = 0x1000, SPD_TAIL = 136, SPD_FIRST = 16, SPD_CHECK = 60, SPD_LAST = 128,
     SPD_BETWEEN = -18, SPD_BEFORE = -8, SPD_BOOKENDS = 3, SPD_BISECTIONS = 5,
+    SPD_LEGACY_PHASE = UINT16_MAX,
 };
 enum { SPD_BAD_TAP = 1 << 13, SPD_BAD_TIMING = 1 << 14 };
+enum { SPD_UNSCORED, SPD_OLD, SPD_NEW };
 
 struct spd_tap { uint16_t bytes, target; };
 static const struct spd_tap spd_taps[] = {
     {SPD_SHORT, 120}, {SPD_SHORT, SPD_BUSY},
     {SPD_WIDE, 120}, {SPD_WIDE, 128}, {SPD_WIDE, 248}, {SPD_WIDE, SPD_BUSY},
 };
-static const int16_t spd_compact[] = {FAR_BEFORE, SPD_BETWEEN, SPD_BEFORE, FAR_AFTER};
+struct spd_cut { uint16_t bytes, target; uint8_t slot, expect; };
+
+/* The far controls retain the original bookends and add adjacent
+ * delivery cuts. At slot 42 the wide head is new and the tail is old. */
+static const struct spd_cut spd_far[] = {
+    {SPD_SHORT, 120, 16, SPD_OLD}, {SPD_SHORT, 120, 29, SPD_OLD},
+    {SPD_SHORT, 120, 30, SPD_NEW}, {SPD_SHORT, 120, 60, SPD_NEW}, {SPD_SHORT, 120, 128, SPD_NEW},
+    {SPD_SHORT, SPD_BUSY, 16, SPD_OLD}, {SPD_SHORT, SPD_BUSY, 60, SPD_NEW}, {SPD_SHORT, SPD_BUSY, 128, SPD_NEW},
+    {SPD_WIDE, 120, 23, SPD_OLD}, {SPD_WIDE, 120, 24, SPD_OLD}, {SPD_WIDE, 120, 29, SPD_OLD},
+    {SPD_WIDE, 120, 30, SPD_NEW}, {SPD_WIDE, 120, 60, SPD_NEW}, {SPD_WIDE, 120, 128, SPD_NEW},
+    {SPD_WIDE, 128, 16, SPD_OLD}, {SPD_WIDE, 128, 34, SPD_OLD}, {SPD_WIDE, 128, 35, SPD_NEW},
+    {SPD_WIDE, 128, 42, SPD_NEW}, {SPD_WIDE, 128, 60, SPD_NEW}, {SPD_WIDE, 128, 128, SPD_NEW},
+    {SPD_WIDE, 248, 42, SPD_OLD}, {SPD_WIDE, 248, 48, SPD_OLD}, {SPD_WIDE, 248, 49, SPD_NEW},
+    {SPD_WIDE, 248, 60, SPD_NEW}, {SPD_WIDE, 248, 128, SPD_NEW},
+    {SPD_WIDE, SPD_BUSY, 42, SPD_OLD}, {SPD_WIDE, SPD_BUSY, 60, SPD_NEW}, {SPD_WIDE, SPD_BUSY, 128, SPD_NEW},
+};
+static const struct spd_cut spd_beats[] = {
+    {SPD_SHORT, 0, 15, SPD_OLD}, {SPD_SHORT, 0, 16, SPD_NEW},
+    {SPD_SHORT, 64, 23, SPD_OLD}, {SPD_SHORT, 64, 24, SPD_NEW},
+    {SPD_WIDE, 0, 15, SPD_OLD}, {SPD_WIDE, 0, 16, SPD_NEW},
+    {SPD_WIDE, 64, 23, SPD_OLD}, {SPD_WIDE, 64, 24, SPD_NEW},
+    {SPD_WIDE, 192, 42, SPD_OLD}, {SPD_WIDE, 192, 43, SPD_NEW},
+};
+static const int16_t spd_compact[] = {SPD_BETWEEN, SPD_BEFORE};
 static const int16_t spd_full[] = {
-    FAR_BEFORE, -28, -26, -24, -22, -20, SPD_BETWEEN, -16, -14, -12, -10, SPD_BEFORE, FAR_AFTER,
+    -28, -26, -24, -22, -20, SPD_BETWEEN, -16, -14, -12, -10, SPD_BEFORE,
+};
+enum {
+    SPD_BANKS = 2, SPD_FAR_CONTROLS = 2, SPD_BUSY_ARMS = 2,
+    SPD_COMPACT_ROWS = SPD_FAR_CONTROLS * SPD_BANKS * ARRAY_COUNT(spd_far) +
+                       ARRAY_COUNT(spd_compact) * SPD_BANKS * ARRAY_COUNT(spd_taps) * SPD_BOOKENDS,
+    SPD_FULL_ROWS = SPD_FAR_CONTROLS * SPD_BANKS * (ARRAY_COUNT(spd_far) + ARRAY_COUNT(spd_beats)) +
+                    ARRAY_COUNT(spd_full) * SPD_BANKS *
+                        (ARRAY_COUNT(spd_taps) * (SPD_BOOKENDS + SPD_BISECTIONS) - SPD_BUSY_ARMS),
 };
 struct spd_row {
     int32_t offset, edge_lo, edge_hi;
@@ -26,6 +59,8 @@ struct spd_row {
     uint32_t errors, sample, status, raw, mem, dram, rd_len, wr_len, pc;
     uint32_t left, right, bad_word, bad_value;
     struct sbe_trace trace;
+    uint16_t expect, phase;
+    uint32_t marks[5];
 };
 
 struct spd_packet {
@@ -33,19 +68,19 @@ struct spd_packet {
     uint32_t source, local, offer, first_slot, end, release, initial_ri, final_ri;
     uint32_t vi_before[14], vi_after[14];
     uint32_t payload_present, payload[2][SPD_WIDE / 4];
+    uint32_t origin;
     struct spd_row rows[];
 };
 
 #define SPD_PACKET (*(struct spd_packet *)ACCU_SCRATCH(probe_packet))
-_Static_assert(sizeof(struct spd_row) == 196 && offsetof(struct spd_packet, rows) == 692 &&
-               sizeof(struct spd_packet) + 2 * ARRAY_COUNT(spd_taps) *
-                   ARRAY_COUNT(spd_full) * (SPD_BOOKENDS + SPD_BISECTIONS) * sizeof(struct spd_row) <=
+_Static_assert(sizeof(struct spd_row) == 220 && offsetof(struct spd_packet, rows) == 696 &&
+               sizeof(struct spd_packet) + SPD_FULL_ROWS * sizeof(struct spd_row) <=
                    ACCU_probe_packet_BYTES, "SPD1 wire layout and scope capacity");
 _Static_assert((SPD_PAGE & 2047) == 0 && (SPD_SOURCE & 127) == 0 &&
                SPD_SOURCE + SPD_WIDE + 4 <= SPD_PAGE + 2048 &&
                RESPONSE_DESTINATION + SPD_WIDE + 4 < 4096, "SPD1 aligned in-page transfer");
 
-static bool spd_prepare(unsigned bytes)
+static bool spd_prepare(unsigned bytes, unsigned target)
 {
     if ((sp[4] & (SP_STATUS_HALTED | DMA_FLAGS)) != SP_STATUS_HALTED)
         return false;
@@ -66,7 +101,7 @@ static bool spd_prepare(unsigned bytes)
     dmem[RESULT_WORD] = GUARD;
     *pc = 0;
     sync_bus();
-    return !(*mi & 1);
+    return dmem[(RESPONSE_DESTINATION + (target == SPD_BUSY ? 0 : target)) / 4] == GUARD && !(*mi & 1);
 }
 
 static uint32_t spd_old(const struct spd_row *r)
@@ -76,26 +111,35 @@ static uint32_t spd_old(const struct spd_row *r)
 
 static unsigned spd_observe(struct spd_row *r, struct spd_packet *p)
 {
-    if (!spd_prepare(r->bytes))
+    if (!spd_prepare(r->bytes, r->target))
         return BAD_SETUP;
     /* RSP Programmer's Guide Table 4-1. Exactly one MFC0 DMA_BUSY
        or LW replaces a NOP. Every visit has the same BREAK slot. */
     volatile uint32_t *const tap = imem + p->first_slot / 4 + r->slot;
     *tap = r->target == SPD_BUSY ? 0x400f3000 : 0x8c0f0000 | (p->local + r->target);
     sync_bus();
-    volatile struct sbe_trace *const work = UncachedAddr(WORK);
-    *work = (struct sbe_trace){0};
+    volatile struct sop_work *const work = UncachedAddr(ACCU_SCRATCH(sop_fixed_live));
+    *work = (struct sop_work){.origin = p->origin, .clock = {.phase = r->phase}};
 
-    /* Copied SBE image warms itself before polling RI. From SP release
-       through the fixed tail it uses only registers and cached code.
+    /* Both copied images warm before polling RI. From SP release
+       through the fixed tail they use only registers and cached code.
        The CPU Cause polls are internal. RI resumes after HALT and idle. */
-    ((sbe_run *)CODE)(work, r->offset, r->bank * BANK, CODE);
-    r->trace = *work;
+    ((sbe_run *)CODE)(&work->base, r->offset, r->bank * BANK, CODE);
+    r->trace = work->base;
     *tap = 0;
     sync_bus();
 
     struct sbe_row witness = {.bank = r->bank, .trace = r->trace};
     unsigned errors = launch_checks(&witness, p->initial_ri);
+    if (r->phase != SPD_LEGACY_PHASE) {
+        r->marks[0] = work->clock.bank_check;
+        r->marks[1] = work->clock.open_first;
+        r->marks[2] = work->clock.open_second;
+        r->marks[3] = work->clock.close_second;
+        r->marks[4] = work->clock.close_third;
+        if (!sop_launch_valid(&r->trace, p->origin, r->marks, r->phase))
+            errors |= SOP_BAD_OPEN;
+    }
     r->edge_lo = witness.edge_lo;
     r->edge_hi = witness.edge_hi;
     r->sample = dmem[RESULT_WORD];
@@ -145,77 +189,85 @@ static unsigned spd_observe(struct spd_row *r, struct spd_packet *p)
     return errors | ((*mi & 1) ? BAD_IRQ : 0);
 }
 
-/* The first and last cuts enclose every arm. In the separated visits
- * move the first cut closer to the earliest observed wide-read words.
- * In the between-packets setting, probe the tail after the quiet end
- * and before the earliest observed delayed byte 248 or BUSY clear. */
-static void spd_cuts(int offset, struct spd_tap tap, unsigned slots[SPD_BOOKENDS])
+static struct spd_row *spd_visit(struct spd_packet *p, int offset, unsigned bank,
+                                 unsigned phase, struct spd_cut cut)
 {
-    slots[0] = SPD_FIRST;
-    slots[1] = SPD_CHECK;
-    slots[2] = SPD_LAST;
-    const bool far = offset == FAR_BEFORE || offset == FAR_AFTER;
-    if (tap.bytes == SPD_WIDE && tap.target == 120 && (far || offset == SPD_BETWEEN))
-        slots[0] = 24;
-    if (tap.bytes == SPD_WIDE && (tap.target == 248 || tap.target == SPD_BUSY)) {
-        if (far)
-            slots[0] = 42;
-        if (offset == SPD_BETWEEN)
-            slots[1] = 96;
-    }
+    struct spd_row *const r = &p->rows[p->count++];
+    *r = (struct spd_row){
+        .offset = offset, .bytes = cut.bytes, .target = cut.target, .slot = cut.slot,
+        .bank = bank, .expect = cut.expect, .phase = phase,
+    };
+    r->errors = spd_observe(r, p);
+    p->errors |= r->errors;
+    return r;
 }
 
-/* Intermediate cuts in the transition ranges and all bisections stay
- * observational. The separated cuts have explicit per-visit outcomes. */
-static unsigned spd_check_tap(const struct spd_row *r, unsigned cut)
+static unsigned spd_score_tap(const struct spd_row *r)
 {
-    const bool old = r->sample == spd_old(r);
-    if (cut == 0 || cut == 2)
-        return old == (cut == 0) ? 0 : SPD_BAD_TIMING;
-    if (r->offset == FAR_BEFORE || r->offset == FAR_AFTER)
-        return old ? SPD_BAD_TIMING : 0;
-    if (r->offset == SPD_BEFORE)
-        return old ? 0 : SPD_BAD_TIMING;
-    if (r->offset == SPD_BETWEEN) {
-        const bool prefix_ready = r->bytes == SPD_SHORT || r->target == 120;
-        return old == prefix_ready ? SPD_BAD_TIMING : 0;
-    }
-    return 0;
+    if (r->errors || r->expect == SPD_UNSCORED)
+        return 0;
+    const bool expect_new = r->expect == SPD_NEW;
+    const bool actual_new = r->sample != spd_old(r);
+    return accu_timing_in_range(actual_new, expect_new, expect_new) ? 0 : SPD_BAD_TIMING;
 }
 
-static bool spd_sweep(struct spd_packet *p, int offset, unsigned bank, struct spd_tap tap)
+static bool spd_far_control(struct spd_packet *p, int offset)
 {
-    /* Keep the three shared fixed cuts with either order. Choose the
-       remaining slots between launches to focus on the visible edge.
-       Every launch, even the points that moved the search bounds, is
-       retained. This search does not supply any scored timing bounds. */
-    unsigned slots[SPD_BOOKENDS];
-    spd_cuts(offset, tap, slots);
-    unsigned low = slots[0], high = slots[2];
-    const unsigned visits = p->profile ? SPD_BOOKENDS + SPD_BISECTIONS : SPD_BOOKENDS;
+    if (!sop_fixed_install(false))
+        return false;
+    const unsigned count = ARRAY_COUNT(spd_far) + (p->profile ? ARRAY_COUNT(spd_beats) : 0);
+    const unsigned cells = SPD_BANKS * count;
+    for (unsigned i = 0; i < cells; ++i) {
+        const unsigned cell = p->profile == 2 ? cells - 1 - i : i;
+        const unsigned arm = cell / SPD_BANKS;
+        const struct spd_cut cut = arm < ARRAY_COUNT(spd_far) ?
+                                   spd_far[arm] : spd_beats[arm - ARRAY_COUNT(spd_far)];
+        const unsigned bank = (cell ^ arm) & 1;
+        /* Compare all words within the same checked opening for this
+         * offset and BANK. Both directions of the RI edge are sampled. */
+        const unsigned phase = (offset == FAR_BEFORE ? 0 : 3) + bank;
+        const struct spd_row *const r = spd_visit(p, offset, bank, phase, cut);
+        if (r->errors & (BAD_SETUP | BAD_STOP))
+            return false;
+    }
+    return true;
+}
+
+static bool spd_crossing(struct spd_packet *p, int offset, unsigned bank, struct spd_tap tap)
+{
+    /* Keep the original scored crossing slots. Only the fixed bookends
+     * and the middle cut at the two stable release settings are graded. */
+    unsigned first = SPD_FIRST, middle = SPD_CHECK, expect_middle = SPD_UNSCORED;
+    const bool wide_tail = tap.bytes == SPD_WIDE && (tap.target == 248 || tap.target == SPD_BUSY);
+    if (offset == SPD_BETWEEN) {
+        if (tap.bytes == SPD_WIDE && tap.target == 120)
+            first = 24;
+        if (wide_tail)
+            middle = 96;
+        expect_middle = tap.bytes == SPD_SHORT || tap.target == 120 ? SPD_NEW : SPD_OLD;
+    } else if (offset == SPD_BEFORE) {
+        expect_middle = SPD_OLD;
+    }
+    const unsigned slots[] = {first, middle, SPD_LAST};
+    const unsigned expect[] = {SPD_OLD, expect_middle, SPD_NEW};
+    unsigned low = first, high = SPD_LAST;
+    /* Each search point is a separate launch. BUSY has one fewer
+     * diagnostic point to allow room for the extended word cuts. */
+    const unsigned visits = SPD_BOOKENDS + (p->profile ? SPD_BISECTIONS - (tap.target == SPD_BUSY) : 0);
     for (unsigned i = 0; i < visits; ++i) {
         const unsigned cut = p->profile == 2 && i < SPD_BOOKENDS ? SPD_BOOKENDS - 1 - i : i;
         const unsigned slot = i < SPD_BOOKENDS ? slots[cut] : (low + high) / 2;
-        struct spd_row *const r = &p->rows[p->count++];
-        r->offset = offset;
-        r->bank = bank;
-        r->slot = slot;
-        r->bytes = tap.bytes;
-        r->target = tap.target;
-        r->errors = spd_observe(r, p);
-        if (!r->errors) {
-            if (i < SPD_BOOKENDS)
-                r->errors = spd_check_tap(r, cut);
-            if (slot > low && slot < high) {
-                if (r->sample == spd_old(r))
-                    low = slot;
-                else
-                    high = slot;
-            }
-        }
-        p->errors |= r->errors;
+        const unsigned expected = i < SPD_BOOKENDS ? expect[cut] : SPD_UNSCORED;
+        const struct spd_row *const r = spd_visit(p, offset, bank, SPD_LEGACY_PHASE,
+                                                 (struct spd_cut){tap.bytes, tap.target, slot, expected});
         if (r->errors & (BAD_SETUP | BAD_STOP))
             return false;
+        if (!r->errors && slot > low && slot < high) {
+            if (r->sample == spd_old(r))
+                low = slot;
+            else
+                high = slot;
+        }
     }
     return true;
 }
@@ -241,14 +293,14 @@ static void sp_refresh_packet_drain(struct accu_result *result)
     const unsigned profile = accu_test_argument();
     const int16_t *const offsets = profile ? spd_full : spd_compact;
     const unsigned phases = profile ? ARRAY_COUNT(spd_full) : ARRAY_COUNT(spd_compact);
-    const unsigned per_phase = 2 * ARRAY_COUNT(spd_taps);
-    const unsigned visits = profile ? SPD_BOOKENDS + SPD_BISECTIONS : SPD_BOOKENDS;
+    const unsigned per_phase = SPD_BANKS * ARRAY_COUNT(spd_taps);
     struct spd_packet *const p = &SPD_PACKET;
-    memset(p, 0, sizeof(*p) + phases * per_phase * visits * sizeof(*p->rows));
+    const unsigned expected = profile ? SPD_FULL_ROWS : SPD_COMPACT_ROWS;
+    memset(p, 0, sizeof(*p) + expected * sizeof(*p->rows));
     p->magic = SPD_MAGIC;
-    p->version = 2;
+    p->version = 3;
     p->profile = profile;
-    p->expected = phases * per_phase * visits;
+    p->expected = expected;
     p->stride = sizeof(*p->rows);
     p->period = SBE_REFRESH_PERIOD;
     p->source = SPD_SOURCE;
@@ -266,6 +318,10 @@ static void sp_refresh_packet_drain(struct accu_result *result)
         p->vi_before[i] = vi[i];
     p->initial_ri = *ri;
     if (!(p->initial_ri & REFRESH_ENABLE)) {
+        p->errors |= BAD_SETUP;
+        goto finished;
+    }
+    if (!accu_rdp_entry_phase(&p->origin)) {
         p->errors |= BAD_SETUP;
         goto finished;
     }
@@ -287,15 +343,21 @@ static void sp_refresh_packet_drain(struct accu_result *result)
     imem[p->first_slot / 4 + SPD_TAIL + 1] = 0x0000000d; /* BREAK. */
     imem[p->end / 4] = 0;
     sync_bus();
+    const bool reverse = profile == 2;
+    const int first_far = reverse ? FAR_AFTER : FAR_BEFORE;
+    const int last_far = reverse ? FAR_BEFORE : FAR_AFTER;
+    if (!spd_far_control(p, first_far))
+        goto finished;
     accu_install_code(CODE, sbe_cpu, SBE_CPU_BYTES);
-
     for (unsigned i = 0; i < phases * per_phase; ++i) {
-        const unsigned cell = profile == 2 ? phases * per_phase - 1 - i : i;
+        const unsigned cell = reverse ? phases * per_phase - 1 - i : i;
         const unsigned group = cell / per_phase;
-        const unsigned arm = cell / 2 % ARRAY_COUNT(spd_taps);
-        if (!spd_sweep(p, offsets[group], (cell ^ group ^ arm) & 1, spd_taps[arm]))
-            break;
+        const unsigned arm = cell / SPD_BANKS % ARRAY_COUNT(spd_taps);
+        if (!spd_crossing(p, offsets[group], (cell ^ (group + 1) ^ arm) & 1, spd_taps[arm]))
+            goto finished;
     }
+    if (!spd_far_control(p, last_far))
+        goto finished;
 finished:
     for (unsigned i = 0; i < 14; ++i)
         p->vi_after[i] = vi[i];
@@ -305,6 +367,12 @@ finished:
         p->errors |= BAD_VIDEO;
     if (p->count != p->expected)
         p->errors |= BAD_SETUP;
+    for (unsigned i = 0; i < p->count; ++i) {
+        struct spd_row *const r = &p->rows[i];
+        const unsigned timing = spd_score_tap(r);
+        r->errors |= timing;
+        p->errors |= timing;
+    }
     accu_exact_scored(result, p->errors, SPD_BAD_TIMING);
     accu_probe_capture(SPD_ID, p, sizeof(*p) + p->count * sizeof(*p->rows));
 }

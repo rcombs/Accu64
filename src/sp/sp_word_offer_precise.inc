@@ -89,21 +89,26 @@ static bool sop2_patch(struct sop_row *row)
     return *pc == entry;
 }
 
-static bool sop2_launch_valid(const struct sop_precise_row *r, uint32_t origin)
+static bool sop_launch_valid(const struct sbe_trace *t, uint32_t origin, const uint32_t marks[5],
+                             unsigned requested_phase)
 {
-    const struct sbe_trace *const t = &r->base.tap.trace;
-    const struct sop_clock_trace *const c = &r->clock;
     const uint32_t last_high = t->pre[SBE_PREFETCH - 1].hi;
-    const uint32_t high_half = c->bank_check - last_high - 3;
-    const uint32_t clocks[6] = {c->open_first, c->open_second, t->release.lo, t->release.hi,
-                               c->close_second, c->close_third};
+    const uint32_t high_half = marks[0] - last_high - 3;
+    const uint32_t clocks[6] = {marks[1], marks[2], t->release.lo, t->release.hi, marks[3], marks[4]};
     uint32_t elapsed;
     if (high_half > 1 || !accu_count_phase_cycles(clocks, &elapsed))
         return false;
-    const unsigned half = c->open_second - c->open_first - 1;
+    const unsigned half = marks[2] - marks[1] - 1;
     const uint32_t phase = (2 * ((t->release.lo - origin) % 3) + half + 1) % SOP_PHASES;
     const uint32_t advance = 2 * (t->release.lo - t->gate - 2) + half - high_half;
-    return phase == c->phase && advance < SOP_PHASES;
+    return phase == requested_phase && advance < SOP_PHASES;
+}
+
+static bool sop2_launch_valid(const struct sop_precise_row *r, uint32_t origin)
+{
+    const struct sop_clock_trace *const c = &r->clock;
+    const uint32_t marks[5] = {c->bank_check, c->open_first, c->open_second, c->close_second, c->close_third};
+    return sop_launch_valid(&r->base.tap.trace, origin, marks, c->phase);
 }
 
 static bool sop2_marker(struct sop_precise_row *r, bool rising)

@@ -15,9 +15,11 @@ except ImportError:
 HEADER = struct.Struct(">4s43I")
 PAYLOAD = struct.Struct(">129I")
 ROW = struct.Struct(">iii4H44I")
+PHASE_ROW = struct.Struct(">iii4H44I2H5I")
 BUSY = 0x1000
 TIMING = 1 << 14
 OBSERVERS = ((128, 120), (128, BUSY), (256, 120), (256, 128), (256, 248), (256, BUSY))
+DELIVERY = ((128, 0), (128, 64), (256, 0), (256, 64), (256, 192))
 
 
 def decode(raw):
@@ -25,13 +27,16 @@ def decode(raw):
         raise ValueError("truncated SPD1 header")
     (magic, version, profile, count, expected, stride, errors, period, source, local,
      offer, first_slot, end, release_pc, initial_ri, final_ri, *vi) = HEADER.unpack_from(raw)
-    header_size = HEADER.size + (PAYLOAD.size if version == 2 else 0)
+    header_size = HEADER.size + (PAYLOAD.size if version >= 2 else 0)
+    row_layout = PHASE_ROW if version == 3 else ROW
+    if version == 3:
+        header_size += 4
     if ((magic, stride, period, source, local, offer, first_slot, end) !=
-            (b"SPD1", ROW.size, 2979, 0x400100, 0x380, 0x44c, 0x450, 0x678)
-            or version not in (1, 2) or count > expected or len(raw) != header_size + count * stride):
+            (b"SPD1", row_layout.size, 2979, 0x400100, 0x380, 0x44c, 0x450, 0x678)
+            or version not in (1, 2, 3) or count > expected or len(raw) != header_size + count * stride):
         raise ValueError("invalid SPD1 header or row count")
     payload = {}
-    if version == 2:
+    if version >= 2:
         present, *words = PAYLOAD.unpack_from(raw, HEADER.size)
         if present & ~3 or not errors and present != 3:
             raise ValueError("invalid SPD1 terminal payload presence")
@@ -39,18 +44,24 @@ def decode(raw):
             if present & (1 << i):
                 payload[length] = words[i * 64:(i + 1) * 64]
     rows = []
-    for words in ROW.iter_unpack(raw[header_size:]):
+    origin = struct.unpack_from(">I", raw, header_size - 4)[0] if version == 3 else None
+    for words in row_layout.iter_unpack(raw[header_size:]):
         (offset, edge_lo, edge_hi, size, target, slot, bank, flags, sample, status, mi, mem, dram,
          rd_len, wr_len, pc, left, right, bad_word, bad_value, *trace) = words
-        if (size, target) not in OBSERVERS or bank > 1:
+        if ((size, target) not in OBSERVERS and (version < 3 or (size, target) not in DELIVERY)) or bank > 1:
             raise ValueError("invalid SPD1 tap")
-        gate, release_lo, release_hi, irq_lo, irq_hi, cause, post_lo, post_hi, post_ri, stage = trace[21:]
+        gate, release_lo, release_hi, irq_lo, irq_hi, cause, post_lo, post_hi, post_ri, stage = trace[21:31]
+        expected_tap, phase, *marks = trace[31:] if version == 3 else (0, 0xffff)
+        if expected_tap > 2 or (phase != 0xffff and phase >= 6):
+            raise ValueError("invalid SPD1 expectation or CPU/RCP phase")
         new = 0 if target == BUSY else 0x76a92d10 ^ (target // 4 * 0x0103070b & 0xffffffff)
         old = 1 if target == BUSY else GUARD
         state = "new" if sample == new else "old" if sample == old else "other"
         rows.append(dict(
             offset=offset, bank=bank, size=size, target=target, slot=slot, flags=flags, sample=sample,
             state=state, bracket=[-edge_hi, -edge_lo + count_delta(release_hi, release_lo)],
+            expected=(None, "old", "new")[expected_tap],
+            phase=None if phase == 0xffff else phase, phase_marks=marks,
             gate=gate, release=[release_lo, release_hi], irq=[irq_lo, irq_hi], cause=cause,
             irq_age=[count_delta(irq_lo, release_lo), count_delta(irq_hi, release_lo)],
             stage=stage, pre=[trace[i:i + 3] for i in range(0, 12, 3)],
@@ -59,7 +70,7 @@ def decode(raw):
                           pc=pc, left=left, right=right, bad_word=bad_word, bad_value=bad_value),
         ))
     return dict(profile=profile, count=count, expected=expected, errors=errors, period=period,
-                initial_ri=initial_ri, final_ri=final_ri, release_pc=release_pc,
+                initial_ri=initial_ri, final_ri=final_ri, release_pc=release_pc, origin=origin,
                 vi_before=vi[:14], vi_after=vi[14:], payload=payload, rows=rows)
 
 
@@ -73,6 +84,17 @@ def subtract(later, earlier):
     return [later[0] - earlier[1], later[1] - earlier[0]]
 
 
+def transition(rows):
+    old = max((r["slot"] for r in rows if r["state"] == "old"), default=None)
+    new = min((r["slot"] for r in rows if r["state"] == "new"), default=None)
+    matched = rows and intersection(rows)
+    coherent = matched and old is not None and new is not None and old < new
+    display = f"{old if old is not None else '?'}→{new if new is not None else '?'}"
+    if not matched or (old is not None and new is not None and old >= new):
+        display += "!"
+    return [old, new] if coherent else None, display
+
+
 def groups(packet):
     visits = defaultdict(lambda: defaultdict(list))
     for row in packet["rows"]:
@@ -83,18 +105,18 @@ def groups(packet):
         limits = {}
         displays = []
         for arm in OBSERVERS:
-            rows = arms[arm]
-            old = max((r["slot"] for r in rows if r["state"] == "old"), default=None)
-            new = min((r["slot"] for r in rows if r["state"] == "new"), default=None)
-            matched = rows and intersection(rows)
-            displays.append(f"{old if old is not None else '?'}→{new if new is not None else '?'}"
-                            + ("!" if not matched or old is not None and new is not None and old >= new else ""))
-            if matched and old is not None and new is not None and old < new:
-                limits[arm] = [old, new]
+            bounds, display = transition(arms[arm])
+            if bounds:
+                limits[arm] = bounds
+            displays.append(display)
         phase = intersection([r for rows in arms.values() for r in rows])
         tail, head = limits.get((256, 120)), limits.get((256, 128))
         gap = subtract(head, tail) if phase and tail and head else None
-        cells[offset, bank] = dict(phase=phase, limits=limits, gap=gap, displays=displays)
+        beats = [(size, target, transition(arms[size, target])[1])
+                 for size, target in DELIVERY if (size, target) in arms]
+        cpu_phases = sorted({r["phase"] for rows in arms.values() for r in rows if r["phase"] is not None})
+        cells[offset, bank] = dict(phase=phase, limits=limits, gap=gap, displays=displays,
+                                   beats=beats, cpu_phases=cpu_phases)
     return cells
 
 
@@ -110,6 +132,10 @@ def summarize(packet):
         displays = cell["displays"]
         print(f"{offset:+5} {bank} | {' '.join(displays[:2]):>17} | {' '.join(displays[2:]):>33} | "
               f"{str(gap):>11} | {str(excess):>24} | {cell['phase']}")
+        if cell["cpu_phases"]:
+            print(f"  CPU/RCP phases {cell['cpu_phases']}")
+        if cell["beats"]:
+            print("  " + ", ".join(f"{size} B, byte {target} {edge}" for size, target, edge in cell["beats"]))
     for row in packet["rows"]:
         if row["flags"]:
             print(f"failed offset {row['offset']:+}, BANK {row['bank']}, {row['size']}:{row['target']} "

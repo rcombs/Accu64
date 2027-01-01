@@ -1711,7 +1711,7 @@ ID | Test | Run | Registration
 2538 | sp.dma-register-reply | [`run`](../src/sp/sp_register_reply.c#L403) | [`sp_register_reply.c`](../src/sp/sp_register_reply.c#L468)
 2539 | sp.imem-fetch-alignment (Count) | [`ifg_test`](../src/sp/sp_imem_fetch_alignment.inc#L316) | [`sp_imem_fetch_alignment.inc`](../src/sp/sp_imem_fetch_alignment.inc#L416)
 2540 | sp.fixed-work-register-turn (Count) | [`fwr_test`](../src/sp/sp_fixed_work_register.inc#L311) | [`sp_fixed_work_register.inc`](../src/sp/sp_fixed_work_register.inc#L411)
-2541 | rsp.dma-refresh-packet-visibility | [`sp_refresh_packet_drain`](../src/sp/sp_refresh_packet_drain.inc#L223) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L387)
+2541 | rsp.dma-refresh-packet-visibility | [`sp_refresh_packet_drain`](../src/sp/sp_refresh_packet_drain.inc#L275) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L387)
 2542 | rsp.imem-mixed-tail (Count) | [`accu_rsp_imem_mixed_timing`](../src/rsp/rsp_imem_mixed.c#L286) | [`wire_device_overlap.c`](../src/contention/wire_device_overlap.c#L2093)
 2543 | cpu.posted-before-cold-or-resident-successor (CPU clocks) | [`successor_test`](../src/icache/posted_refill_history.c#L1027) → [`run`](../src/icache/posted_refill_history.c#L903) | [`posted_refill_history.c`](../src/icache/posted_refill_history.c#L1051)
 2544 | vi.compare-idle-wakeup | [`test`](../src/vi/vi_idle_wakeup.c#L237) | [`vi_idle_wakeup.c`](../src/vi/vi_idle_wakeup.c#L270)
