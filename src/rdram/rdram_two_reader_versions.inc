@@ -50,6 +50,23 @@ static void rvo_add(struct rvo_packet *p, unsigned layout, unsigned swap, unsign
     };
 }
 
+static void rvo_adjacent(struct rvo_packet *p, unsigned swap, unsigned placement,
+                         unsigned pi_age, unsigned dp_age, int half)
+{
+    unsigned sp_version = RVO_ANY, dp_version = RVO_ANY;
+    /* Both palettes and locations give opposite versions across these
+       two consecutive DPC issue clocks at the matched PI/SP opening. */
+    if (pi_age == 200 && dp_age == 1363 && half == 0) {
+        sp_version = RVO_NEW;
+        dp_version = RVO_OLD;
+    } else if (pi_age == 200 && dp_age == 1364 && half == -1) {
+        sp_version = RVO_OLD;
+        dp_version = RVO_NEW;
+    }
+    rvo_add(p, RVO_SHARED, swap, SP | DP | TC_PI_CLIENT, pi_age, dp_age, half,
+            dp_age + 40, RVO_CROSSOVER, sp_version, dp_version, placement);
+}
+
 static void rvo_schedule(struct rvo_packet *p)
 {
     static const struct {
@@ -98,12 +115,14 @@ static void rvo_schedule(struct rvo_packet *p)
                     if (!p->profile && pi_age != 202)
                         continue;
                     for (int half = -1; half <= 0; ++half)
-                        rvo_add(p, RVO_SHARED, swap, SP | DP | TC_PI_CLIENT, pi_age, dp_age,
-                                half, dp_age + 40, RVO_CROSSOVER, RVO_ANY, RVO_ANY, placement);
+                        rvo_adjacent(p, swap, placement, pi_age, dp_age, half);
                 }
             }
-            if (!p->profile)
+            if (!p->profile) {
+                rvo_adjacent(p, swap, placement, 200, 1363, 0);
+                rvo_adjacent(p, swap, placement, 200, 1364, -1);
                 continue;
+            }
             for (unsigned layout = 0; layout < RVO_LAYOUTS; ++layout) {
                 for (unsigned tap = 0; tap < COUNT(publication_cuts); ++tap)
                     rvo_add(p, layout, swap, TC_PI_CLIENT, 178, 1240, 0, publication_cuts[tap],

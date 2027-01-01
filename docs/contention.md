@@ -300,8 +300,10 @@ coarse calibration.
 An old SP word with a new DPC color orders the samples SP, PI,
 DPC. A new SP word with an old DPC color gives the reciprocal
 order. Equal versions leave reader order open. The ROM scores
-the forced orders, guards and valid versions. It retains the
-closely spaced shared results without a frequency requirement.
+the forced orders, guards and valid versions. At PI opening
++200 Count, it also scores the reversal between DPC issue clocks
+2731 and 2732 for both palettes and command addresses. The remaining
+closely spaced shared results stay diagnostic.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rvo-forward.z64 4130 1
