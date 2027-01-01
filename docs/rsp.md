@@ -5771,7 +5771,11 @@ possible values and same-visit length order.
 The Cause marker bounds the entire train. The readback and marker
 witnesses leave the internal RI grant time unresolved.
 
-Default retains the quiet length, cursor, BUSY and DMEM controls.
+Default keeps all 120 BANK calibration visits. At each CPU phase
+it reads length, cursor, BUSY and DMEM separately at slot 21, then
+checks BUSY and DMEM at slot 24 and the dry two-read marker.
+The quiet apertures distinguish length and cursor advancement
+from completion and payload publication.
 Selectors `0x31`–`0x38` cover release offsets −120, −24, −12 and
 +16 Count, with each successive pair visiting the same coordinates
 in opposite orders. These settings are launch requests. Use the
