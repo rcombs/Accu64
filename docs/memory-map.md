@@ -6414,8 +6414,28 @@ ROM SHA-256
   [RI](refresh.md), and [SI](si.md) functional fixtures.
 
 The mirror checks sample the documented register blocks and sweep the
-SP memory mirror bits. [SP IMEM BIST](sp-ibist.md) has separate active tests. RDP span diagnostics and PIF ROM
-access before boot lockout remain open. [N64brew memory map](https://n64brew.dev/wiki/Memory_map)
+SP memory mirror bits. [SP IMEM BIST](sp-ibist.md) has separate active tests. PIF ROM
+access before boot lockout remains open.
+
+### RDP span test port
+
+Following [Snapper64's span tests](https://github.com/HailToDodongo/snapper64/tree/6ff43f57c25794b7ed6fa9a4c051191f699b0eaf/src/tests),
+2903 writes all ones, indexed tags and their complements through
+DPS_TEST_MODE, BUFTEST_ADDR and BUFTEST_DATA. Every 128-word page
+aliases the last page written. Each group of four returns two full
+words, the low byte and zero. [WCK1](sp-ibist.md) fields start at 32.
+
+2904 primes the color pipeline, seeds the port with repeated 55 bytes
+and draws eight sloping triangles, with heights 2–5 and right edges
+starting at 12 or 18 in a 16-pixel target. Fields 32–159 score the port.
+The short unclipped draw replaces entries 0–13. All others replace
+0–15. The written entries contain two BA652DE0 words, CC and zero.
+A primer prevents inherited data in the first entry on the short draw.
+Fields 160–255 independently check all 96 pixels. An implementation
+that only renders to RDRAM will miss the internal writes. Each visit
+also checks guards, DPC completion and interrupt acknowledgement.
+The fixture saves and restores the span contents and port selection.
+ [N64brew memory map](https://n64brew.dev/wiki/Memory_map)
 
 ## Independent BANK, SP fetch and PI publication cuts
 

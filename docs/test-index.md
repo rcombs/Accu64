@@ -1886,6 +1886,8 @@ ID | Test | Run | Registration
 2900 | sp.ibist.commands | [`registers`](../src/sp/ibist.c#L78) | [`ibist.c`](../src/sp/ibist.c#L249)
 2901 | sp.ibist.restart (Count) | [`timing`](../src/sp/ibist.c#L106) | [`ibist.c`](../src/sp/ibist.c#L250)
 2902 | sp.ibist.memory | [`memory`](../src/sp/ibist.c#L168) | [`ibist.c`](../src/sp/ibist.c#L251)
+2903 | rdp.span.port | [`access_test`](../src/rdp/rdp_span_port.c#L52) | [`rdp_span_port.c`](../src/rdp/rdp_span_port.c#L116)
+2904 | rdp.span.raster | [`raster`](../src/rdp/rdp_span_port.c#L72) | [`rdp_span_port.c`](../src/rdp/rdp_span_port.c#L118)
 
 ## 4000–4099
 
