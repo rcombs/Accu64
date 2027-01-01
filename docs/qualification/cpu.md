@@ -11485,3 +11485,48 @@ model giving the other receivers the SP return shift fails in 76 of
 BUSY check remain independently scored, and SP IO_FULL remains recorded.
 
 [Scoped ROMs, receipts and compiled replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-second-return-049d8e14d81d-scoped/README.md>)
+
+## SRT1 staged MI and VI returns
+
+The original NTSC Expansion Pak console passed SRT1 #4114 Default in
+161.370 ms for 336 visits. The six 0–64 spacing sweeps passed 1,560
+visits each per order. The extended lead-6 sweep through spacing 70
+passed 1,704 visits per order. The GRT1 #4113/0, SBB1 #4110/0 and
+AOW1 #4109/0 holdouts preserved their scored outcomes. GRT1 and SBB1
+matched their archived values and timings. AOW1 differed in 31 raw
+RSP last-BUSY slots within the checked timing bands.
+
+A and the RAM SW remain at the GRT1 PCs. The load and dependent use
+move through warm slots while the closing Count triplet stays fixed.
+The verified same primer, guarded DPC origin, RI BANK bracket and six
+realized phases apply to both Default and expanded visitors. The exact
+fixed-cut score uses the no-DMA plateau, the measured loaded plateau
+and the three-phase ordinary receiver rate. The decoder subtracts
+the scheduled post-use padding to expose the return plateau directly.
+At spacing zero, 96 matched active and quiet visits reproduce the
+corresponding GRT1 cut. Source and destination words, guards, SP
+post publication, the RDRAM write and receiver values are all checked.
+
+At DMA lead 6, MI and VI initially leave their plateaus at spacings
+45–46. VI first rejoins its quiet curve and incurs a second delay at
+spacing 53–54. MI does not show that interval. The VI excess is three
+to five CPU clocks, and it ends at spacings 62–63. The added 32 bytes
+in the 352-byte control leave both lead-6 curves unchanged. At lead
+48, the longer tail delays both initial plateaus and their release
+by six clocks. At lead 24, replacing A with a neutral slot shortens
+the quiet plateaus by 9–11 clocks and preserves the active curves.
+The conflicting-page write with the same primer moves the active MI
+and VI plateaus in opposite directions by one or two clocks.
+
+The scorer replay rejects erasing the extra VI delay in 20 of 42
+active lead-6 VI visits in Default. It rejects a fixed six-clock
+shift of that interval with the longer tail in 12 Default visits.
+Ignoring the actual tail length changes the verdict in all 48
+Default active lead-48 visits. A constant 11-clock live VI-minus-MI
+gap, as seen in the archived a1000 and m1002 GRT1 packets, is
+excluded in 20 of 24 active lead-48 VI Default visits. The
+observations distinguish the shared initial plateau from the later
+VI-only interval. Individual grants and read preparation times
+remain unresolved.
+
+[Scoped ROMs, console evidence and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-staged-return-1bc191109629-scoped/README.md>)
