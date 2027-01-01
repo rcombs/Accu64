@@ -243,3 +243,4 @@ missing_shade accu_missing_shade_tests
 edge_cases accu_edge_cases_tests
 watch_masks accu_watch_mask_tests
 vi_port_mask accu_vi_port_mask_tests
+pi_busy_opcode accu_pi_busy_opcode_tests

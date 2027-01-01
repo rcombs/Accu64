@@ -2047,6 +2047,8 @@ ID | Test | Run | Registration
 4142 | rsp.dma.read-last-packet-release | [`last_packet_release`](../src/rdp/rdp_medium_last_packet.inc#L313) | [`rdp_medium_last_packet.inc`](../src/rdp/rdp_medium_last_packet.inc#L367)
 4143 | cpu.cached-store-context-allocation (CPU clocks) | [`cached_sd_context`](../src/dcache/cached_sd_context.inc#L297) | [`cached_ld_return.c`](../src/dcache/cached_ld_return.c#L335)
 4144 | cpu.dcache-byte-mixed-victims (CPU clocks) | [`mvb_test`](../src/dcache/mixed_byte_stream.c#L237) | [`mixed_byte_stream.c`](../src/dcache/mixed_byte_stream.c#L324)
+4145 | pi.posted-busy-opcode | [`io_busy`](../src/pi/pi_busy_opcode.c#L401) → [`run`](../src/pi/pi_busy_opcode.c#L314) | [`pi_busy_opcode.c`](../src/pi/pi_busy_opcode.c#L408)
+4146 | pi.dma-busy-cart-reads | [`dma_busy_test`](../src/pi/pi_busy_opcode.c#L402) → [`run`](../src/pi/pi_busy_opcode.c#L314) | [`pi_busy_opcode.c`](../src/pi/pi_busy_opcode.c#L409)
 
 ## 65500–65599
 
