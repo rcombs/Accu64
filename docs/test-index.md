@@ -1900,6 +1900,7 @@ ID | Test | Run | Registration
 2914 | rdp.edge.aa-clamp | [`clamp_edges`](../src/rdp/rdp_edge_cases.c#L106) → [`run_edges`](../src/rdp/rdp_edge_cases.c#L65) | [`rdp_edge_cases.c`](../src/rdp/rdp_edge_cases.c#L119)
 2915 | rdp.edge.aa-wrap | [`wrap_edges`](../src/rdp/rdp_edge_cases.c#L110) → [`run_edges`](../src/rdp/rdp_edge_cases.c#L65) | [`rdp_edge_cases.c`](../src/rdp/rdp_edge_cases.c#L121)
 2917 | cpu.watch.write-masks | [`watch_masks`](../src/cpu/watch_masks.c#L13) | [`watch_masks.c`](../src/cpu/watch_masks.c#L43)
+2918 | vi.test-addr.write-mask | [`address_mask`](../src/vi/vi_port_mask.c#L16) | [`vi_port_mask.c`](../src/vi/vi_port_mask.c#L45)
 
 ## 4000–4099
 

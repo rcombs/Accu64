@@ -10,3 +10,11 @@ motivate checking register readback independently of its effects. Use the [WCK1 
   Fields 32–35 are the two reads and both restoration checks.
   See the [VR4300 User's Manual](https://hack64.net/docs/VR43XX.pdf),
   WatchLo and WatchHi registers, and [the watchpoint tests](cpu.md#watchlo-physical-address-exceptions).
+* **2918** checks [VI_TEST_ADDR](https://n64brew.dev/wiki/Video_Interface?oldid=5791#0x0440_0038_-_VI_TEST_ADDR)
+  after quieting scanout. The test supplies sync timing for the empty
+  field even on a cold boot before display initialization. Arm FFFF,
+  field 0 checks setup. It combines each legal slot with all high
+  bits set and also walks each input bit independently. Field 32
+  checks zero, 33 the low seven bits, and 34 the restored address.
+  The test leaves the staged data alone. [2720](vi-replicate.md)
+  separately checks the line-buffer write path.
