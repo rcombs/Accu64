@@ -30,7 +30,7 @@ def parse(packet):
         raise ValueError("Truncated DLP1 header")
     h = dict(zip(HEADER_NAMES, HEADER.unpack_from(packet), strict=True))
     if ((h["magic"], h["version"], h["stride"]) != (b"DLP1", 1, ROW.size)
-            or h["count"] > h["expected"] or h["profile"] > 8
+            or h["count"] > h["expected"] or h["profile"] > 12
             or len(packet) != HEADER.size + h["expected"] * ROW.size
             or mailbox and (mailbox["id"], mailbox["parameter"]) != (ID, h["profile"])):
         raise ValueError("Invalid DLP1 header or mailbox")

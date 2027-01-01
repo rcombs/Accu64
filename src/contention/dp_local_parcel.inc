@@ -4,6 +4,9 @@ enum {
     DLP_ID = 4136, DLP_MAGIC = 0x444c5031, /* DLP1 */
     DLP_LIMIT = 2100, DLP_WORDS = 20, DLP_UNUSED_SP = 96,
     DLP_FIRST_WIDTH = 10, DLP_ORDER_CUT = 27,
+    DLP_ADDRESS_LOW = 9, DLP_ADDRESS_HIGH = 11, DLP_LAST_PROFILE = 12,
+    DLP_ADDRESS_START = 11, DLP_ADDRESS_SPLIT = 19, DLP_ADDRESS_END = 25,
+    DLP_ADDRESS_SOLO = 13, DLP_ADDRESS_QWORD11 = 15,
 };
 struct dlp_key {
     uint8_t words, sp, tap, slot;
@@ -48,6 +51,8 @@ static unsigned dlp_publication(unsigned words, int offset)
        independent visits. A full parcel adds one visible slot here. */
     if (words && offset <= 2)
         return 30 - offset + (words >= DLP_FIRST_WIDTH);
+    if (words && offset >= DLP_ADDRESS_START && offset < DLP_ADDRESS_SOLO)
+        return 30;
     if (words > DLP_FIRST_WIDTH && offset >= DLP_ORDER_CUT)
         return 55 + (words == DLP_WORDS);
     return offset + 17;
@@ -58,7 +63,7 @@ static unsigned dlp_head(unsigned words, bool sp, int offset, bool continuing)
     const unsigned first = sp && offset == 2 ? 15 : 16;
     if (!continuing)
         return first;
-    if (sp && words > DLP_FIRST_WIDTH && offset > 2 && offset < DLP_ORDER_CUT)
+    if (sp && words > DLP_FIRST_WIDTH && offset >= DLP_ADDRESS_QWORD11 && offset < DLP_ORDER_CUT)
         return offset + 28;
     return first + 26;
 }
@@ -92,6 +97,39 @@ static void dlp_compact_pair(struct dlp_packet *p, unsigned words, unsigned offs
     }
 }
 
+static void dlp_address_compact(struct dlp_packet *p)
+{
+    /* Last delayed SP offer, first solo-speed offer, the qword-11
+       boundary, and the original issue-24/25 comparison. */
+    static const uint8_t offsets[] = {12, 13, 14, 15, 24, 25};
+    static const uint8_t lengths[] = {0, 10, 11};
+    for (unsigned i = 0; i < sizeof offsets; ++i) {
+        const unsigned offset = offsets[i];
+        for (unsigned j = 0; j < sizeof lengths; ++j) {
+            const unsigned words = lengths[j], edge = dlp_publication(words, offset);
+            dlp_add(p, words, true, offset, UNTOUCHED, 0);
+            for (unsigned slot = edge - 1; slot <= edge; ++slot)
+                for (unsigned tap = HEAD; tap <= BUSY; ++tap)
+                    dlp_add(p, words, true, offset, tap, slot);
+            if (!words) {
+                dlp_add(p, words, true, offset, CURRENT, edge);
+                continue;
+            }
+            dlp_add(p, words, false, offset, UNTOUCHED, 0);
+            for (unsigned sp = 0; sp < 2; ++sp) {
+                dlp_add(p, words, sp, offset, CURRENT, offset + 2);
+                if (offset < DLP_ADDRESS_END)
+                    dlp_add(p, words, sp, offset, CURRENT, offset + 3);
+                if (words > DLP_FIRST_WIDTH) {
+                    const unsigned second = dlp_head(words, sp, offset, true);
+                    dlp_add(p, words, sp, offset, CURRENT, second - 1);
+                    dlp_add(p, words, sp, offset, CURRENT, second);
+                }
+            }
+        }
+    }
+}
+
 static void dlp_compact(struct dlp_packet *p)
 {
     static const uint8_t first[] = {0, 1, 9, 10, 11};
@@ -102,6 +140,35 @@ static void dlp_compact(struct dlp_packet *p)
     for (unsigned w = 0; w < sizeof continuing; ++w)
         for (unsigned offset = DLP_ORDER_CUT - 1; offset <= DLP_ORDER_CUT; ++offset)
             dlp_compact_pair(p, continuing[w], offset);
+    dlp_address_compact(p);
+}
+
+static void dlp_address_sweep(struct dlp_packet *p)
+{
+    const unsigned first = p->profile < DLP_ADDRESS_HIGH ? DLP_ADDRESS_START : DLP_ADDRESS_SPLIT;
+    const unsigned last = p->profile < DLP_ADDRESS_HIGH ? DLP_ADDRESS_SPLIT - 1 : DLP_ADDRESS_END;
+    for (unsigned offset = first; offset <= last; ++offset) {
+        static const uint8_t lengths[] = {0, 10, 11};
+        for (unsigned i = 0; i < sizeof lengths; ++i) {
+            const unsigned words = lengths[i];
+            dlp_add(p, words, true, offset, UNTOUCHED, 0);
+            for (unsigned slot = offset + 9; slot <= offset + 29; ++slot)
+                for (unsigned tap = HEAD; tap <= BUSY; ++tap)
+                    dlp_add(p, words, true, offset, tap, slot);
+            if (!words) {
+                dlp_add(p, words, true, offset, CURRENT, offset + 17);
+                continue;
+            }
+            dlp_add(p, words, false, offset, UNTOUCHED, 0);
+            for (unsigned sp = 0; sp < 2; ++sp) {
+                for (unsigned slot = 13; slot <= 27; ++slot)
+                    dlp_add(p, words, sp, offset, CURRENT, slot);
+                if (words > DLP_FIRST_WIDTH)
+                    for (unsigned slot = 37; slot <= 55; ++slot)
+                        dlp_add(p, words, sp, offset, CURRENT, slot);
+            }
+        }
+    }
 }
 
 static void dlp_schedule(struct dlp_packet *p)
@@ -114,6 +181,10 @@ static void dlp_schedule(struct dlp_packet *p)
                                       23, 24, 25, 26, 27, 40, 41, 42, 43, 48, 56};
     if (!p->profile) {
         dlp_compact(p);
+        return;
+    }
+    if (p->profile >= DLP_ADDRESS_LOW) {
+        dlp_address_sweep(p);
         return;
     }
     if (p->profile >= 5) {
@@ -303,8 +374,13 @@ static unsigned dlp_grade_row(const struct dlp_row *r)
         const unsigned width = k->words < DLP_FIRST_WIDTH ? k->words : DLP_FIRST_WIDTH;
         const unsigned first = dlp_head(k->words, k->sp, k->sp_slot, false);
         const unsigned second = dlp_head(k->words, k->sp, k->sp_slot, true);
-        const unsigned words = dlp_visible_words(k->slot, first, width) +
-                               dlp_visible_words(k->slot, second, k->words - width);
+        unsigned head = dlp_visible_words(k->slot, first, width);
+        /* During the first parcel one sample can lead the sham by
+           one qword. The following sample returns to the same cursor. */
+        if (k->sp && k->sp_slot >= DLP_ADDRESS_SOLO && k->sp_slot <= DLP_ADDRESS_END &&
+            k->slot == k->sp_slot + 2 && head < width)
+            ++head;
+        const unsigned words = head + dlp_visible_words(k->slot, second, k->words - width);
         return r->observed == DP_SAME + 8 * words ? 0 : PROGRESS;
     }
     default: {
@@ -383,7 +459,7 @@ static void dp_local_parcel(struct accu_result *result)
     p->end_pc = RCS_IMEM + 4 * RCS_OFFER;
     accu_after_cleanup(dlp_capture);
     const size_t bytes = (rcs_cpu_end - rcs_cpu) * 4;
-    if (p->profile > 8 || bytes > ACCU_rcs_cpu_BYTES ||
+    if (p->profile > DLP_LAST_PROFILE || bytes > ACCU_rcs_cpu_BYTES ||
         !accu_probe_quiet_ntsc_video() || accu_refresh_devices_busy()) {
         p->flags = SETUP;
         goto done;
@@ -418,6 +494,8 @@ static const struct accu_parameter_range dlp_ranges[] = {
     {3, 4, 1, "Continuing mapped parcel with SP shammed"},
     {5, 6, 1, "Local SP offers before the continuing parcel cut"},
     {7, 8, 1, "Local SP offers after the continuing parcel cut"},
+    {DLP_ADDRESS_LOW, DLP_ADDRESS_HIGH - 1, 1, "Local SP offers at slots 11-18"},
+    {DLP_ADDRESS_HIGH, DLP_LAST_PROFILE, 1, "Local SP offers at slots 19-25"},
 };
 static const struct accu_parameters dlp_parameters = {
     .ranges = dlp_ranges, .range_count = sizeof dlp_ranges / sizeof *dlp_ranges,
