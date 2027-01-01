@@ -57,6 +57,10 @@ ACCEPT_COMPACT = (
     (22, "dram"), (18, "busy"), (18, "word"), (24, "busy"), (24, "word"),
     (22, "dry-length"), (22, "dry-two"),
 )
+ACCEPT_BUDGET_COMPACT = (
+    (21, "length"), (21, "dram"), (21, "busy"), (21, "word"),
+    (24, "busy"), (24, "word"), (22, "dry-two"),
+)
 ACCEPT_MAIN = ((0, "nop"), *((slot, name) for slot in range(18, 27) for name in ACCEPT_NAMES[1:]))
 ACCEPT_EARLY = tuple((slot, name) for slot in (12, 14, 16) for name in ("length", "dram", "busy", "word"))
 ACCEPT_TAIL = tuple((22, name) for name in ACCEPT_DRY)
@@ -132,12 +136,16 @@ def prefix_reads(row, values, sample_pc):
     return reads
 
 
-def accept_plan(cell, profile, cases):
+def accept_plan(cell, profile, cases, budget_compact=False):
     cohort, index = divmod(cell - STROBES // 2, len(cases))
     slot, name = cases[index]
     arm = ACCEPT_NAMES.index(name) if name in ACCEPT_NAMES else len(ARMS) + ACCEPT_DRY.index(name)
     offset = ACCEPT_OFFSETS[(profile - 0x31) // 2 if profile else 0]
-    return arm, (cohort ^ index) & 1, offset, 0, PHASES[cohort // 2], slot, name
+    if budget_compact:
+        bank, phase = (cohort ^ (index >= 4)) & 1, PHASES[cohort]
+    else:
+        bank, phase = (cohort ^ index) & 1, PHASES[cohort // 2]
+    return arm, bank, offset, 0, phase, slot, name
 
 
 def accept_reads(row, values, sample_pc):
@@ -191,9 +199,18 @@ def decode(raw):
         raise ValueError("unexpected refresh mailbox test ID")
     profiles = (ACCEPT_PROFILES if acceptance else {17: False, 18: True} if prefix else {15: False, 16: True} if length else
                 {13: False, 14: True} if service else REVERSE_BY_PROFILE)
-    accept_cases = (ACCEPT_COMPACT if not profile else
-                    ACCEPT_MAIN + (ACCEPT_EARLY if version == 2 else ()) + ACCEPT_TAIL)
-    visits = (2 * len(PHASES) * len(accept_cases) if acceptance else
+    # Version 2 retains the same wire layout. Its compact schedule is
+    # identified by the full planned count, even in a partial packet.
+    budget_compact = (acceptance and version == 2 and not profile
+                      and expected == STROBES + len(PHASES) * len(ACCEPT_BUDGET_COMPACT))
+    if budget_compact:
+        accept_cases = ACCEPT_BUDGET_COMPACT
+    elif not profile:
+        accept_cases = ACCEPT_COMPACT
+    else:
+        accept_cases = ACCEPT_MAIN + (ACCEPT_EARLY if version == 2 else ()) + ACCEPT_TAIL
+    accept_cohorts = len(PHASES) if budget_compact else 2 * len(PHASES)
+    visits = (accept_cohorts * len(accept_cases) if acceptance else
               PREFIX_VISITS if prefix else LENGTH_VISITS if length else VISITS)
     fixed_slot = SERVICE_FIXED_SLOT if service else MARKER_SLOT
     length_family = length or prefix or acceptance
@@ -233,7 +250,8 @@ def decode(raw):
             selected_source += 0x200000 * device
             expected_pad, name = 0, SERVICE_ARMS[arm]
         elif acceptance and not strobe:
-            arm, bank, offset, expected_pad, phase, expected_slot, name = accept_plan(cell, profile, accept_cases)
+            arm, bank, offset, expected_pad, phase, expected_slot, name = accept_plan(
+                cell, profile, accept_cases, budget_compact)
         elif (length or prefix) and not strobe:
             profile_plan = prefix_plan if prefix else length_plan
             arm, bank, offset, expected_pad, phase, expected_slot, device = profile_plan(cell)

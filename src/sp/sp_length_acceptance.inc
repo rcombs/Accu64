@@ -19,11 +19,10 @@ enum {
 };
 static const int16_t sra_offsets[] = {-120, -24, -12, 16};
 static const uint8_t sra_compact[][2] = {
-    {0, SRA_NOP},
-    {18, SRA_LENGTH}, {21, SRA_LENGTH}, {24, SRA_LENGTH}, {26, SRA_LENGTH},
-    {21, SRA_ONE}, {21, SRA_ONE_LENGTH}, {21, SRA_TWO}, {21, SRA_TWO_LENGTH},
-    {22, SRA_DRAM}, {18, SRA_BUSY}, {18, SRA_WORD}, {24, SRA_BUSY}, {24, SRA_WORD},
-    {22, SRA_DRY_LENGTH}, {22, SRA_DRY_TWO},
+    /* Separate visits at slot 21 distinguish acceptance from retirement;
+       slot 24 verifies that BUSY and the payload then retire. */
+    {21, SRA_LENGTH}, {21, SRA_DRAM}, {21, SRA_BUSY}, {21, SRA_WORD},
+    {24, SRA_BUSY}, {24, SRA_WORD}, {22, SRA_DRY_TWO},
 };
 _Static_assert(sizeof(struct sbe_packet) + SRA_ROWS * (sizeof(struct sri_row) + sizeof(struct srl_reads)) +
                sizeof(struct sri_fit) <= ACCU_probe_packet_BYTES - 64,
@@ -32,6 +31,11 @@ _Static_assert(sizeof(struct sbe_packet) + SRA_ROWS * (sizeof(struct sri_row) + 
 static unsigned sra_cases(unsigned profile)
 {
     return profile ? SRA_EXPANDED_CASES : ARRAY_COUNT(sra_compact);
+}
+
+static unsigned sra_cohorts(unsigned profile)
+{
+    return profile ? SRA_COHORTS : ARRAY_COUNT(sri_phases);
 }
 
 static bool sra_dry(unsigned arm)
@@ -63,7 +67,7 @@ static unsigned sra_kind(unsigned arm)
 static void sra_plan(struct sri_row *row, unsigned cell, unsigned profile)
 {
     const unsigned cases = sra_cases(profile);
-    const unsigned visits = SRA_COHORTS * cases;
+    const unsigned visits = sra_cohorts(profile) * cases;
     if (cell < SRI_STROBES / 2 || cell >= SRI_STROBES / 2 + visits) {
         sri_plan(row, cell < SRI_STROBES / 2 ? cell : cell + SRI_VISITS - visits);
         return;
@@ -74,8 +78,10 @@ static void sra_plan(struct sri_row *row, unsigned cell, unsigned profile)
     const unsigned cohort = cell / cases;
     const unsigned index = cell % cases;
     struct sop_row *const r = &row->visit.base;
-    row->visit.clock.phase = sri_phases[cohort / 2];
-    r->tap.bank = (cohort ^ index) & 1;
+    row->visit.clock.phase = sri_phases[profile ? cohort / 2 : cohort];
+    /* Keep the four compact slot-21 witnesses on the same BANK
+       polarity at each phase. The later controls use the other. */
+    r->tap.bank = (cohort ^ (profile ? index : index >= 4)) & 1;
     r->tap.offset = sra_offsets[profile ? (profile - SRA_FIRST) / 2 : 0];
     if (!profile) {
         r->slot = sra_compact[index][0];

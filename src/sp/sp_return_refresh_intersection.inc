@@ -241,32 +241,82 @@ static struct rsa_clock_anchor sri_anchor(const struct edge *edge, uint32_t base
                                    sri_tick(base, edge->hi, line, 3) + (int32_t)line};
 }
 
-static void sri_intersect(struct sri_interval *epoch, struct rsa_clock_anchor anchor, int32_t drift)
+/* The fitter runs after the last sample. Decode each raw witness once,
+   then intersect its affine bounds over the contiguous candidate rates. */
+struct sri_model {
+    int32_t drift;
+    struct sri_interval epoch;
+};
+
+struct sri_envelope {
+    struct sri_interval epochs[RSA_FIT_CAPACITY];
+    int32_t last_line;
+};
+
+struct sri_fit_work {
+    struct sri_envelope bank[2], cutoff[2];
+    struct sri_model bank_models[RSA_FIT_CAPACITY];
+    struct sri_model cutoff_models[RSA_FIT_CAPACITY];
+};
+_Static_assert(sizeof(struct sri_fit_work) <= ACCU_memory_dma_BYTES,
+               "SRI post-capture fit workspace");
+
+/* At increasing ordinals the next affine bound has an equal or
+   steeper downward slope than every stored bound. It can tighten the
+   lower envelope only from the low-rate end and the upper envelope
+   only from the high-rate end. Out-of-order witnesses use a full pass. */
+static void sri_apply(struct sri_envelope *envelope, unsigned rates, int32_t first,
+                      struct rsa_clock_anchor anchor)
 {
-    const int32_t shift = anchor.line * drift;
-    if (anchor.lo != INT32_MIN && anchor.lo - shift > epoch->lo)
-        epoch->lo = anchor.lo - shift;
-    if (anchor.hi != INT32_MAX && anchor.hi - shift < epoch->hi)
-        epoch->hi = anchor.hi - shift;
+    const bool ordered = anchor.line >= envelope->last_line;
+    if (ordered)
+        envelope->last_line = anchor.line;
+    struct sri_interval *const epochs = envelope->epochs;
+    const int32_t shift = anchor.line * first;
+    if (anchor.lo != INT32_MIN) {
+        int32_t bound = anchor.lo - shift;
+        for (unsigned i = 0; i < rates; ++i, bound -= anchor.line) {
+            if (bound > epochs[i].lo)
+                epochs[i].lo = bound;
+            else if (ordered)
+                break;
+        }
+    }
+    if (anchor.hi != INT32_MAX) {
+        int32_t bound = anchor.hi - shift - anchor.line * (int32_t)(rates - 1);
+        for (unsigned i = rates; i-- > 0; bound += anchor.line) {
+            if (bound < epochs[i].hi)
+                epochs[i].hi = bound;
+            else if (ordered)
+                break;
+        }
+    }
 }
 
-static void sri_constraints(struct sri_interval *epoch, const struct sri_row *row, uint32_t base, int32_t drift)
+static bool sri_bank_read(const struct sri_row *row)
+{
+    const struct sbe_row *const tap = &row->visit.base.tap;
+    return tap->arm == SRI_BANK_READ && !sri_missed_bank(tap);
+}
+
+static void sri_bank_constraints(struct sri_envelope *epochs, unsigned rates, int32_t first,
+                                 const struct sri_row *row, uint32_t base)
 {
     const struct sop_precise_row *const r = &row->visit;
     const struct sbe_trace *const t = &r->base.tap.trace;
     for (unsigned i = 0; i < SBE_PREFETCH; ++i)
-        sri_intersect(epoch, sri_anchor(&t->pre[i], base, sri_line(base, t->pre[i].hi)), drift);
-    for (unsigned i = 0; i < SBE_POSTFETCH; ++i)
-        sri_intersect(epoch, sri_anchor(&t->post[i], base, sri_line(base, t->post[i].hi)), drift);
-    if (r->base.tap.arm == SRI_BANK_READ && !sri_missed_bank(&r->base.tap)) {
+        sri_apply(epochs, rates, first, sri_anchor(&t->pre[i], base, sri_line(base, t->pre[i].hi)));
+    if (sri_bank_read(row)) {
         const int32_t line = row->line;
         const bool next = !!(r->base.tap.sample & BANK) == r->base.tap.bank;
         const int open = sop2_issue_quarters(r) + 2; /* LW is in the branch delay slot. */
         const int close = 2 * (int)(r->clock.close_second - t->release.hi - 1);
         const int32_t lo = next ? INT32_MIN : sri_tick(base, t->release.lo, line, open) - line;
         const int32_t hi = next ? sri_tick(base, t->release.hi, line, close) + line : INT32_MAX;
-        sri_intersect(epoch, (struct rsa_clock_anchor){line, lo, hi}, drift);
+        sri_apply(epochs, rates, first, (struct rsa_clock_anchor){line, lo, hi});
     }
+    for (unsigned i = 0; i < SBE_POSTFETCH; ++i)
+        sri_apply(epochs, rates, first, sri_anchor(&t->post[i], base, sri_line(base, t->post[i].hi)));
 }
 
 static int32_t sri_round(int32_t scaled, bool upper)
@@ -278,12 +328,11 @@ static int32_t sri_round(int32_t scaled, bool upper)
 /* ROS1 measured an RI read's six return slots relative to its visible
    cutoff. Fit that epoch independently of the physical BANK brackets:
    they share a clock rate and may have a fixed sampling bias. */
-static bool sri_cutoff(struct sri_interval *epoch, const struct sri_row *row, uint32_t base, int32_t drift)
+static bool sri_cutoff_anchor(struct rsa_clock_anchor *anchor, const struct sri_row *row,
+                              uint32_t base)
 {
     const struct sop_precise_row *const r = &row->visit;
     const struct sbe_row *const tap = &r->base.tap;
-    if (tap->arm != SRI_BANK_READ || sri_missed_bank(tap))
-        return true;
     const unsigned residue = (r->clock.phase + 1) % 3;
     const int open_half = r->clock.open_second - r->clock.open_first - 1;
     const int close_half = r->clock.close_second - tap->trace.release.hi - 1;
@@ -298,27 +347,130 @@ static bool sri_cutoff(struct sri_interval *epoch, const struct sri_row *row, ui
     const int32_t issue = sri_tick(base, tap->trace.release.lo, line, 2 * (open_half + 2) + correction);
     const int32_t lo = span[0].hi == ROS_FUTURE ? INT32_MIN : issue - span[0].hi * RSA_DRIFT_SCALE - line;
     const int32_t hi = span[0].lo == ROS_PAST ? INT32_MAX : issue - span[0].lo * RSA_DRIFT_SCALE + line;
-    sri_intersect(epoch, (struct rsa_clock_anchor){line, lo, hi}, drift);
-    return epoch->lo <= epoch->hi;
+    *anchor = (struct rsa_clock_anchor){line, lo, hi};
+    return true;
 }
 
-static bool sri_cutoff_epoch(struct sri_interval *cutoff, const struct sri_row *rows, unsigned count,
-                             struct sri_fit *fit, uint32_t base, int32_t drift)
+static bool sri_compatible(struct sri_interval train, struct sri_interval held)
 {
-    for (unsigned i = 0; i < count; ++i)
-        if (i % 5 != 4 && !sri_cutoff(cutoff, &rows[i], base, drift))
-            return false;
-    if (cutoff->lo == INT32_MIN || cutoff->hi == INT32_MAX)
-        return false;
-    ++fit->cutoff_training;
-    struct sri_interval held = *cutoff;
-    for (unsigned i = 4; i < count; i += 5)
-        if (!sri_cutoff(&held, &rows[i], base, drift))
-            return false;
-    if (!fit->cutoff_models++)
-        fit->cutoff_rate_lo = drift;
-    fit->cutoff_rate_hi = drift;
-    return true;
+    return train.lo <= train.hi && held.lo <= held.hi &&
+           train.lo <= held.hi && held.lo <= train.hi;
+}
+
+static void sri_fit_models(struct sri_fit_work *work, const struct sri_row *rows, unsigned count,
+                           uint32_t base, int32_t first, unsigned rates, struct sri_fit *fit)
+{
+    const struct sri_interval unconstrained = {INT32_MIN, INT32_MAX};
+    bool bad_cutoff[2] = {false, false};
+    for (unsigned held = 0; held < 2; ++held) {
+        work->bank[held].last_line = 0;
+        work->cutoff[held].last_line = 0;
+        for (unsigned i = 0; i < rates; ++i) {
+            work->bank[held].epochs[i] = unconstrained;
+            work->cutoff[held].epochs[i] = unconstrained;
+        }
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        const unsigned held = i % 5 == 4;
+        const struct sri_row *const row = &rows[i];
+        sri_bank_constraints(&work->bank[held], rates, first, row, base);
+        if (sri_bank_read(row)) {
+            struct rsa_clock_anchor anchor;
+            if (sri_cutoff_anchor(&anchor, row, base))
+                sri_apply(&work->cutoff[held], rates, first, anchor);
+            else
+                bad_cutoff[held] = true;
+        }
+    }
+
+    fit->rate_lo = INT32_MAX;
+    fit->rate_hi = INT32_MIN;
+    for (unsigned i = 0; i < rates; ++i) {
+        const int32_t drift = first + (int32_t)i;
+        const struct sri_interval bank = work->bank[0].epochs[i];
+        if (bank.lo > bank.hi)
+            continue;
+        ++fit->training;
+        if (!sri_compatible(bank, work->bank[1].epochs[i]))
+            continue;
+        if (!fit->models)
+            fit->rate_lo = drift;
+        fit->rate_hi = drift;
+        /* Holdouts reject rates, while projections use the intervals
+           trained independently of the withheld rows. */
+        work->bank_models[fit->models++] = (struct sri_model){drift, bank};
+        const struct sri_interval cutoff = work->cutoff[0].epochs[i];
+        if (bad_cutoff[0] || cutoff.lo == INT32_MIN || cutoff.hi == INT32_MAX || cutoff.lo > cutoff.hi)
+            continue;
+        ++fit->cutoff_training;
+        if (bad_cutoff[1] || !sri_compatible(cutoff, work->cutoff[1].epochs[i]))
+            continue;
+        if (!fit->cutoff_models)
+            fit->cutoff_rate_lo = drift;
+        fit->cutoff_rate_hi = drift;
+        work->cutoff_models[fit->cutoff_models++] = (struct sri_model){drift, cutoff};
+    }
+}
+
+static int32_t sri_edge_at(const struct sri_model *model, int32_t line, bool upper)
+{
+    return (upper ? model->epoch.hi : model->epoch.lo) + line * model->drift;
+}
+
+/* The training upper edge is a minimum of affine bounds, so its
+   projection is concave in drift. The lower edge is convex. In either
+   case the surviving rates are ordered and the extremum is unimodal. */
+static int32_t sri_extreme_edge(const struct sri_model *models, unsigned count, int32_t line,
+                                bool upper)
+{
+    unsigned lo = 0, hi = count - 1;
+    while (lo < hi) {
+        const unsigned mid = lo + (hi - lo) / 2;
+        const int32_t here = sri_edge_at(&models[mid], line, upper);
+        const int32_t next = sri_edge_at(&models[mid + 1], line, upper);
+        if (upper ? here < next : here > next)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return sri_edge_at(&models[lo], line, upper);
+}
+
+static struct sri_interval sri_projection(const struct sri_model *models, unsigned count,
+                                          int32_t point, int32_t line)
+{
+    return (struct sri_interval){
+        sri_round(point - sri_extreme_edge(models, count, line, true) - line, false),
+        sri_round(point - sri_extreme_edge(models, count, line, false) + line, true),
+    };
+}
+
+static void sri_project(struct sri_row *rows, unsigned count, uint32_t base,
+                        const struct sri_fit_work *work, struct sri_fit *fit)
+{
+    for (unsigned i = 0; i < count; ++i) {
+        struct sri_row *const row = &rows[i];
+        const struct sop_precise_row *const r = &row->visit;
+        const int32_t line = row->line;
+        const int adjustment = r->base.tap.arm == SRI_BANK_READ ? 2 : 0;
+        const int32_t point = sri_tick(base, r->base.tap.trace.release.lo, line,
+                                       sop2_issue_quarters(r) + adjustment);
+        const struct sri_interval bank = sri_projection(work->bank_models, fit->models, point, line);
+        row->release_lo = bank.lo;
+        row->release_hi = bank.hi;
+        const unsigned width = bank.hi - bank.lo;
+        if (width > fit->width)
+            fit->width = width;
+        if (fit->cutoff_models) {
+            const struct sri_interval cutoff = sri_projection(work->cutoff_models, fit->cutoff_models,
+                                                               point, line);
+            row->cutoff_lo = cutoff.lo;
+            row->cutoff_hi = cutoff.hi;
+            const unsigned cutoff_width = cutoff.hi - cutoff.lo;
+            if (cutoff_width > fit->cutoff_width)
+                fit->cutoff_width = cutoff_width;
+        }
+    }
 }
 
 static bool sri_fit_epoch(struct sri_row *rows, unsigned count, struct sri_fit *fit)
@@ -347,62 +499,11 @@ static bool sri_fit_epoch(struct sri_row *rows, unsigned count, struct sri_fit *
     int32_t low, high;
     if (!rsa_drift_bounds(bounds, ARRAY_COUNT(bounds), &low, &high))
         return false;
-    fit->rate_lo = INT32_MAX;
-    fit->rate_hi = INT32_MIN;
-    for (int32_t drift = low; drift <= high; ++drift) {
-        struct sri_interval epoch = {INT32_MIN, INT32_MAX};
-        for (unsigned i = 0; i < count && epoch.lo <= epoch.hi; ++i)
-            if (i % 5 != 4)
-                sri_constraints(&epoch, &rows[i], base, drift);
-        if (epoch.lo > epoch.hi)
-            continue;
-        ++fit->training;
-        /* All withheld RI results must share one of the trained clocks.
-           Keep the training-only epoch for the reported projection. */
-        struct sri_interval held = epoch;
-        for (unsigned i = 4; i < count && held.lo <= held.hi; i += 5)
-            sri_constraints(&held, &rows[i], base, drift);
-        if (held.lo > held.hi)
-            continue;
-        ++fit->models;
-        if (drift < fit->rate_lo)
-            fit->rate_lo = drift;
-        fit->rate_hi = drift;
-        struct sri_interval cutoff = {INT32_MIN, INT32_MAX};
-        const bool refined = sri_cutoff_epoch(&cutoff, rows, count, fit, base, drift);
-        for (unsigned i = 0; i < count; ++i) {
-            struct sri_row *const row = &rows[i];
-            const struct sop_precise_row *const r = &row->visit;
-            const int32_t line = row->line;
-            const int adjustment = r->base.tap.arm == SRI_BANK_READ ? 2 : 0;
-            const int32_t point = sri_tick(base, r->base.tap.trace.release.lo, line,
-                                           sop2_issue_quarters(r) + adjustment) - line * drift;
-            const int32_t lo = sri_round(point - epoch.hi - line, false);
-            const int32_t hi = sri_round(point - epoch.lo + line, true);
-            if (lo < row->release_lo)
-                row->release_lo = lo;
-            if (hi > row->release_hi)
-                row->release_hi = hi;
-            if (refined) {
-                const int32_t first = sri_round(point - cutoff.hi - line, false);
-                const int32_t last = sri_round(point - cutoff.lo + line, true);
-                if (first < row->cutoff_lo)
-                    row->cutoff_lo = first;
-                if (last > row->cutoff_hi)
-                    row->cutoff_hi = last;
-            }
-        }
-    }
+    struct sri_fit_work *const work = (void *)ACCU_SCRATCH(memory_dma);
+    sri_fit_models(work, rows, count, base, low, high - low + 1, fit);
     if (!fit->models)
         return false;
-    for (unsigned i = 0; i < count; ++i) {
-        const struct sri_row *const row = &rows[i];
-        const unsigned width = row->release_hi - row->release_lo;
-        if (width > fit->width)
-            fit->width = width;
-        if (fit->cutoff_models && (unsigned)(row->cutoff_hi - row->cutoff_lo) > fit->cutoff_width)
-            fit->cutoff_width = row->cutoff_hi - row->cutoff_lo;
-    }
+    sri_project(rows, count, base, work, fit);
     return true;
 }
 
@@ -474,7 +575,7 @@ static void sri_run(struct accu_result *result, unsigned profile, bool acceptanc
 
     struct sbe_packet *const p = UncachedAddr(&PACKET);
     struct sri_row *const rows = (void *)p->rows;
-    const unsigned count = acceptance ? SRI_STROBES + SRA_COHORTS * sra_cases(profile) :
+    const unsigned count = acceptance ? SRI_STROBES + sra_cohorts(profile) * sra_cases(profile) :
                            prefix ? SRP_ROWS : bracket ? SRL_ROWS : SRI_ROWS;
     struct srl_reads *const reads = (void *)(rows + count);
     struct sri_fit fit = {0};

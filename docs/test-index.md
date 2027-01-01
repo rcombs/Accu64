@@ -2002,7 +2002,7 @@ ID | Test | Run | Registration
 4119 | cpu.sp-gap-continuation-read-window (CPU clocks) | [`test_sp_continuation_return`](../src/icache/sysad_sp_continuation_return.inc#L138) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L451)
 4120 | cpu.sp-gap-successor-restart (CPU clocks) | [`test_sp_gap_restart`](../src/icache/sysad_sp_gap_restart.inc#L229) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L453)
 4122 | sp.cpu-input-latch-release | [`test_sp_latch_release`](../src/icache/sysad_sp_latch_release.inc#L260) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L457)
-4123 | rsp.dma-length-local-acceptance | [`sp_length_acceptance`](../src/sp/sp_return_refresh_intersection.inc#L594) → [`sri_run`](../src/sp/sp_return_refresh_intersection.inc#L453) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L393)
+4123 | rsp.dma-length-local-acceptance | [`sp_length_acceptance`](../src/sp/sp_return_refresh_intersection.inc#L695) → [`sri_run`](../src/sp/sp_return_refresh_intersection.inc#L554) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L393)
 
 ## 65500–65599
 
