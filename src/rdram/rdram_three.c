@@ -585,6 +585,7 @@ static const struct accu_parameters rtc_parameters = {.ranges = rtc_ranges, .ran
 const struct accu_test_meta accu_meta_4036 = {.parameters = &rtc_parameters};
 
 #include "rdram_two_reader_versions.inc"
+#include "rdram_pairwise_versions.inc"
 
 static void joint_translation(struct accu_result *result)
 {
@@ -607,6 +608,8 @@ const struct accu_test_meta accu_meta_4128 = {.parameters = &jt_parameters};
 #include "rdram_drained_history.inc"
 
 ACCU_TEST_TABLE(accu_rdram_three_tests) = {
+    {RVP_ID, "rdram.pairwise-pi-publication", pairwise_versions, .expansion = true,
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4131},
     {RVO_ID, "rdram.two-readers-around-pi-publication", two_reader_versions, .expansion = true,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4130},
     {ID, "rdram.three-client-deferral", three_clients, .expansion = true,

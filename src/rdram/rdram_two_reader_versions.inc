@@ -11,7 +11,7 @@ enum {
     RVO_PAINT_GUARD = 0xbdefbdef, RVO_FILL = 0xf7000000,
 };
 enum rvo_layout { RVO_SHARED, RVO_SAME_ROW, RVO_DISJOINT, RVO_LAYOUTS };
-enum rvo_mode { RVO_CALIBRATION, RVO_CROSSOVER, RVO_PI_WORD };
+enum rvo_mode { RVO_CALIBRATION, RVO_CROSSOVER, RVO_PI_WORD, RVO_END_SHAM };
 enum rvo_version { RVO_ANY, RVO_OLD, RVO_NEW, RVO_PARKED };
 static const uint32_t rvo_colors[] = {0x07c107c1, 0x003f003f};
 static const uint16_t rvo_rom_offsets[] = {132, 260};
@@ -36,7 +36,7 @@ static const struct rvo_cut rvo_cuts[] = {
 struct rvo_key {
     uint16_t pi_age, dp_age, tap_age;
     int8_t half;
-    uint8_t mask, layout, swap, mode, expect_sp, expect_dp, placement, reserved[2];
+    uint8_t mask, layout, swap, mode, expect_sp, expect_dp, placement, expect_cpu, reserved;
 };
 struct rvo_row {
     struct rvo_key key;
@@ -72,19 +72,20 @@ static unsigned rvo_bank_age(unsigned profile)
     return TC_BANK_AGE + (profile == RVO_LATE_FORWARD || profile == RVO_LATE_FORWARD + 1 ? RVO_BANK_DELAY : 0);
 }
 
-static void rvo_add(struct rvo_packet *p, unsigned layout, unsigned swap, unsigned mask,
+static struct rvo_key *rvo_add(struct rvo_packet *p, unsigned layout, unsigned swap, unsigned mask,
                     unsigned pi_age, unsigned dp_age, int half, unsigned tap_age,
                     unsigned cohort, unsigned sp_version, unsigned dp_version, unsigned placement)
 {
     if (p->planned == RVO_CAPACITY) {
         p->flags |= BAD_SETUP;
-        return;
+        return NULL;
     }
-    /* Scratch also holds the other DMA probes. Start each visit with
-       empty flags so validation can accumulate its own witnesses. */
-    p->rows[p->planned++] = (struct rvo_row){.key = {
-        pi_age, dp_age, tap_age, half, mask, layout, swap, cohort, sp_version, dp_version, placement, {0},
+    /* The shared scratch packet may retain data from an earlier test. */
+    struct rvo_row *const row = &p->rows[p->planned++];
+    *row = (struct rvo_row){.key = {
+        pi_age, dp_age, tap_age, half, mask, layout, swap, cohort, sp_version, dp_version, placement, RVO_ANY, 0,
     }};
+    return &row->key;
 }
 
 static void rvo_crossover(struct rvo_packet *p, unsigned swap, unsigned placement,
@@ -234,8 +235,11 @@ static unsigned rvo_grade(const struct rvo_row *r)
         flags |= BAD_WORD;
     if (mode_dp ? r->color != paint[mode_dp] : r->color != initial && r->color != replacement)
         flags |= BAD_WORD;
-    if (k->mode == RVO_PI_WORD ? r->time.cpu_word != initial && r->time.cpu_word != replacement :
-                                r->time.cpu_word != 0)
+    const uint32_t cpu_word = r->time.cpu_word;
+    if (k->mode != RVO_PI_WORD && cpu_word != 0)
+        flags |= BAD_WORD;
+    if (k->mode == RVO_PI_WORD && (k->expect_cpu ? cpu_word != word[k->expect_cpu] :
+                                                   cpu_word != initial && cpu_word != replacement))
         flags |= BAD_WORD;
     if (r->sp_words[0] != (k->mask & SP ? RVO_FILL : GUARD) || r->control != RVO_CONTROL_COLOR ||
         r->backing[0] != RVO_FILL || r->backing[1] != (k->mask & TC_PI_CLIENT ? replacement : initial) ||
@@ -249,6 +253,7 @@ static void rvo_visit(const struct rvo_packet *p, struct rvo_row *r)
 {
     const struct rvo_key *const k = &r->key;
     const bool spi = k->mask & SP, pii = k->mask & TC_PI_CLIENT;
+    const bool end_sham = k->mode == RVO_END_SHAM;
     const uint32_t cart = p->cart[k->swap ^ 1], initial = rvo_colors[k->swap];
     r->list = RVO_FIRST_LIST + k->placement * RVO_LIST_STRIDE;
     const unsigned offset = r->list & 0x7ff;
@@ -292,14 +297,15 @@ static void rvo_visit(const struct rvo_packet *p, struct rvo_row *r)
     tc_pi[0] = r->writer;
     tc_pi[1] = cart;
 
-    const uint32_t origin = p->origin + rvo_phase(p->profile);
-    const unsigned bank_age = rvo_bank_age(p->profile);
+    const uint32_t origin = p->origin + (p->magic == RVO_MAGIC ? rvo_phase(p->profile) : 0);
+    const unsigned bank_age = p->magic == RVO_MAGIC ? rvo_bank_age(p->profile) : TC_BANK_AGE;
     TC_LIVE = (struct tc_live){.plan = {
         .origin = origin, .prime = (uintptr_t)ram(PRIME), .probe = (uintptr_t)ram(PRIME),
         .observe = (uintptr_t)ram(r->writer + 4), .pi_age = k->pi_age, .sp_age = TC_SP_RELEASE,
         .dp_age = k->dp_age, .tap_age = k->tap_age, .start = r->list, .end = end, .dp_half = k->half,
     }};
     tc_code(accu_tc_pi, pii);
+    tc_code(accu_tc_dp, !end_sham);
     tc_code(accu_tc_read, k->mode == RVO_PI_WORD);
     dma_barrier();
     inst_cache_hit_invalidate(CODE, (accu_tc_cpu_end - accu_tc_cpu) * 4);
@@ -331,7 +337,11 @@ static void rvo_visit(const struct rvo_packet *p, struct rvo_row *r)
     if ((t->state[0] & 15) != 3 || r->sp_cursor != (spi ? r->source + 8 : before_sp) ||
         !(r->pending & MI_SP))
         r->flags |= BAD_SP;
-    if (t->state[1] != end || (t->state[2] & TLS_IDLE) || (r->pending & MI_DP))
+    /* The annulled END leaves only START_VALID set. Close that empty
+       range after the recorded retirement, before the raster audit. */
+    const uint32_t dpc_start_valid = 0x400;
+    if (t->state[1] != end || (t->state[2] & TLS_IDLE) != (end_sham ? dpc_start_valid : 0) ||
+        (r->pending & MI_DP))
         r->flags |= BAD_DP;
     if (r->pi_cursor[0] != r->writer + (pii ? TC_LENGTH : 0) ||
         r->pi_cursor[1] != cart + (pii ? TC_LENGTH : 0) ||
@@ -354,6 +364,12 @@ static void rvo_visit(const struct rvo_packet *p, struct rvo_row *r)
     r->backing[0] = ram(r->writer)[0];
     r->backing[1] = ram(r->writer)[1];
 
+    if (end_sham) {
+        dp[1] = end;
+        dma_barrier();
+        if (!wait_current(end))
+            r->flags |= BAD_DP;
+    }
     if (!(r->flags & BAD_DP) && !rvo_run_list(RVO_AUDIT, 72))
         r->flags |= BAD_DP;
     r->audit_irq = *mi;
@@ -385,7 +401,8 @@ static void rvo_score(struct accu_result *result, struct rvo_packet *p)
         accu_exact(result, p->flags, 0);
 }
 
-static void two_reader_versions(struct accu_result *result)
+static void rvo_scope(struct accu_result *result, unsigned id, unsigned magic, unsigned last_profile,
+                      bool reverse, void (*schedule)(struct rvo_packet *))
 {
     if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
         accu_skip(result, ACCU_SKIP_TARGETED);
@@ -393,13 +410,13 @@ static void two_reader_versions(struct accu_result *result)
     }
     struct rvo_packet *const p = &RVO_PACKET;
     memset(p, 0, offsetof(struct rvo_packet, rows));
-    p->magic = RVO_MAGIC;
-    p->version = 3;
+    p->magic = magic;
+    p->version = magic == RVO_MAGIC ? 3 : 2;
     p->stride = sizeof p->rows[0];
     p->profile = accu_test_argument();
     const uint32_t state = C0_STATUS(), start = TICKS_READ();
     const size_t bytes = (accu_tc_cpu_end - accu_tc_cpu) * 4;
-    if (p->profile > RVO_LAST_PROFILE || bytes > ACCU_grant_inc_code_BYTES || !accu_guard_rcp_origin(&p->origin) ||
+    if (p->profile > last_profile || bytes > ACCU_grant_inc_code_BYTES || !accu_guard_rcp_origin(&p->origin) ||
         dfs_init(DFS_DEFAULT_LOCATION) != DFS_ESUCCESS || dfs_rom_size("/0pad") != 444 ||
         !tc_idle() || !accu_probe_claim_rdp_sp_video(result)) {
         p->flags = BAD_SETUP;
@@ -444,7 +461,7 @@ static void two_reader_versions(struct accu_result *result)
     tc_code(accu_tc_owner, false);
     /* Keep the worker and offer sites fixed. Only the pre-primer wait
        immediate differs in the later BANK control. */
-    if (rvo_bank_age(p->profile) != TC_BANK_AGE) {
+    if (magic == RVO_MAGIC && rvo_bank_age(p->profile) != TC_BANK_AGE) {
         volatile uint32_t *const wait = UncachedAddr(CODE + (accu_tc_bank_delay - accu_tc_cpu));
         *wait = (*accu_tc_bank_delay & 0xffff0000u) | rvo_bank_age(p->profile);
     }
@@ -453,9 +470,9 @@ static void two_reader_versions(struct accu_result *result)
     p->launch[2] = (uintptr_t)CODE + 4 * (accu_tc_dp - accu_tc_cpu);
     p->rsp_offer = 4 * (accu_rtc_rsp_offer - accu_rtc_rsp);
     p->rsp_marker = 4 * (accu_rtc_rsp_marker - accu_rtc_rsp + 1);
-    rvo_schedule(p);
+    schedule(p);
     for (unsigned j = 0; j < p->planned && !(p->flags & (BAD_SETUP | BAD_SP | BAD_DP)); ++j) {
-        const unsigned i = order(j, p->planned, rvo_reverse(p->profile));
+        const unsigned i = order(j, p->planned, reverse);
         rvo_visit(p, &p->rows[i]);
         p->flags |= p->rows[i].flags;
         ++p->count;
@@ -468,7 +485,12 @@ capture:
     rvo_score(result, p);
     const unsigned size = offsetof(struct rvo_packet, rows) + p->planned * sizeof p->rows[0];
     data_cache_hit_writeback(p, size);
-    accu_probe_capture(RVO_ID, p, size);
+    accu_probe_capture(id, p, size);
+}
+
+static void two_reader_versions(struct accu_result *result)
+{
+    rvo_scope(result, RVO_ID, RVO_MAGIC, RVO_LAST_PROFILE, rvo_reverse(accu_test_argument()), rvo_schedule);
 }
 
 static const struct accu_parameter_range rvo_ranges[] = {

@@ -9,6 +9,7 @@ from struct import Struct
 from scope_mailbox import MAILBOX_MAGIC, decode as decode_mailbox
 
 ID = 4130
+PACKETS = {b"RVO1": (ID, 3, (2,)), b"RVP1": (4131, 6, (2, 4, 6))}
 HEADER = Struct(">4s24I")
 ROW = Struct(">3Hb9B51I")
 HEADER_KEYS = (
@@ -19,7 +20,7 @@ HEADER_KEYS = (
 COLORS = (0x07C107C1, 0x003F003F)
 VERSIONS = ("any", "old", "new", "parked")
 LAYOUTS = ("shared", "same-row", "disjoint")
-MODES = ("calibration", "crossover", "pi-only-word")
+MODES = ("calibration", "crossover", "pi-only-word", "end-sham")
 PI, SP, DP = 1, 2, 4
 
 
@@ -34,25 +35,28 @@ def parse(raw):
     if len(raw) < HEADER.size:
         raise ValueError("truncated RVO1 packet")
     h = dict(zip(HEADER_KEYS, HEADER.unpack_from(raw), strict=True))
-    latest = h["version"] == 3
+    if h["magic"] not in PACKETS:
+        raise ValueError("invalid PI version packet magic")
+    test_id, last_profile, reverse_profiles = PACKETS[h["magic"]]
+    latest = test_id == ID and h["version"] == 3
     profile = h["profile"]
-    if ((h["magic"], h["stride"]) != (b"RVO1", ROW.size) or h["version"] not in (1, 2, 3)
-            or profile > (9 if latest else 3) or h["count"] > h["planned"]
+    if (h["stride"] != ROW.size or (not latest and h["version"] not in (1, 2))
+            or profile > (9 if latest else last_profile) or h["count"] > h["planned"]
             or len(raw) != HEADER.size + h["planned"] * ROW.size
-            or mailbox and (mailbox["id"], mailbox["parameter"]) != (ID, h["profile"])):
-        raise ValueError("invalid RVO1 header or mailbox")
-    h["magic"] = "RVO1"
-    h["phase_offset"] = (profile - 4) // 2 if profile >= 4 else 0
-    h["bank_delay"] = 63 if profile in (4, 5) else 0
-    reverse = profile == 2 or (profile >= 4 and profile % 2 == 1)
+            or mailbox and (mailbox["id"], mailbox["parameter"]) != (test_id, profile)):
+        raise ValueError("invalid PI version packet header or mailbox")
+    h["magic"] = h["magic"].decode("ascii")
+    h["phase_offset"] = (profile - 4) // 2 if latest and profile >= 4 else 0
+    h["bank_delay"] = 63 if latest and profile in (4, 5) else 0
+    reverse = profile in reverse_profiles or (latest and profile >= 4 and profile % 2 == 1)
     rows = []
     for i, r in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         chronological = h["planned"] - 1 - i if reverse else i
         if chronological >= h["count"]:
             continue
-        pi_age, dp_age, tap_age, half, mask, layout, swap, cohort, want_sp, want_dp, placement, *_ = r[:13]
+        pi_age, dp_age, tap_age, half, mask, layout, swap, cohort, want_sp, want_dp, placement, want_cpu, _ = r[:13]
         if (half not in (-1, 0) or mask & ~7 or layout >= len(LAYOUTS) or swap >= len(COLORS)
-                or cohort >= len(MODES) or max(want_sp, want_dp) >= len(VERSIONS)):
+                or cohort >= len(MODES) or max(want_sp, want_dp, want_cpu) >= len(VERSIONS)):
             raise ValueError(f"invalid RVO1 visit {i}")
         t = r[13:45]
         list_start, writer, source, op, sp_color, final_op, backing, color, control, *rest = r[45:]
@@ -74,7 +78,7 @@ def parse(raw):
         rows.append(dict(
             index=i, pi_age=pi_age, dp_age=dp_age, tap_age=tap_age, half=half, mask=mask,
             layout=LAYOUTS[layout], swap=swap, mode=MODES[cohort], placement=placement,
-            expect_sp=VERSIONS[want_sp], expect_dp=VERSIONS[want_dp],
+            expect_sp=VERSIONS[want_sp], expect_dp=VERSIONS[want_dp], expect_cpu=VERSIONS[want_cpu],
             list=list_start, writer=writer, source=source,
             bank=list(t[:3]), opening=list(t[3:6]), pi=list(t[6:8]), sp_release=list(t[8:10]),
             dpc=list(t[10:12]), cpu=list(t[12:14]), cpu_word=t[14], marker=list(t[15:17]),
