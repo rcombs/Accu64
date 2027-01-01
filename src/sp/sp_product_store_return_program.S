@@ -235,3 +235,17 @@ psr_delay:
     .globl psr_independent
 psr_independent:
     addu  $a3,$t4,$t5
+
+    .globl psr_return_reg,psr_return_late
+psr_return_reg:
+    /* Keep the existing value checks and register destinations. The
+       independent IMEM backing-word checks still run after the bracket. */
+    addu  $v0,$t5,$zero
+    addu  $v1,$t4,$zero
+psr_return_late:
+    addu  $a3,$t4,$t5
+    addu  $s1,$t4,$t5
+    lw    $v0,4($a1)
+    lw    $v1,0($a1)
+    xor   $a3,$v0,$t5
+    xor   $s1,$v1,$t4

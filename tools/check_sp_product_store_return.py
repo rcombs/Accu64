@@ -15,7 +15,10 @@ HEADER = Struct(">4s29I")
 ROW = Struct(">30I")
 FORMS = (0, 6, 1, 7, 2, 4, 9, 16, 22, 32, 64, 128, 256, 512)
 PREFIX_FORMS = (0, 9, 32, 512, 2048, 1024, 3072)
-ORDERS = ((0x1A, 0x1B), (0x1C, 0x1D))
+RETURN_REG, RETURN_LATE = 4096, 8192
+LOAD_STORES = (0, 1024, 512, 3072)
+LOAD_FORMS = tuple(mode | form for mode in (0, RETURN_REG, RETURN_LATE) for form in LOAD_STORES)
+ORDERS = ((0x1A, 0x1B), (0x1C, 0x1D), (0x1E, 0x1F))
 HI, LO, LINK, GUARD = 0x097B7918, 0x74001CBF, 0xA4001108, 0x647E2A51
 RI = 0x007F3634
 CONTRASTS = {
@@ -40,6 +43,13 @@ CONTRASTS = {
     "last-store-with-predecessor": ((0, 1), (2048, -1)),
     "two-store-interaction": ((0, 1), (2048, -1), (1024, -1), (3072, 1)),
 }
+for mode, name in ((RETURN_REG, "register-return"), (RETURN_LATE, "late-reload")):
+    for form, label in zip(LOAD_STORES, ("both", "last-only", "delay-slot", "sham"), strict=True):
+        CONTRASTS[f"{name}-{label}-minus-original"] = ((mode | form, 1), (form, -1))
+        if form != 3072:
+            CONTRASTS[f"{name}-{label}-store-cost"] = ((mode | form, 1), (mode | 3072, -1))
+            CONTRASTS[f"{name}-{label}-store-cost-change"] = (
+                (mode | form, 1), (mode | 3072, -1), (form, -1), (3072, 1))
 
 
 def decode(data):
@@ -52,12 +62,13 @@ def decode(data):
         raise ValueError("Truncated PSR1 header")
     magic, version, profile, stride, expected, count, flags, origin, elapsed, *setup = HEADER.unpack_from(data)
     prefix = profile in ORDERS[1]
-    forms = PREFIX_FORMS if prefix else FORMS if profile else FORMS[:4]
-    lengths = (1, 2, 3, 4) if prefix else (1, 4) if profile else (1,)
+    load = profile in ORDERS[2]
+    forms = LOAD_FORMS if load else PREFIX_FORMS if prefix else FORMS if profile else FORMS[:4]
+    lengths = (1, 2, 4) if load else (1, 2, 3, 4) if prefix else (1, 4) if profile else (1,)
     schedule = list(product(forms, lengths, range(6)))
-    if profile in (0x1B, 0x1D):
+    if profile in (0x1B, 0x1D, 0x1F):
         schedule.reverse()
-    if (magic != b"PSR1" or version != 1 or profile not in (0, 0x1A, 0x1B, 0x1C, 0x1D) or stride != ROW.size
+    if (magic != b"PSR1" or version != 1 or profile not in (0, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F) or stride != ROW.size
             or expected != len(schedule) or count > expected or len(data) != HEADER.size + count * ROW.size
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Incorrect PSR1 layout or selector")
@@ -100,11 +111,18 @@ def decode(data):
         for form, calls, phase in product(forms, lengths[1:], range(6))
         if (form, calls, phase) in clocks and (form, calls - 1, phase) in clocks
     ]
+    intervals = [
+        dict(form=form, first=first, last=last, phase=phase,
+             clocks=clocks[form, last, phase] - clocks[form, first, phase])
+        for form, (first, last), phase in product(forms, zip(lengths, lengths[1:]), range(6))
+        if (form, last, phase) in clocks and (form, first, phase) in clocks
+    ]
     runner, caller, leaf, output, h_sync, leap, restored = setup[:7]
     return dict(profile=profile, count=count, expected=expected, flags=flags, origin=origin,
                 elapsed=elapsed, runner=runner, caller=caller, leaf=leaf, output=output,
                 h_sync=h_sync, leap=leap, restored=restored, before=setup[7:14], after=setup[14:],
-                mailbox=mailbox, rows=rows, signed=signed, extra_calls=extra_calls, consecutive=consecutive)
+                mailbox=mailbox, rows=rows, signed=signed, extra_calls=extra_calls, consecutive=consecutive,
+                intervals=intervals)
 
 
 def check(report):

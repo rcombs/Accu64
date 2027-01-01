@@ -284,7 +284,7 @@ static void test(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
-    const bool psr_scope = profile >= PSR_FORWARD && profile <= PSR_PREFIX_REVERSE;
+    const bool psr_scope = profile >= PSR_FORWARD && profile <= PSR_LOAD_REVERSE;
     const bool product_store = !profile || psr_scope;
     const uint32_t status = product_store ? sp[4] : 0;
     const uint32_t mask = product_store ? mi[1] : 0;
@@ -403,6 +403,7 @@ static const struct accu_parameter_range ranges[] = {
     {SMX_FORWARD, SMX_REVERSE, 1, "Cold sustained IMEM groups in forward or reverse order"},
     {PSR_FORWARD, PSR_REVERSE, 1, "IMEM product stores and return in forward or reverse order"},
     {PSR_PREFIX_FORWARD, PSR_PREFIX_REVERSE, 1, "One to four IMEM store-and-return calls in forward or reverse order"},
+    {PSR_LOAD_FORWARD, PSR_LOAD_REVERSE, 1, "IMEM return reload placement in forward or reverse order"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4008 = {.parameters = &parameters};
