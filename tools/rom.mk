@@ -145,12 +145,13 @@ build/pi_cart_probe.bin: Makefile
 build/pi_serial.dfs: N64_MKDFS_ROOT := build/pi_serial_assets
 build/pi_serial.dfs: build/pi_serial_assets/0pad build/pi_serial_assets/payload.bin
 
-# DragonFS 2.1 puts the first file at 0x32. The sorted 0pad entry uses
-# another 18 bytes for its directory record, so 444 bytes of padding
-# place payload.bin at the qualified 0x200 offset within the image.
+# Keep the 444-byte 0pad entry so payload.bin remains at the qualified
+# 0x200 offset within the DragonFS image.
+# Keep the first aligned 32 bytes zero for #2004. Two 128-byte
+# aligned slots later in 0pad supply the versioned qword scope.
 build/pi_serial_assets/0pad: tools/rom.mk
 	@mkdir -p $(@D)
-	python3 -c 'import sys; sys.stdout.buffer.write(bytes(444))' > $@
+	python3 -c 'import struct, sys; data = bytearray(444); struct.pack_into(">II", data, 132, 0xf7000000, 0x07c107c1); struct.pack_into(">II", data, 260, 0xf7000000, 0x003f003f); sys.stdout.buffer.write(data)' > $@
 
 build/pi_serial_assets/payload.bin: Makefile
 	@mkdir -p $(@D)
