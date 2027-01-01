@@ -3366,6 +3366,48 @@ and settled timings directly. The Default row covers every geometry and
 all six phases. Selectors 1 and 2 run the complete forward and reverse
 orders. See the [qualification record](qualification/cpu.md#glb1-queued-sp-dma-successor).
 
+### Short terminal packets at matched source ends
+
+STT1 (#4117) uses GLB1’s unchanged adjacent A/store/load slots,
+its uncached `0x1b0a10` primer and its matched gap destinations at
+`0x1b0a00` and `0x1b1200`. Separate MI_INTR and stopped-VI visits
+retain all six realized opening phases. The RSP stays halted and
+the incoming DMA uses the fixed DMEM destination. The score checks
+the full source and destination span, including bytes outside the
+descriptor, both terminal cursors, the read value and the A and RAM
+writes.
+
+Selectors 1 and 2 sweep both orders. Lead 48 covers 256 bytes plus
+a terminal packet of 8 through 128 bytes in eight-byte steps.
+Repeated lengths start at physical `0x246010`, `0x246018` and
+`0x246050` where applicable. The 320-, 312- and 256-byte descriptors
+at those respective starts all end at `0x246150`. Leads 6 and 24
+also compare short and full packets with the same dependent reads.
+Default covers representative lengths and the quiet and settled
+controls.
+
+| Terminal bytes at lead 48 | Conflict minus hit, CPU clocks |
+| ---: | ---: |
+| 8–40 | 7–8 |
+| 48 | 6 |
+| 56 | 4–5 |
+| 64 | 3 |
+| 72–128 | 1–2 |
+
+The three equal-end descriptors above give +3, +4–5 and +1–2
+clocks, respectively. Equal lengths at the sampled source offsets
+give the same returns in both orders. At leads 6 and 24, a 64-byte
+terminal packet also gives +3 clocks at every phase. The exact
+scorer expresses the linear length-dependent return and the
+short-length floor before projecting the CPU Count phase. The
+clock cuts bound the ordering seen by the CPU and leave the
+individual MI address and RI activation events unresolved.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 stt1.z64 4117 1
+python3 -B tools/decode_sp_gap_followup.py forward/mailbox.bin --check
+```
+
 ### Which SP write survives a DMA overlap
 
 **SDP1 #4103** uses SIP1's cached offer and 320-byte DMA into
