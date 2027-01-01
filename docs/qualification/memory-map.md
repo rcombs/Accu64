@@ -1664,6 +1664,59 @@ holdouts passed warm. Compact dispatched in 217.456 and
 170.058 ms with the existing Default schedule. The sustained
 IMEM holdout passed 576 visits on its separate cold boot.
 
+### PSR1 return-side reload controls
+
+Selectors `0x1e` and `0x1f` cross the original reload pair, two
+independent register replacements, and a two-slot reload delay.
+Each treatment covers two stores, last store only, the original
+delay-slot store and the store-free multiply sham. One, two and
+four calls run at each of six phases. The caller and leaf addresses,
+JAL, JR and BANK aperture come from the original PSR1 scope.
+
+| Store treatment | Original or late reloads, CPU clocks per call | Register return, CPU clocks per call |
+| --- | ---: | ---: |
+| Multiply sham | 894 | 840 |
+| Last store only | 903 | 849 |
+| Both before JR | 912 | 858 |
+| Last store in JR delay slot | 912 | 858 |
+
+The first contribution subtracts the existing `65 − phase % 3`
+CPU clock opening component. The 54-clock difference recurs each
+call. The +9 and +18 store-minus-sham contrasts are the same in
+all three return treatments. Moving the two loads later also
+preserves their absolute checkpoints. These measurements bound
+the public timing of the complete call. Internal overlap within
+that interval remains open.
+
+The register return checks both actual backing words after the
+timed interval. The original and delayed reload arms also check
+the values on each return. All arms retain product, link, call
+count, fence, RI and restoration guards.
+
+The two reciprocal direct-SummerCart64 boots each pass 216 visits.
+Their exact checkpoints, state witnesses and BANK apertures agree,
+including 72 common visits against the original `/1c` packet.
+The scorer rejects charging the removed reloads at 72 visits,
+making their saving first-call-only at 48, and adding a one-clock
+late-reload penalty at 72. Removing the store timing fails 54
+visits in each return treatment. The compact PSR1 Default retains
+its original schedule. Cold Default passed, and warm Default
+matched its 24 PSR1 visits before and after the `/1c` and `/1f`
+holdouts. Warm Default dispatched in 210.017 and 179.747 ms.
+The final RI read stayed within 2,264 Count of the earliest
+BANK bracket, inside the original 2,400-Count limit.
+
+The pinned ares and component-matching Mupen replays retain all
+216 functional and phase witnesses. In ares the last-only error
+is −1, −2 and −4 CPU clocks at 1, 2 and 4 calls in every return
+treatment. The both-store error is −1, −2 and −2 across the same
+controls. Mupen's delay-slot error is +2, +3 and +6 with the
+original reloads and +1, +1 and +1 with either the later loads
+or register replacements. This distinguishes timing sensitivity
+to the reload aperture from error that persists without the
+loads. The exact ROM and packets are under
+`Accu64Validation/runs/sp-imem-return-reloads-770faafe61bb-scoped/`.
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM
