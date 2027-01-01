@@ -2034,6 +2034,58 @@ python3 -B tools/check_dp_local_parcel.py mailbox.bin --check
 
 [Console qualification](qualification/contention.md#dlp1-local-sp-offers-across-dp-return)
 
+#### VI register replies at a displaced DPC successor
+
+**#4139** (DVC1) uses the DLP1 resident END and RD_LEN offers. It
+stages ten or eleven qwords, with SP shammed or active at RSP slot
+14, 20 or 24. A longer cached CPU runway reaches the successor
+while preserving the load and dependent-use PCs. The single
+VI_V_INTR read shares its issue clock with an annulled-read visit.
+MI_VERSION, SP-only and fully parked visits provide independent
+controls. The guarded DPC phase, rising RI BANK bracket, same-page
+tagged prime and stopped VI carry over from DLP1.
+
+With either mapped length the first DPC window spans clear-HALT
+CPU openings 159–167. The eleven-qword list adds the successor
+window below. The ten-qword list supplies the control at the same
+openings, including where SP itself delays the VI reply.
+
+| SP offer slot | Dry qword 11 first visible at RSP slot | VI successor window in CPU clocks |
+| --- | ---: | --- |
+| Shammed | 42 | 198–206 |
+| 14 | 42 | 198–206 |
+| 20 | 48 | 207–215 |
+| 24 | 52 | 213–221 |
+
+The VI successor window moves by nine and fifteen CPU clocks with
+the two displaced cursors. Across all four arms its nine added
+reply times are 3, 3, 3, 3, 4, 4, 3, 1 and 1 clocks. Independently
+the active SP offer adds that shape at openings 180, 189 or 195
+for slots 14, 20 or 24. The SP-only controls retain the measured
+SP windows. MI_VERSION retains its parked timing at the sampled
+openings.
+
+Independent DMEM, BUSY and CURRENT taps also check changes caused
+by the CPU probe. Relative to the start of each applicable VI
+window, openings −5 through +3 move the affected local edge by
+1, 1, 2, 3, 3, 0, 1, 1 and 2 RSP slots. A probe near the SP
+window can move qword 11 even with an offer at slot 14. The ten-word
+controls keep their terminal cursor, and the current, BUSY and
+word samples bracket the calibrated edges in separate visits.
+Samples and terminal state constrain visible progress. The
+internal issue and grant dates remain unresolved.
+
+Default covers both sides of the VI successor cut and selected
+local edges. Parameters 1/2 sweep CPU replies at one-clock spacing,
+3/4 sweep local progress for SP sham and slots 20 and 24, and 5/6
+exercise the slot-14 and SP-only controls. Each pair reverses the
+order of visits.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dvc1.z64 4139 3
+python3 -B tools/check_dp_local_vi_return.py mailbox.bin --check
+```
+
 #### SP_STATUS sampling versus the CPU reply
 
 PSS1 (#2688) uses the PSC1 incoming 8-byte transfer, original CPU
