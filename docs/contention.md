@@ -1525,8 +1525,9 @@ saves its local sample and halts before the guest checks the payload.
 
 The packet retains the loaded word, both PI domain tuples, PI status
 and address latches, SP registers, source and destination guards, and
-the launch, access and interrupt brackets. PI Domain 1 remains at
-its inherited settings and the fixture performs no cartridge writes.
+the launch, access and interrupt brackets. The compact and full matrices
+leave PI Domain 1 at its inherited settings. The fixture performs no
+cartridge writes.
 Cleanup restores the PI cart-address latch, SP state and VI registers.
 The cart timing bands apply to the qualified SummerCart64 firmware and
 Domain 1 tuple. The compact matrix covers both CPU openings, the
@@ -1542,6 +1543,19 @@ python3 -B tools/check_pi_rom_sp.py capture.bin --check
 
 `RUN 2510` selects the compact Default matrix.
 `RUN 2510 00000001` selects the full sweep.
+
+`RUN 2510 00000002` and `RUN 2510 00000003` visit the PI-LAT matrix
+in reciprocal order. They change only Domain 1 LAT and restore it on exit.
+At LAT `40`, `41`, and `42`, the matrix crosses a 256-byte SP write
+with the original 259-Count opening at all six CPU phases relative to
+a guarded DPC origin. It checks the realized phases at release and at
+the LW using separate Count pairs, and retains the RI BANK bracket.
+At each phase, it pairs the parked LW with active LW and ALU controls at
+RSP delays of 439, 440, 441, 442, and 448 slots. An independent completion
+visit replaces the early interrupt instruction with a NOP so that its
+polled interrupt bracket refers to BREAK. The ROM checks the signed
+cart-minus-parked durations, post-access BUSY, and local RSP poll counts.
+
 [Console qualification](qualification/contention.md#prs1-cartridge-word-return-and-sp-dma)
 
 ### Cartridge reply and posted SP write
