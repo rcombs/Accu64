@@ -11612,3 +11612,73 @@ interval. Independent checks grade the returned register and BUSY,
 the A word and RAM guards, actual DMA data, and terminal cursors.
 
 [Scoped ROMs, paired deltas and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-continuation-return-c765562a9993-scoped/README.md>)
+
+## STT1 settled control after confirmed DMA completion
+
+The original compact holdout on the first SIF1 candidate repeatedly
+returned 58 CPU clocks for the phase-2 conflict VI control. Its exact
+quiet reference is 55. In the closest passing control the measured
+opening, primer and offer matched through the final opening tap.
+Delaying both the offer and opening by 24 Count ticks retained the
+miss. Annulment of the offer restored the quiet VI clocks, and the
+direct SP status probe reported idle at the affected opening.
+A 32-clock longer runway restored the quiet clocks across all six
+phases of both store placements and both receivers.
+
+The settled control now verifies both terminal DMA cursors and the
+idle, halted SP before the sampler takes a new BANK bracket and primes
+RAM. The payload and its guards remain covered. Default passed in
+150.923 ms. Each of the three scopes matched its archived quiet
+timings in all 24 settled visits and retained the active results.
+The scorer replay rejected the captured three-clock excess, a signaled
+incomplete cursor and a corrupted unused DMA word in all 24 visits
+per scope. The exact path responsible for the retained post-DMA
+effect remains unresolved.
+
+[Original failure and matched controls](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-issue-floor-e54a5dc7104e-stt-holdout/README.md>)
+
+## SIF1 short terminal issue floor
+
+SIF1 #4118 passed on the original NTSC Expansion Pak console with
+direct SummerCart64 boot. Its compact Default row passed 360 visits
+in 175.585 ms. The two 264-byte treatments each passed 1,320 visits
+per order. The sparse 320- and 384-byte controls each passed 1,344
+visits per order. GRT1 #4113 /0 and the repaired STT1 #4117 /0, /1 and /2
+held their qualified outcomes.
+
+The guarded DPC origin and the rising RI BANK bracket identify the
+six realized opening phases. The shared pre-offer primer, warm
+I-cache tags, Count halves and checked offer timing are the same
+for Default and the expanded scopes. The original STT1 DMA source,
+destination, RAM targets and dependent MI and VI loads are shared
+by both A treatments. The CPU's A slot is the sole instruction
+change. Return data, SP words, RAM words, the full DMA payload and
+end cursors remain covered.
+
+For 264 bytes, the first later plateau occurs at lead 40/39/40 with
+A present and 49/50/49 with neutral A, in opening residues 0/1/2.
+At matched launch phase, both treatments share the earlier plateau
+and the later plateau. The return reaches the corresponding quiet
+floor at 67/66/67 with A or 76/77/76 with neutral A. Those edges
+match across the two RAM placements and both receivers.
+
+The 320-byte control moves the same-page plateau and preserves the
+conflicting-page plateau. The 384-byte control raises both. Its
+neutral-A quiet-floor match arrives at 86–87 for the conflict and
+92–93 for the same-page store. The phase-matched quiet return is
+unchanged by transfer length. The shift in which plateau applies
+and the clip against the A-specific quiet return are distinct
+from the transfer-length dependence of the later plateau. The
+fixture leaves packet grants, CPU write admission and read
+preparation times unresolved.
+
+The production C replay rejects the archived models' 12-clock
+early conflict return in all 12 compact A-present 264-byte
+lead-48 conflict visits. The other A treatment's timing fails
+160 of 312 active Default visits, and continuing the terminal
+intercept through the quiet floor fails eight. All 360 Default
+visits reject a corrupted unused DMA destination word in the
+production guard check. The archive retains the exact clocks,
+signed residuals, full phase brackets and per-mutation counts.
+
+[Scoped ROMs, console evidence and compiled replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-issue-floor-24ecf391a861-scoped/README.md>)

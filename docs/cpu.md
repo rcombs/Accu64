@@ -3384,7 +3384,10 @@ Repeated lengths start at physical `0x246010`, `0x246018` and
 at those respective starts all end at `0x246150`. Leads 6 and 24
 also compare short and full packets with the same dependent reads.
 Default covers representative lengths and the quiet and settled
-controls.
+controls. The settled control confirms DMA completion and both
+terminal cursors before the sampler reacquires RI BANK and primes RAM.
+It checks the same quiet return clocks while retaining the transferred
+payload and its guards.
 
 | Terminal bytes at lead 48 | Conflict minus hit, CPU clocks |
 | ---: | ---: |
