@@ -486,6 +486,7 @@ static uint32_t pc(const uint32_t *label)
 
 #include "rdram_three_parcel.inc"
 #include "rdram_three_crossover.inc"
+#include "rdram_cbus_ready.inc"
 
 static void three_clients(struct accu_result *result)
 {
@@ -586,5 +587,7 @@ const struct accu_test_meta accu_meta_4036 = {.parameters = &rtc_parameters};
 ACCU_TEST_TABLE(accu_rdram_three_tests) = {
     {ID, "rdram.three-client-deferral", three_clients, .expansion = true,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4036},
+    {CRB_ID, "rcp.register-during-ri-wait (CPU clocks)", cbus_ready, .expansion = true,
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4124},
     {0},
 };

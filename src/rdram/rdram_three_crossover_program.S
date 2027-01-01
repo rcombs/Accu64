@@ -9,6 +9,8 @@
     .balign 32
 
     .globl accu_tc_cpu,accu_tc_cpu_end,accu_tc_pi,accu_tc_owner,accu_tc_sp,accu_tc_dp,accu_tc_read
+    .globl accu_tc_first_data,accu_tc_start,accu_tc_tap_half,accu_tc_tap_data
+    .globl accu_tc_retire_age,accu_tc_retire_half,accu_tc_probe_age
 accu_tc_cpu:
     addiu   $sp,$sp,-80
     sd      $s0,0($sp)
@@ -84,6 +86,7 @@ accu_tc_cpu:
     move    $a0,$zero
 
     lw      $t5,TC_PI_AGE($s0)
+accu_tc_first_data:
     ori     $v1,$zero,127
     addu    $t5,$t5,$s5
     bal     .Lat
@@ -131,6 +134,7 @@ accu_tc_sp:
 
     lw      $v0,TC_START($s0)
     lw      $v1,TC_END($s0)
+accu_tc_start:
     sw      $v0,0($s4)
     sync
     lw      $t5,TC_DP_AGE($s0)
@@ -149,11 +153,13 @@ accu_tc_dp:
     sw      $t0,TC_DP($s1)
     sw      $t1,TC_DP+4($s1)
     sw      $t2,TC_HALVES+8($s1)
+accu_tc_tap_half:
     move    $a0,$zero
 
     lw      $t5,TC_TAP_AGE($s0)
     lw      $t6,TC_DP_AGE($s0)
     lw      $v1,TC_OBSERVE($s0)
+accu_tc_tap_data:
     move    $v0,$zero
     subu    $t6,$t5,$t6
     sltiu   $t6,$t6,26
@@ -177,8 +183,10 @@ accu_tc_read:
 
     /* The RSP marker follows the local sample. Cause delivery is
        independently bracketed, including where it falls between offers. */
+accu_tc_retire_age:
     addiu   $t5,$s5,TC_RETIRE_AGE
     bal     .Lmarker_at
+accu_tc_retire_half:
      nop
     mfc0    $t0,$9
     lw      $t1,16($s3)
@@ -196,6 +204,7 @@ accu_tc_read:
     sw      $a3,TC_MARKER+4($s1)
 
     lw      $v1,TC_PROBE($s0)
+accu_tc_probe_age:
     addiu   $t5,$s5,TC_PROBE_AGE
     bal     .Lat
      nop

@@ -1918,7 +1918,7 @@ ID | Test | Run | Registration
 4033 | sp.local-port-xbus | [`local_port`](../src/sp/sp_local_port.c#L607) → [`sample_scope`](../src/sp/sp_local_port.c#L544) | [`sp_local_port.c`](../src/sp/sp_local_port.c#L613)
 4034 | pi.pbus-pio-dma | [`pi_pbus_collision`](../src/pi/pi_pbus_collision.c#L429) | [`pi_pbus_collision.c`](../src/pi/pi_pbus_collision.c#L538)
 4035 | si.pif-direct-dma-priority | [`pda_test`](../src/si/si_pif_dma_priority.inc#L761) → [`pda_run`](../src/si/si_pif_dma_priority.inc#L694) | [`si.c`](../src/si/si.c#L2122)
-4036 | rdram.three-client-deferral | [`three_clients`](../src/rdram/rdram_three.c#L490) | [`rdram_three.c`](../src/rdram/rdram_three.c#L587)
+4036 | rdram.three-client-deferral | [`three_clients`](../src/rdram/rdram_three.c#L491) | [`rdram_three.c`](../src/rdram/rdram_three.c#L588)
 4037 | mi.register-opcode-overlap (half CPU clocks) | [`mi_overlap`](../src/rdp/rdp_mi_overlap.c#L427) → [`run_overlap`](../src/rdp/rdp_mi_overlap.c#L336) | [`rdp_mi_overlap.c`](../src/rdp/rdp_mi_overlap.c#L438)
 4038 | cpu.sp-store-hot-return-tail | [`srt_test`](../src/icache/ifetch_sp_store_return.inc#L242) | [`ifetch_uncached.c`](../src/icache/ifetch_uncached.c#L836)
 4039 | rdram.cpu-sp-calibrated | [`cpu_sp_calibrated`](../src/rdram/rdram_cpu_sp_calibrated.c#L389) | [`rdram_cpu_sp_calibrated.c`](../src/rdram/rdram_cpu_sp_calibrated.c#L459)
@@ -2003,6 +2003,7 @@ ID | Test | Run | Registration
 4120 | cpu.sp-gap-successor-restart (CPU clocks) | [`test_sp_gap_restart`](../src/icache/sysad_sp_gap_restart.inc#L229) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L453)
 4122 | sp.cpu-input-latch-release | [`test_sp_latch_release`](../src/icache/sysad_sp_latch_release.inc#L260) | [`sysad_ingress_pressure.c`](../src/icache/sysad_ingress_pressure.c#L457)
 4123 | rsp.dma-length-local-acceptance | [`sp_length_acceptance`](../src/sp/sp_return_refresh_intersection.inc#L695) → [`sri_run`](../src/sp/sp_return_refresh_intersection.inc#L554) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L393)
+4124 | rcp.register-during-ri-wait (CPU clocks) | [`cbus_ready`](../src/rdram/rdram_cbus_ready.inc#L302) | [`rdram_three.c`](../src/rdram/rdram_three.c#L590)
 
 ## 65500–65599
 
