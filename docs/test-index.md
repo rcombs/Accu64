@@ -1879,6 +1879,14 @@ ID | Test | Run | Registration
 2875 | cpu.ip7.cached-entry | [`timer_test`](../src/vi/vi_idle_wakeup_timer.inc#L93) | [`vi_idle_wakeup.c`](../src/vi/vi_idle_wakeup.c#L271)
 2876 | cpu.pointer-halfword-allocation (CPU clocks) | [`pointer_halfword`](../src/dcache/pointer_halfword.c#L332) | [`pointer_halfword.c`](../src/dcache/pointer_halfword.c#L382)
 
+## 2900–2999
+
+ID | Test | Run | Registration
+---:|---|---|---
+2900 | sp.ibist.commands | [`registers`](../src/sp/ibist.c#L78) | [`ibist.c`](../src/sp/ibist.c#L249)
+2901 | sp.ibist.restart (Count) | [`timing`](../src/sp/ibist.c#L106) | [`ibist.c`](../src/sp/ibist.c#L250)
+2902 | sp.ibist.memory | [`memory`](../src/sp/ibist.c#L168) | [`ibist.c`](../src/sp/ibist.c#L251)
+
 ## 4000–4099
 
 ID | Test | Run | Registration
