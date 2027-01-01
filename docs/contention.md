@@ -2998,6 +2998,19 @@ observations even where the nominal combined delay is the same.
 The grade checks the observed edges, selected cursor values and
 public Cause brackets. [Original-console qualification](qualification/contention.md#drt1-dpc-return-tails)
 
+Selectors /0xb and /0xc cross tail length and SP offer phase in
+reciprocal order at CPU END clock 2185 with the original SP release.
+At step 1, END at qword 141 or 145 gives first new DMEM data and
+clear BUSY at slot 23. END at 150 or the full train gives slot 24.
+With the full train, the corresponding slots at steps 0, 3 and 7
+are 12, 22 and 18. The matched CURRENT samples resolve the step-1
+lead over the sham and show that the step-7 cursor has already
+advanced at the first observer. The two discriminating cuts match
+the DP-relative floor and cross the proposed offer-relative slot 21
+in opposite directions. Default grades adjacent word and BUSY
+taps at those two cuts along with their sham, CURRENT and Cause
+witnesses.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 drt-forward.z64 4134 1
 python3 -B tools/decode_cbus_ri_ready.py mailbox.bin --check
