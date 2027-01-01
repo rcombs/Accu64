@@ -5376,3 +5376,36 @@ The exact candidate Default ROM completed on the two pinned
 reference emulators and failed CPU timing, phase and CURRENT
 checks. The archived a1053 and m1053 comparison covers the
 earlier CGR1 and DRT1 fixtures separately.
+
+## DLP1 local SP offers across DP return
+
+The [#4136 fixture](../contention.md#first-and-continuing-dp-parcels-with-local-sp-offers)
+uses the guarded DPC phase and a same-page prime after a rising RI
+BANK bracket. The cold /9 and /a packets match all 1,816 visits.
+The cold /b and /c packets match all 1,582 visits. Separate data,
+BUSY and CURRENT taps retain the original RSP offer PCs and dry
+Cause boundaries. The ROM SHA-256 is
+`df6ba4ac4a686dff3146bc66a3f9a7542c3725ba18a5764aff7dc333db350034`.
+The exact ROM, packets and production scorer replay are archived in
+`Accu64Validation/runs/dp-local-address-overlap-df6ba4ac4a68-scoped/`.
+
+Both mapped lengths first match the SP-only 17-slot interval at
+offer 13. Offers 11 and 12 both reach first new DMEM and clear BUSY
+at slot 30. CURRENT for qword 11 follows the sham through offer 14.
+Offer 15 delays it from 42 to 43 while preserving the SP interval.
+The active qword 11 edge continues to move one slot per offer
+through offer 25. The first parcel also has a transient one-qword
+lead at the offer +2 CURRENT tap for active offers 13 through 22.
+These schedules bound observed progress and leave private grant
+and command occupancy intervals unresolved.
+
+Default retains 296 original visits and adds 176 matched taps.
+It took 125.811 ms before and 104.001 ms after the warm #2689
+and #4136/5 holdouts. Both holdouts matched the archived packets.
+The final guest scorer rejects a universal solo SP interval in
+12 visits per low-sweep order and four in Default. It rejects
+an extra SP slot for the successor in 26 visits across the two
+sweep halves per order and ten in Default. Keeping qword 11 at
+its sham timing fails 66 visits across both sweep halves per
+order and three in Default. The archived issue-24 native delay
+fails three high-sweep visits and three in Default.
