@@ -3434,6 +3434,45 @@ same page at spacings 0–34 and 35–70, respectively. Selectors 5/6 and
 second selector reverses the order. See the
 [qualification record](qualification/cpu.md#crw1-queued-continuation-read-window).
 
+### The quiet issue floor after a short SP DMA
+
+SIF1 (#4118) keeps STT1's 264-byte transfer from `0x246010` to
+DMEM `0x0400` and its ordered MI_INTR and stopped VI_V_INTR reads.
+The A slot contains either the original DMEM SW or a warm NOP. The
+RAM SW, read, dependent use and Count taps stay at the same PCs.
+The RAM targets at `0x1b0a00` and `0x1b1200` use the same verified
+primer at `0x1b0a10`. No-DMA and settled reads match each post,
+placement, receiver and realized opening phase.
+
+For 264 bytes the later launch-relative plateau begins at runway
+40/39/40 with A and 49/50/49 with a neutral A slot, in opening
+residues 0/1/2. Adding the runway to the return duration and
+matching launch phase gives the same two plateau levels in both
+treatments. With A, the active read matches the quiet clock count
+from runway 67/66/67 onward. With A neutralized it matches from
+76/77/76 onward. These phase-resolved crossings agree for both
+RAM placements and both readers.
+
+The 320- and 384-byte controls retain the two treatments and read
+the same endpoints. The later plateau rises at the same-page
+target with a 320-byte transfer, and at both targets with 384
+bytes. The matching quiet floor stays fixed at each combination
+of placement, post and receiver. The score checks the exact
+return clock, dependent word, SP post and neighbors, RAM and DMA
+data and terminal cursors. Individual service grants and the
+CPU-side admission and preparation times remain unresolved.
+
+Selectors 1/2 and 3/4 sweep leads 32 through 84 with neutral A
+and A present, respectively, in reciprocal order. Selectors
+5/6 cover the sparse length controls and extend to lead 93.
+Default keeps the 264-byte transitions and a matched lead-48
+anchor. See the [qualification record](qualification/cpu.md#sif1-short-terminal-issue-floor).
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sif1.z64 4118 1
+python3 -B tools/decode_sp_issue_floor.py sif1/mailbox.bin
+```
+
 ### Which SP write survives a DMA overlap
 
 **SDP1 #4103** uses SIP1's cached offer and 320-byte DMA into
