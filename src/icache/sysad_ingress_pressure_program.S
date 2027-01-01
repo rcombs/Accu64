@@ -299,6 +299,25 @@ accu_grt_ops:
     lw      $v0,4($s3)
     lw      $v0,12($v1)
 
+    .globl accu_ifl_taps, accu_ifl_taps_end, accu_ifl_save, accu_ifl_save_end
+/* Advance through register-only padding after the dependent first
+   read. The pair resolves the CPU Count half at the second issue. */
+accu_ifl_taps:
+    mfc0    $a1,$9
+    nop
+    nop
+    mfc0    $a2,$9
+    nop
+    lw      $v1,16($a0)
+    or      $v1,$v1,$zero
+accu_ifl_taps_end:
+/* Run after all timed instructions. The caller patches the jump
+   back to the original delayed drain and spill. */
+accu_ifl_save:
+    sw      $a1,AOW_LAUNCH($s0)
+    sw      $a2,AOW_RELEASE_LO($s0)
+accu_ifl_save_end:
+
     .globl accu_grr_prime, accu_grr_dirty, accu_grr_prime_end
 /* VR4300 UM §5.4.8 and Figure 5-18. The tag establishes identity
    and validity. Independent uncached words establish publication. */
