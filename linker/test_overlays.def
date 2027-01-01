@@ -238,3 +238,4 @@ sysad_ingress_pressure accu_sysad_ingress_tests
 ibist accu_ibist_tests
 span_port accu_span_port_tests
 hidden_bits accu_hidden_tests
+rect_hazard accu_rect_hazard_tests
