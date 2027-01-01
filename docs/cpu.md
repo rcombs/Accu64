@@ -3342,6 +3342,30 @@ python3 -B tools/scope_mailbox.py select accu64.z64 srt1.z64 4114 1
 python3 -B tools/decode_sp_staged_return.py mailbox.bin
 ```
 
+### A full SP DMA packet with and without a queued successor
+
+GLB1 (#4116) uses GRT1's A store, uncached RAM store and dependent
+MI_INTR or stopped VI_V_INTR read at fixed instruction slots. Each pair
+keeps the same full 128-byte packet at the contested boundary and changes
+the descriptor by one octbyte. Leads of 6, 24 and 48 CPU clocks use
+128/136, 256/264 and 384/392 bytes, respectively. The first two leads
+also include longer continuations. The 64-byte final packet of GRT1's
+320-byte DMA gives a separate comparison for the third-packet result.
+
+For each of the three full packets, the extra octbyte adds exactly
+three CPU clocks to the same-page VI cut. The conflicting-page VI cut
+and both MI cuts keep their timings. The VI conflict-minus-hit contrast
+changes from positive to negative. MI's stays positive. This isolates a
+receiver- and placement-specific effect of the successor descriptor in
+the complete dependent return. The interval includes the preceding
+stores and the dependent use of the returned word.
+
+The ROM grades each active cut against a no-DMA cut at the same
+realized opening phase, placement and receiver. It checks the quiet
+and settled timings directly. The Default row covers every geometry and
+all six phases. Selectors 1 and 2 run the complete forward and reverse
+orders. See the [qualification record](qualification/cpu.md#glb1-queued-sp-dma-successor).
+
 ### Which SP write survives a DMA overlap
 
 **SDP1 #4103** uses SIP1's cached offer and 320-byte DMA into
