@@ -2700,6 +2700,8 @@ cost at some cuts, so the ROM grades that grid with its own calibrated
 costs. The projections describe observable offer coordinates. The
 global arbitration epoch and its internal grant order remain unresolved.
 
+[Original-console qualification](qualification/contention.md#rtj1-joint-sp-and-dpc-phase-translation)
+
 #### Full-parcel markers in the RTC1 train
 
 **#4036 RTP1** uses parameters 4 and 5 for reciprocal traversals.

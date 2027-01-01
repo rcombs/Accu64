@@ -4990,3 +4990,67 @@ source and destination words, untouched suffixes, and the independent
 DMA_BUSY samples also have replay challenges in the receipt.
 
 [Fixture](../contention.md#sp-memory-loads-across-dma-release)
+
+### RTJ1 joint SP and DPC phase translation
+
+The #4128 cartridge with displayed revision `8faaaa0b8` has SHA-256
+`7357567d0bbfbd96633ad76f0f715f83d72fac5d34cfb734a10038e5be339402`.
+The receipt, original-console packets and executable are in
+`Accu64Validation/runs/rcp-joint-phase-translation-7357567d0bbf-scoped/`.
+The bench used direct SummerCart64 boot on the original NTSC console
+with Expansion Pak, a neutral controller receiver and the archived
+RTX1 EEPROM seed.
+
+The compact selection has 312 visits and took 146.123 ms from the
+console menu. The same boot order used to investigate a warm failure
+then passed with 145.985 ms before the legacy scopes, 120.138 ms
+after #4036, and 131.078 ms after #4024. All three warm-sequence packets
+completed every visit. The two related tests passed in the same boot.
+
+The initial warm failure had the same first-visit launch ages, cursor
+and 18-Count page probe as the passing cold control. Its first result
+flags instead contained stale scratch data before validation began.
+The shared crossover planner now clears the entire visit record.
+Native replay exercises the production planner with occupied scratch.
+The repaired cartridge passed the original failing test order.
+
+| DPC age from the translated opening (Count) | Last-page signature |
+| --- | --- |
+| 1363.0 | SP |
+| 1363.5 | SP |
+| 1364.0 | SP |
+| 1364.5 | DPC |
+| 1365.0 | DPC |
+
+Both targets and both page assignments gave the corresponding
+calibrated signatures over the 16 joint shift steps, including the
+two-CPU-clock offset and the alternate BANK-relative reference. The
+phase-relative DPC boundary was between +1364.0 and +1364.5 Count in
+RTJ1's warmed fixture. The archived RTX1 reference switched between
++1363.5 and +1364.0. The difference between fixtures remains a setup
+effect, with the RTJ1 sweep holding its own primer and relative launch
+ages fixed.
+
+Solo and separated-order controls gave an 18-Count hot probe. The
+cold probe gave 22 Count, with a 21-Count result on the odd steps in
+the two-CPU-clock offset trajectory. The ROM accounts for that
+phase-specific observation cost. The local RSP taps preserve their
+outcomes along each trajectory. Inactive SP controls inherit the
+previous public DMA cursor, so this field can differ with visit
+order while the page signatures and timing witnesses agree.
+
+An individual trajectory steps by two RCP clocks and therefore
+samples one parity of the projected CPU offer coordinate at each
+cut. The additional CPU offset visits the other projected parity at
++1363.5 and +1364.5 Count. Both trajectories project to the same
+parity at +1364.0. The receipt lists the observed residues separately
+from the nominal 16-step schedule. These bounds leave the internal
+arbitration epoch and unvisited residues unresolved.
+
+The production scorer replay rejects single-clock changes to SP,
+DPC or the CPU observer, a late probe moved on its own, a primer
+moved away from the pair, and a missing or extra joint step. It
+rejects two hot or two cold pages for the active pair and the wrong
+last page for both the separated and the calibrated boundary cases.
+
+[Fixture](../contention.md#joint-phase-translation-of-the-sp-and-dpc-pair)
