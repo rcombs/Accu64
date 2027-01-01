@@ -6515,3 +6515,36 @@ identities, initial guard control and BANK diagnostic are retained in
 [RSP COP0 and DMA register descriptions](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=84)
 
 [Fixture and selectors](../rsp.md#fixed-phase-sp-local-word-ordering)
+
+## SRA1 isolated SP length and data visibility
+
+SRA1 #4123 passed the 216-visit compact Default scope and all
+666 visits in each of eight reciprocal scopes on original
+NTSC Expansion Pak hardware booted directly through SummerCart64.
+Both #2856 SRP1 holdouts passed their 624 visits and the current
+#2856 Default holdout passed all 180. All checked terminal data
+and guards agree with their corresponding archived controls.
+
+The independent DPC phase gate and RI fits retain the original
+CPU and RSP launch PCs and both BANK directions. The quiet and
++16 Count scopes bracket the isolated probe offers at −522…−378
+and +21…+163 master ticks from the projected BANK event,
+respectively. Quiet shows terminal RD_LEN and DRAM cursor by
+slot 12, while BUSY and the DMEM sentinel persist through slot
+22. In the +16 Count control BUSY and the sentinel persist
+through slot 26 while length and cursor are terminal. The
+−12 Count scope contains both held and advancing register
+values, with overlapping independent read brackets.
+
+The in-ROM crossing check requires the held values only when
+the full fitted release bracket falls within −846…−834 master
+ticks relative to the RI read cutoff. Other edge observations
+retain legal values and the same-visit prefix order. The scorer
+replay rejects immediate advancement in 36 forward and 29
+reverse length visits. It rejects a held old RD_LEN in 48 of
+48 compact length targets and 180 of 198 expanded quiet length
+targets per order. Early publication and premature BUSY clear
+both fail the separate compact sentinels. The readback windows
+leave the exact RI grant and local acceptance instants unresolved.
+
+[Scoped ROMs, raw packets, signed pairs and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-rdlen-interior-acceptance-841dd881a3d8-scoped/README.md>)
