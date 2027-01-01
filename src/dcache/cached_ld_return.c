@@ -322,6 +322,7 @@ static void cached_ld_return(struct accu_result *result)
 }
 
 #include "dirty_ld_context.inc"
+#include "cached_sd_context.inc"
 #include "sysad_sync_return.inc"
 
 ACCU_TEST_TABLE(accu_cached_ld_return_tests) = {
@@ -331,5 +332,7 @@ ACCU_TEST_TABLE(accu_cached_ld_return_tests) = {
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2461),
     {SSR_ID, "cpu.posted-store-sync-return (CPU clocks)", sysad_sync_return,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4064},
+    ACCU_EXPANSION_TEST(DSA_ID, "cpu.cached-store-context-allocation (CPU clocks)", cached_sd_context,
+                        .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4143),
     {0},
 };

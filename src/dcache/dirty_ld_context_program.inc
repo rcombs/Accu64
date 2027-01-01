@@ -27,16 +27,16 @@
     sw      $t3,\offset+4*DLR_SLOTS($s0)
     .endm
 
-    .macro dlr_runner name,blank=0
+    .macro dlr_runner name,blank=0,save=0
 \name\()_image:
-    addiu   $sp,$sp,-(48+16*\blank)
+    addiu   $sp,$sp,-(48+16*(\blank+\save))
     sd      $s0,0($sp)
     sd      $s1,8($sp)
     sd      $s2,16($sp)
     sd      $s3,24($sp)
     sd      $s4,32($sp)
     sd      $s5,40($sp)
-    .if \blank
+    .if \blank || \save
     sd      $s6,48($sp)
     sd      $s7,56($sp)
     .endif
@@ -46,7 +46,7 @@
     lw      $s3,DLR_LINES($s0)
     lw      $s4,DLR_STATE($s0)
     lw      $s5,DLR_VICTIM($s0)
-    .if \blank
+    .if \blank || \save
     lw      $s6,DLB_PRIMER($s0)
     lw      $s7,DLB_CONTROL($s0)
     .endif
@@ -68,7 +68,7 @@
     move    $t0,$zero
     li      $t5,DLR_DIRT
 3:  sll     $t1,$t0,4
-    .if \blank
+    .if \blank || \save
     addu    $t3,$s1,$t1
     .else
     ori     $t2,$zero,1
@@ -179,7 +179,7 @@
     lw      $s4,DLR_ORIGIN($s0)
     addu    $t6,$t6,$t3
     sync
-    .if \blank
+    .if \blank || \save
     ld      $v0,DLB_SOURCE($s0)
     ld      $v1,DLB_SOURCE+8($s0)
     /* This is the final external access before the timed path. */
@@ -237,7 +237,7 @@
     sd      $v0,DLR_VALUES($s0)
     sd      $v1,DLR_VALUES+8($s0)
     sd      $a1,DLR_VALUES+16($s0)
-    .if \blank
+    .if \blank || \save
     sw      $k1,DLB_PRIMED($s0)
     .endif
     dlr_tags DLR_POST
@@ -252,12 +252,12 @@
     ld      $s3,24($sp)
     ld      $s4,32($sp)
     ld      $s5,40($sp)
-    .if \blank
+    .if \blank || \save
     ld      $s6,48($sp)
     ld      $s7,56($sp)
     .endif
     jr      $ra
-     addiu  $sp,$sp,48+16*\blank
+     addiu  $sp,$sp,48+16*(\blank+\save)
 
 \name\()_close:
     mfc0    $t8,$9
@@ -274,4 +274,9 @@
     .balign 32
     .globl dlb_image, dlb_end, dlb_body, dlb_close, dlb_report
     dlr_runner dlb,1
+
+    .section .rodata.accu64.after_scopes.final.194.dsa,"a",@progbits
+    .balign 32
+    .globl dsa_image, dsa_end, dsa_body, dsa_close, dsa_report
+    dlr_runner dsa,0,1
     .set pop
