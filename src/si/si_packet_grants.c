@@ -30,6 +30,12 @@ enum { PARKED, OVERLAP, ADJACENT, SAME_VALUE };
 enum { NO_TAP, SI_STATE, SI_CURSOR, RDRAM_WORD, LOCAL_WORD, COUNT_ONLY, SP_STATE };
 enum { RACE, EARLY, LATE, SP_ONLY, TERMINAL };
 enum {
+    /* The original cursor cuts straddled the advances of beats 3 and 7.
+       Sample later, then retain a gap before the distinct SP writer. */
+    SPX_MIDDLE_CURSOR = 1457, SPX_MIDDLE_WRITE = 1488,
+    SPX_LAST_CURSOR = 2233, SPX_LAST_WRITE = 2264,
+};
+enum {
     BAD_SETUP = 1, BAD_OPEN = 2, BAD_SI = 4, BAD_SP = 8,
     BAD_DATA = 16, BAD_RESTORE = 32, BAD_RI = 64,
 };
@@ -516,7 +522,8 @@ static unsigned sample_cases(struct case_plan *plan)
     };
     static const int probes[] = {-12, 1550, 2300};
     static const int known_new[] = {-64, 1470, 2240}, known_old[] = {80, 1620, 2420};
-    static const int before_new[] = {-128, 1424, 2200};
+    static const int cursor_before_write[] = {0, SPX_MIDDLE_CURSOR, SPX_LAST_CURSOR};
+    static const int write_after_cursor[] = {0, SPX_MIDDLE_WRITE, SPX_LAST_WRITE};
     static const unsigned cursor[] = {
         4, 26, 48, 106, 800, 1160, 1320, 1400, 1470, 1510, 1545, 1580, 1620, 1820, 2100, 2140, 2200, 2300, 2450,
     };
@@ -530,8 +537,12 @@ static unsigned sample_cases(struct case_plan *plan)
         plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, NO_TAP, 0, LATE, 4400, 0};
         plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, NO_TAP, 0, EARLY, known_new[i], 0};
         plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, NO_TAP, 0, LATE, known_old[i], 0};
-        if (beat)
-            plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, SI_CURSOR, 0, EARLY, known_new[i], before_new[i]};
+        if (beat) {
+            const int write = write_after_cursor[i];
+            plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, NO_TAP, 0, EARLY, write, 0};
+            plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, SI_CURSOR, 0, EARLY,
+                                          write, cursor_before_write[i]};
+        }
         if (beat == 7)
             plan[n++] = (struct case_plan){OUTBOUND, OVERLAP, beat, SI_CURSOR, 0, RACE, 2200, 2140};
         plan[n++] = (struct case_plan){OUTBOUND, PARKED, beat, COUNT_ONLY, 0, RACE, 0, focus};
@@ -573,10 +584,12 @@ static const struct case_plan sample_compact[] = {
     {OUTBOUND, OVERLAP, 0, RDRAM_WORD, 0, EARLY, -144, -56},
     {OUTBOUND, OVERLAP, 0, NO_TAP, 0, LATE, 80, 0},
     {OUTBOUND, OVERLAP, 3, NO_TAP, 0, EARLY, 1470, 0},
-    {OUTBOUND, OVERLAP, 3, SI_CURSOR, 0, EARLY, 1470, 1424},
+    {OUTBOUND, OVERLAP, 3, NO_TAP, 0, EARLY, SPX_MIDDLE_WRITE, 0},
+    {OUTBOUND, OVERLAP, 3, SI_CURSOR, 0, EARLY, SPX_MIDDLE_WRITE, SPX_MIDDLE_CURSOR},
     {OUTBOUND, OVERLAP, 3, NO_TAP, 0, LATE, 1620, 0},
     {OUTBOUND, OVERLAP, 7, NO_TAP, 0, EARLY, 2240, 0},
-    {OUTBOUND, OVERLAP, 7, SI_CURSOR, 0, EARLY, 2240, 2200},
+    {OUTBOUND, OVERLAP, 7, NO_TAP, 0, EARLY, SPX_LAST_WRITE, 0},
+    {OUTBOUND, OVERLAP, 7, SI_CURSOR, 0, EARLY, SPX_LAST_WRITE, SPX_LAST_CURSOR},
     {OUTBOUND, OVERLAP, 7, RDRAM_WORD, 0, LATE, 4400, 2120},
     {OUTBOUND, SAME_VALUE, 3, NO_TAP, 0, RACE, 1410, 0},
     {OUTBOUND, ADJACENT, 3, NO_TAP, 0, RACE, 1410, 0},

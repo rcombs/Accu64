@@ -690,6 +690,13 @@ RD64B and checks the ACK and the restored idle packet. Each word of
 the tagged qword is classified independently so a split survives
 the grade. Other words and guards must match exactly.
 
+The directed cursor visits for qwords 3 and 7 use cursor taps at
+1,457 and 2,233 Count and later SP writes at 1,488 and 2,264 Count,
+respectively. Each has a matching write visit without the cursor tap.
+The earlier cursor cuts could still return the previous qword on valid
+openings. The later cuts retain the exact target-cursor check and the
+requirement that the cursor read finish before the SP write opens.
+
 Backing LD, SP_STATUS, SI_DRAM_ADDR and terminal SI polls each have
 their own visits. The fast SP_STATUS tap enters immediately after
 the same WR_LEN instruction and records both accesses after it
