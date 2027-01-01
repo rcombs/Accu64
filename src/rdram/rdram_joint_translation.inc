@@ -11,13 +11,13 @@ static void jt_add(struct tc_packet *p, unsigned cohort, unsigned swap, unsigned
                    unsigned dp, int half, unsigned shift, unsigned observation,
                    unsigned slot, unsigned target)
 {
-    const unsigned prior = p->planned;
+    const unsigned prior = p->head.planned;
     tc_add(p, cohort, swap, clients, 0, dp, dp + 30, slot, observation, target);
-    if (p->planned != prior) {
+    if (p->head.planned != prior) {
         struct tc_cell *const key = &p->rows[prior].key;
         key->dp_half = half;
         key->shift = shift;
-        key->anchor = p->profile >= 5 ? JT_BANK_ALTERNATE : 0;
+        key->anchor = p->head.profile >= 5 ? JT_BANK_ALTERNATE : 0;
     }
 }
 
@@ -41,7 +41,7 @@ static void jt_cohort(struct tc_packet *p, unsigned swap, unsigned shift, bool i
         const unsigned dp = 1363 + edge;
         const int half = -(int)edge;
         jt_pages(p, JT_PAIR, swap, SP | DP, dp, half, shift);
-        if (p->profile)
+        if (p->head.profile)
             for (unsigned slot = 9; slot <= 21; slot += 4) {
                 jt_add(p, JT_PAIR, swap, SP | DP, dp, half, shift, TC_SP_WORD, slot, SP_PAGE);
                 jt_add(p, JT_PAIR, swap, SP | DP, dp, half, shift, TC_DP_CURSOR, slot, DP_PAGE);
@@ -49,9 +49,9 @@ static void jt_cohort(struct tc_packet *p, unsigned swap, unsigned shift, bool i
         if (informative) {
             for (unsigned client = 0; client <= DP; client = client ? client * 2 : SP) {
                 jt_pages(p, JT_SOLO, swap, client, dp, half, shift);
-                if (p->profile && client == SP)
+                if (p->head.profile && client == SP)
                     jt_add(p, JT_SOLO, swap, client, dp, half, shift, TC_SP_WORD, 13, SP_PAGE);
-                if (p->profile && client == DP)
+                if (p->head.profile && client == DP)
                     jt_add(p, JT_SOLO, swap, client, dp, half, shift, TC_DP_CURSOR, 13, DP_PAGE);
             }
         }
@@ -60,8 +60,8 @@ static void jt_cohort(struct tc_packet *p, unsigned swap, unsigned shift, bool i
 
 static void jt_schedule(struct tc_packet *p)
 {
-    const bool compact = !p->profile;
-    const unsigned residue = p->profile == 3 || p->profile == 4 || p->profile >= 7 ? 2 : 0;
+    const bool compact = !p->head.profile;
+    const unsigned residue = p->head.profile == 3 || p->head.profile == 4 || p->head.profile >= 7 ? 2 : 0;
     for (unsigned swap = 0; swap < 2; ++swap) {
         for (unsigned step = 0; step < JT_STEPS; ++step) {
             const bool informative = step == 0 || step == 1 || step == 7 || step == 15;
@@ -79,7 +79,7 @@ static unsigned jt_age(uint32_t stamp, uint32_t origin, unsigned half, unsigned 
     return 2 * (stamp - origin) + half - origin_half;
 }
 
-static unsigned jt_phase_flags(const struct tc_packet *p, const struct tc_row *r)
+static unsigned jt_phase_flags(const struct tc_header *p, const struct tc_row *r)
 {
     const struct tc_cell *const k = &r->key;
     const struct tc_trace *const t = &r->time;
@@ -129,7 +129,7 @@ static unsigned jt_pages_flags(const struct tc_row *sp_row, const struct tc_row 
 
 static void jt_grade(struct tc_packet *p)
 {
-    for (unsigned i = 0; i < p->planned; ++i) {
+    for (unsigned i = 0; i < p->head.planned; ++i) {
         struct tc_row *const sp_row = &p->rows[i];
         if (sp_row->key.observer != TC_DRY || sp_row->key.target != SP_PAGE)
             continue;
@@ -137,6 +137,6 @@ static void jt_grade(struct tc_packet *p)
         const unsigned flags = jt_pages_flags(sp_row, dp_row);
         sp_row->flags |= flags;
         dp_row->flags |= flags;
-        p->flags |= flags;
+        p->head.flags |= flags;
     }
 }

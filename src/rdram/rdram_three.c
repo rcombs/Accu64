@@ -604,6 +604,8 @@ static const struct accu_parameter_range jt_ranges[] = {
 static const struct accu_parameters jt_parameters = {.ranges = jt_ranges, .range_count = COUNT(jt_ranges)};
 const struct accu_test_meta accu_meta_4128 = {.parameters = &jt_parameters};
 
+#include "rdram_drained_history.inc"
+
 ACCU_TEST_TABLE(accu_rdram_three_tests) = {
     {RVO_ID, "rdram.two-readers-around-pi-publication", two_reader_versions, .expansion = true,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4130},
@@ -613,5 +615,7 @@ ACCU_TEST_TABLE(accu_rdram_three_tests) = {
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4124},
     {JT_ID, "rdram.sp-dpc-joint-phase-translation", joint_translation, .expansion = true,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4128},
+    {DC_ID, "rdram.drained-cpu-command-history", dc_test, .expansion = true,
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4129},
     {0},
 };

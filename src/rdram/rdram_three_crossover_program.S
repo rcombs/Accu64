@@ -389,4 +389,12 @@
 
     tc_worker accu_tc,0
     tc_worker accu_jt,1
+
+#include "rdram_drained_history_layout.h"
+    .section .rodata.rdram_drained_history,"a",@progbits
+    .balign 32
+#define TC_HISTORY 1
+#define TC_NAME(name) accu_dc_##name
+#define TC_LOCAL(name) .Ldc_##name
+#include "rdram_three_crossover_worker.inc"
     .set pop
