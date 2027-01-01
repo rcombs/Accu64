@@ -65,6 +65,8 @@
     lw      $t5,JT_BANK_DELAY($s0)
     addu    $t5,$t7,$t5
     .else
+    .globl \prefix\()_bank_delay
+\prefix\()_bank_delay:
     addiu   $t5,$t7,TC_BANK_AGE
     .endif
 3:  mfc0    $v0,$9

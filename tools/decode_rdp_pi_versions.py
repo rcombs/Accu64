@@ -34,15 +34,20 @@ def parse(raw):
     if len(raw) < HEADER.size:
         raise ValueError("truncated RVO1 packet")
     h = dict(zip(HEADER_KEYS, HEADER.unpack_from(raw), strict=True))
-    if ((h["magic"], h["stride"]) != (b"RVO1", ROW.size) or h["version"] not in (1, 2)
-            or h["profile"] > 3 or h["count"] > h["planned"]
+    latest = h["version"] == 3
+    profile = h["profile"]
+    if ((h["magic"], h["stride"]) != (b"RVO1", ROW.size) or h["version"] not in (1, 2, 3)
+            or profile > (9 if latest else 3) or h["count"] > h["planned"]
             or len(raw) != HEADER.size + h["planned"] * ROW.size
             or mailbox and (mailbox["id"], mailbox["parameter"]) != (ID, h["profile"])):
         raise ValueError("invalid RVO1 header or mailbox")
     h["magic"] = "RVO1"
+    h["phase_offset"] = (profile - 4) // 2 if profile >= 4 else 0
+    h["bank_delay"] = 63 if profile in (4, 5) else 0
+    reverse = profile == 2 or (profile >= 4 and profile % 2 == 1)
     rows = []
     for i, r in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
-        chronological = h["planned"] - 1 - i if h["profile"] == 2 else i
+        chronological = h["planned"] - 1 - i if reverse else i
         if chronological >= h["count"]:
             continue
         pi_age, dp_age, tap_age, half, mask, layout, swap, cohort, want_sp, want_dp, placement, *_ = r[:13]
