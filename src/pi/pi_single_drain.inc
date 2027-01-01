@@ -237,7 +237,9 @@ static unsigned pds_read_phase(const struct pds_row *row, uint32_t started)
     const struct pbp_row *const base = &row->base;
     const struct pbd_clock *const c = &base->clock.base.base;
     const unsigned open_half = 1 - (c->tap_lo - base->clock.last_value);
-    return accu_count_phase_unwrap(2 * (c->tap_lo % 3) + open_half + 1, c->tap_lo, started);
+    /* Matched visits compare a slot in the six-clock cycle even when
+       their Count stamps fall on opposite sides of rollover. */
+    return accu_count_phase_unwrap(2 * (c->tap_lo % 3) + open_half + 1, c->tap_lo, started) % 6;
 }
 
 static unsigned pds_read_response(const struct pds_row *row)
