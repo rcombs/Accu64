@@ -402,6 +402,7 @@ static void test_ram(struct accu_result *r) { run(r, accu_test_argument(), RAM);
 #include "sysad_sp_staged_return.inc"
 #include "sysad_sp_gap_last_beat.inc"
 #include "sysad_sp_gap_short_turn.inc"
+#include "sysad_sp_continuation_return.inc"
 
 static const struct accu_parameter_range ranges[] = {
     {FORWARD, REVERSE, 1, "Full stalled ingress and reciprocal order"},
@@ -445,5 +446,7 @@ ACCU_TEST_TABLE(accu_sysad_ingress_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4116},
     {STT_ID, "cpu.sp-gap-short-packet-return (CPU clocks)", test_sp_gap_short_turn,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4117},
+    {CRW_ID, "cpu.sp-gap-continuation-read-window (CPU clocks)", test_sp_continuation_return,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4119},
     {0},
 };
