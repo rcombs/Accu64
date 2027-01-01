@@ -4370,6 +4370,70 @@ The run archive is
 The addressed request SHA-256 is
 `37e1add570f55414b2dfc71aeb4e43586d386cf90f98f9379bb0a6216f8358d1`.
 
+## PBA1 cartridge reads against occupied PI
+
+The two direct SC64 orders passed 528 visits each for the posted
+write and 396 each for read-only DMA. The cached shams retained
+their exact return lengths. The gated opening resolved all six
+CPU phases, with a fresh RI BANK bracket before each offer.
+[Fixture](../memory-map.md#pba1-cartridge-word-service-during-pi-busy)
+
+At the first eight posted-write cuts, the occupied PI delivers the
+posted word to either the cartridge opcode or the uncached data LW.
+The CPU executes the alternate immediate in the cartridge delay slot.
+Both visits set PI error and leave the cursor at the posted write's
+terminal address. The independent shams observe IO_BUSY and leave
+error clear. The occupied path closes in 1,215 or 1,216 CPU clocks
+for the opcode and 1,213 or 1,214 for the data LW across this sweep.
+
+At the 392-trip cut, JALR follows the offer stamp by 589–590 Count.
+The data LW reads the normal word and advances the cursor to the ROM
+probe plus four at all six phases. The opcode still executes the
+latch marker and sets error at phases 1 and 4. At the other four
+phases it executes the ROM marker and advances the cursor. Both
+cached controls see IO_BUSY clear at their later status aperture.
+At 408 and 512 trips both cartridge reads take the ordinary path.
+These observations distinguish a busy reply and a successful ROM
+reply, with the internal acceptance instant unresolved.
+
+During read-only DMA an early LW returns the seeded header word
+`80371240` and sets PI error. The DMA payload is a separate word
+`74ced85a` in the private sink. The request leaves the DMA
+cursor on its descriptor. At the 408-trip cut the returned word
+still comes from the seed, while the post-return status sees
+PI interrupt and error with DMA_BUSY clear. Both shams report
+DMA_BUSY with the terminal source cursor already visible. At
+512 trips the data LW returns the probe word and advances its
+own cursor. The DMA transfers all 64 bytes and leaves both guards
+intact at each cut.
+
+The unused successor produces no cartridge cursor evidence with
+idle PI. The redirect remains a useful no-use control in both
+rows. It leaves speculative busy admission unresolved. The DMA
+row executes only the cached pieces and uses a data LW for
+the occupied reply.
+
+On the exact forward ROM, ares a1180 and Mupen m1202 complete all
+528 posted-write visits and fail the joint grade. At the first
+cut ares executes the latch marker in 432 CPU clocks with error
+clear. Mupen executes the normal ROM marker in 1,223–1,224 clocks
+with error clear. Both execute the ROM marker in all six phases at
+392 trips. The original #2515 holdout completes on all four named
+builds.
+
+The compact rows retain 192 posted-write visits and 144 DMA visits.
+The USB RUN-to-end measurements are 69.442–76.904 ms and
+63.878–71.747 ms, respectively, in a sequence that also passes all
+96 PFC1 holdout visits. The scorer rejects an incorrectly deferred
+cartridge opcode in all 50 occupied opcode cases per expanded boot
+and all 14 in Default. It rejects a missing DMA contention error
+at 54 early LW visits per expanded boot and 12 in Default. All six
+DMA release LW visits per boot reject a substituted successful ROM
+read.
+
+The qualification archive is
+`Accu64Validation/runs/pi-busy-opcode-acceptance-19c81819a6cd-scoped/`.
+
 ## RFG1 blank H_SYNC during refresh gating
 
 On the direct NTSC SummerCart64 with an Expansion Pak, both cold
