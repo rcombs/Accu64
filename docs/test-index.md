@@ -1894,6 +1894,7 @@ ID | Test | Run | Registration
 2908 | rdp.rect.env-first | [`first`](../src/rdp/rdp_unsynced.c#L79) → [`rectangles`](../src/rdp/rdp_unsynced.c#L33) | [`rdp_unsynced.c`](../src/rdp/rdp_unsynced.c#L94)
 2909 | rdp.rect.env-second | [`second`](../src/rdp/rdp_unsynced.c#L83) → [`rectangles`](../src/rdp/rdp_unsynced.c#L33) | [`rdp_unsynced.c`](../src/rdp/rdp_unsynced.c#L96)
 2910 | rdp.rect.fill-color | [`fill_color`](../src/rdp/rdp_unsynced.c#L87) → [`rectangles`](../src/rdp/rdp_unsynced.c#L33) | [`rdp_unsynced.c`](../src/rdp/rdp_unsynced.c#L98)
+2911 | rdp.triangle.missing-shade | [`missing`](../src/rdp/rdp_missing_shade.c#L22) | [`rdp_missing_shade.c`](../src/rdp/rdp_missing_shade.c#L57)
 
 ## 4000–4099
 
