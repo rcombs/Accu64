@@ -11729,3 +11729,39 @@ BUSY mutations. Mutations damaging both the clock and BUSY
 fail both checks in all 204 Default status visits.
 
 [Scoped ROMs, paired clocks and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-restart-dd755670ff8e-scoped/README.md>)
+
+## IFL1 SP input-latch release
+
+The NTSC Expansion Pak console used a direct SummerCart64 boot and
+the standard neutral four-port receiver. IFL1 #4122 passed all 312
+Default visits in 163.527 ms. The single-read, paired-read and
+two-write reciprocal scopes and four parent-fixture holdouts passed.
+
+The 136-byte descriptor gives independent BUSY and IO_FULL release
+edges. The table gives the first spacing where each bit is clear,
+in realized opening residue order 0/1/2.
+
+| RAM placement | BUSY clears | DMEM A IO_FULL clears | IMEM A IO_FULL clears |
+| --- | --- | --- | --- |
+| Same page | 55/54/55 | 58/57/58 | 63/62/62 |
+| Clean conflict | 54/53/53 | 57/56/56 | 61/60/61 |
+
+The 256-byte paired-read control shifts the BUSY and DMEM IO_FULL
+edges by 21 slots. Its second load uses a Count doublet to recover
+the actual issue age from the guarded DPC and RI BANK opening.
+Twelve Default and 48 expanded pairs per order retain IO_FULL after
+a first status read sees it set. Their second words match the
+omitted-read controls at the same actual age and opening phase.
+
+B goes to a distinct word in the opposite bank. A begins to survive
+one spacing slot after its IO_FULL fall in both placements and both
+banks. Near the handoff, B can publish at A's address, and earlier
+IMEM cases can retain both seed words. The ROM grades both words
+separately from the register-bit model and checks all neighboring
+words and DMA data. Replay rejects always-clear IO_FULL in 62 first
+and 48 second Default observations, and clearing on the first read
+in 12 Default visits. Replays also reject the incorrect post maps
+and a damaged DMA suffix. The total dependent return is an
+observation. The internal latch timing remains unresolved.
+
+[Scoped ROMs, original-console packets and production scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-io-full-cb0d40123504-scoped/README.md>)
