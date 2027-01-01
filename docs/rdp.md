@@ -1547,6 +1547,21 @@ both orders. Decode the retained packet with
 `tools/check_sp_medium_last_packet.py MAILBOX --check`.
 [RSP Programmer’s Guide, chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
 
+The register verdict uses the qualified FULL and DRAM_ADDR plateaus at
+both observation PCs for every scheduled visit, including the two-only and
+address-only controls. Cursor expectations are relative to the staged DMA
+sources and parcel boundaries. A short split read, for example, can clear
+FULL at the pre-offer tap while DRAM_ADDR still points to the predecessor's
+final parcel. The following cursor tap can show the second source while its
+FULL tap is set. The same sampled values were observed from both visit
+orders and from a separate warm sweep starting 12 Count later at the BANK
+gate. The suite retains the 128-Count start.
+
+The MRQ6 result mask identifies each of the four register failures
+independently. Terminal route addresses, destination words and local
+publication have their own bits. The version-7 packet decoder reports the
+route and register verdicts separately from those same bits.
+
 ### Command fetch and raster work under the same SP DMA
 
 ID 1157 pairs #1156's in-page 320-byte RDRAM-to-DMEM loop
