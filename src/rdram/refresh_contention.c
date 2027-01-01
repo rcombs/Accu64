@@ -1,4 +1,5 @@
 #include "test_policy.h"
+#include "cpu/count_phase.h"
 #include "probe_capture.h"
 #include "rdp/rdp_test.h"
 #include "refresh_contention.h"
@@ -25,11 +26,6 @@ enum {
     TAG = 0x651ac237,
     FILL = 0x39cf39cf,
     DPC_ACTIVE = 0x740,
-    /* Start about one fast refresh interval later than the ungated load
-       probe, after even the uncached ring warmup has finished. */
-    UNCACHED_LAUNCH_AGE = 2528,
-    UNCACHED_PHASE_STEP = 3,
-    UNCACHED_LAUNCH_SLOP = 8,
 };
 enum {
     HOT_ID = REFRESH_CONTENTION_FIRST + 5,
@@ -99,7 +95,6 @@ static struct {
 _Static_assert(offsetof(struct hot_report, rows) + HOT_COMPACT_ROWS * sizeof(struct hot_visit) <=
                    sizeof traces[HOT].hot_words, "RHC1 fits the existing Default trace storage");
 static uint32_t cohort;
-extern void accu_refresh_load(uintptr_t, uint32_t target, struct refresh_contention_sample *);
 extern const uint32_t accu_refresh_hot_image[], accu_refresh_hot_end[];
 extern const uint32_t accu_refresh_hot_turn[], accu_refresh_hot_port[];
 extern const uint32_t accu_refresh_sp_dma_image[], accu_refresh_sp_dma_image_end[];
@@ -207,7 +202,11 @@ static bool claim(struct accu_result *r, unsigned group)
         dp[3] = flags(0);
     }
 
-    if (!accu_refresh_begin(r))
+    /* Leave enough room for a complete quiet block between edges. */
+    unsigned horizontal = 0;
+    if (group == UNCACHED)
+        horizontal = get_tv_type() == TV_PAL ? 1566 : 1535;
+    if (!accu_refresh_begin_horizontal(r, horizontal))
         return false;
     data_cache_hit_writeback_invalidate(accu_refresh_memory, sizeof accu_refresh_memory);
     if (group == RDP_FILL) {
@@ -252,6 +251,122 @@ static void prepare(unsigned group)
     if (group == RDP_FILL)
         dp[0] = phys(commands);
     sync_cpu();
+}
+
+/* One visit contains 32 six-turn blocks and eight eight-turn blocks.
+ * The same 256 turns run with and without automatic refresh. */
+enum {
+    RING_SHORT = REFRESH_RING_BLOCKS - REFRESH_RING_LONG,
+    RING_WORD = 33, RING_GAP = 9, RING_QUIET = 8 * RING_WORD + RING_GAP,
+    /* 54 slots of refresh after the previous word releases at slot
+     * 12, less 22 slots to the next nominal admission. */
+    RING_HOLD = (54 + 12 - 22) * 3 / 2,
+    RING_MAX = REFRESH_RING_BLOCKS * RING_HOLD / 2,
+    RING_MIN = RING_MAX - REFRESH_RING_LONG * RING_GAP / 2,
+    ACCU_ring_code_OFFSET = ACCU_refresh_device_code_OFFSET,
+    ACCU_ring_code_BYTES = REFRESH_RING_CODE_BYTES,
+    ACCU_ring_trace_OFFSET = ACCU_refresh_memory_OFFSET + 0x1000,
+    ACCU_ring_trace_BYTES = REFRESH_RING_BLOCKS * REFRESH_RING_STRIDE,
+};
+struct ring_block {
+    uint32_t tap[9][2], issue, returned, before, after, pointer, reserved;
+};
+extern const uint32_t accu_refresh_ring_image[];
+#define RING_TRACE ACCU_SCRATCH_ARRAY(ring_trace, struct ring_block)
+ACCU_SCRATCH_CHECK(ring_code, REFRESH_RING_CODE_BYTES, 32);
+ACCU_SCRATCH_CHECK(ring_trace, sizeof(struct ring_block) * REFRESH_RING_BLOCKS, 16);
+ACCU_SCRATCH_BEFORE(refresh_memory, ring_code);
+ACCU_SCRATCH_BEFORE(ring_code, refresh_commands);
+_Static_assert(ACCU_SCRATCH_BASE + ACCU_refresh_memory_OFFSET + 0x20000000 == REFRESH_RING_BASE &&
+               ACCU_ring_trace_BYTES <= 0x1000 &&
+               offsetof(struct ring_block, issue) == 72 && offsetof(struct ring_block, pointer) == 88 &&
+               RING_SHORT * 6 + REFRESH_RING_LONG * 8 == 256,
+               "Uncached ring, disjoint trace indices and assembly layout");
+
+/* Keep the first failing checkpoint after the shared scratch expires. */
+static struct {
+    uint32_t cohort, sample, block, turn, observed, expected;
+    struct ring_block trace;
+} ring_miss __attribute__((section(".accu64_trace_state.refresh_ring_miss")));
+
+static bool ring_failure(struct accu_result *r, unsigned block, unsigned turn,
+                         uint32_t observed, uint32_t expected)
+{
+    ring_miss.cohort = traces[UNCACHED].cohort;
+    ring_miss.sample = traces[UNCACHED].count - 1;
+    ring_miss.block = block;
+    ring_miss.turn = turn;
+    ring_miss.observed = observed;
+    ring_miss.expected = expected;
+    ring_miss.trace = RING_TRACE[block];
+    accu_exact(r, observed, expected);
+    return false;
+}
+
+static bool sample_ring(const struct refresh_contention_sample *s)
+{
+    /* The delay loop takes three clocks per trip. Move the collision
+     * earlier by whole turns (273 clocks), words (33) or the gap at a
+     * checkpoint (9). Mode zero straddles a tap in the long blocks. */
+    const unsigned mode = s->phase % 4;
+    const unsigned base = 461 + (s->phase / 4) * (RING_QUIET / 3);
+    const unsigned across = base + (RING_WORD + RING_GAP) / 3;
+    const unsigned first = mode ? across + mode * (RING_WORD / 3) : base;
+    const unsigned last = mode ? first : across;
+    bool (*run)(uint32_t, struct ring_block *, unsigned, unsigned) = (void *)ACCU_SCRATCH(ring_code);
+    return run(s->edge_hi, RING_TRACE, s->automatic, first | (last << 16));
+}
+
+static bool score_ring(struct accu_result *r, struct refresh_contention_sample *s, uint32_t origin,
+                       bool calibrated)
+{
+    const unsigned mode = s->phase % 4;
+    const unsigned victim = 5 - s->phase / 4 - (mode != 0);
+    uint32_t clocks = 0;
+    s->before = RING_TRACE[0].before;
+    s->start = RING_TRACE[0].tap[0][0];
+    for (unsigned i = 0; i < REFRESH_RING_BLOCKS; ++i) {
+        const struct ring_block *b = &RING_TRACE[i];
+        const bool full = i >= RING_SHORT;
+        const bool changed = (b->before ^ b->after) & RI_BANK;
+        s->after = b->after;
+        s->edges += changed;
+        s->value = b->pointer;
+        /* The primer must wait behind the preceding burst. With refresh
+         * paused the absolute gates keep even the final block between
+         * horizontal edges. Neither synchronization cost is timed. */
+        const unsigned half = b->tap[0][1] - b->tap[0][0] - 1;
+        const unsigned prime = b->returned - b->issue;
+        const unsigned enabled = s->automatic ? RI_ENABLE : 0;
+        const uint32_t target = s->edge_hi + REFRESH_RING_FIRST + i * REFRESH_RING_PERIOD;
+        const bool aligned = s->automatic ? prime > 24 && prime <= 64 : b->issue - target <= 8;
+        const bool phase = half <= 1 && accu_count_phase_elapsed(b->tap[0][0], origin, half) % 3 == 0;
+        const uint32_t pointer = REFRESH_RING_BASE + (full ? 0 : 48 * 16);
+        if (b->pointer != pointer)
+            return ring_failure(r, i, 0, b->pointer, pointer);
+        if ((b->before & RI_ENABLE) != enabled || (b->after & RI_ENABLE) != enabled ||
+            (calibrated && (!aligned || !phase || changed != s->automatic)))
+            return ring_failure(r, i, 0, 1, 0);
+        for (unsigned j = 0; j < (full ? 8u : 6u); ++j) {
+            const uint32_t *a = b->tap[j], *z = b->tap[j + 1];
+            const unsigned open = a[1] - a[0], close = z[1] - z[0];
+            const uint32_t elapsed = 2 * (z[0] - a[0]) + close - open;
+            /* The short/long branch precedes turn six (zero-based).
+             * At a boundary the tap absorbs nine clocks of the hold. */
+            uint32_t expected = RING_QUIET + (j == 6 ? 3 : 0);
+            if (s->automatic && j == victim)
+                expected += RING_HOLD - (full && !mode ? RING_GAP : 0);
+            if (open - 1 > 1 || close - 1 > 1)
+                return ring_failure(r, i, j + 1, 1, 0);
+            if (calibrated && elapsed != expected)
+                return ring_failure(r, i, j + 1, elapsed, expected);
+            clocks += elapsed;
+        }
+    }
+    /* The REFRESH protocol and the paired extrema use Count. Each
+     * individual half-Count has already been checked above. */
+    s->lower = s->upper = clocks / 2;
+    return true;
 }
 
 static void hot_capture(void)
@@ -534,7 +649,7 @@ static void report_metric(struct accu_result *r, unsigned group, unsigned metric
 {
     static const int16_t bounds[REFRESH_CONTENTION_GROUPS][2][2] = {
         {{-5, 1}, {-1, 6}},
-        {{1240, 1325}, {1300, 1380}},
+        {{RING_MIN, RING_MIN}, {RING_MAX, RING_MAX}},
         {{235, 320}, {290, 370}},
         {{240, 315}, {295, 375}},
         {{475, 525}, {525, 575}},
@@ -617,7 +732,17 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
         remember(group, r);
         return;
     }
-    if (device) {
+    uint32_t origin = 0;
+    const bool calibrated = group == UNCACHED && get_tv_type() == TV_NTSC && get_memory_size() == 0x800000;
+    if (group == UNCACHED) {
+        ring_miss.cohort = 0;
+        if (calibrated && !accu_rdp_entry_phase(&origin)) {
+            accu_exact(r, 4096, 0);
+            remember(group, r);
+            return;
+        }
+        accu_install_code(ACCU_SCRATCH(ring_code), accu_refresh_ring_image, REFRESH_RING_CODE_BYTES);
+    } else if (device) {
         const uint32_t *image = group == RDP_FILL ? accu_refresh_rdp_fill_image : accu_refresh_sp_dma_image;
         const uint32_t *end = group == RDP_FILL ? accu_refresh_rdp_fill_image_end : accu_refresh_sp_dma_image_end;
         accu_install_code(ACCU_SCRATCH(refresh_device_code), image, (end - image) * sizeof(*image));
@@ -676,9 +801,7 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
                 if (group == HOT) {
                     sampled = !sample_hot(s, HOT_LEGACY, HOT_FULL, -1)->flags;
                 } else if (group == UNCACHED) {
-                    const uint32_t target = edge.upper + UNCACHED_LAUNCH_AGE + UNCACHED_PHASE_STEP * phase;
-                    accu_refresh_load((uintptr_t)UncachedAddr(accu_refresh_memory), target, s);
-                    sampled = s->start - target <= UNCACHED_LAUNCH_SLOP;
+                    sampled = sample_ring(s);
                 } else {
                     sampled = sample_device(s, group);
                 }
@@ -688,6 +811,10 @@ static void contention_case(struct accu_result *r, unsigned group, unsigned metr
                 }
                 if (group >= SP_READ && !drain(group)) {
                     accu_exact(r, 512, 0);
+                    remember(group, r);
+                    return;
+                }
+                if (group == UNCACHED && sampled && !score_ring(r, s, origin, calibrated)) {
                     remember(group, r);
                     return;
                 }
@@ -885,6 +1012,15 @@ void accu_refresh_contention_report(unsigned id, const struct accu_result *r, st
 {
     if (r->kind == ACCU_SKIPPED && r->value == ACCU_SKIP_FAST_MODE)
         return;
+    if (r->kind == ACCU_DIFFERENT && (id - REFRESH_CONTENTION_FIRST) / 6 == UNCACHED &&
+        ring_miss.cohort && ring_miss.cohort == traces[UNCACHED].cohort) {
+        const struct ring_block *b = &ring_miss.trace;
+        line(chunk, "ACCU64/1 REFRESH_RING %u %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32
+             " %" PRIu32 " %" PRIu32 " %" PRIu32 " %" PRIu32 " %08" PRIx32 " %08" PRIx32 " %08" PRIx32 "\n",
+             id, ring_miss.cohort, ring_miss.sample, ring_miss.block, ring_miss.turn,
+             ring_miss.observed, ring_miss.expected, b->issue, b->returned, b->before, b->after, b->pointer);
+        id = REFRESH_CONTENTION_FIRST + UNCACHED * 6;
+    }
     /* A failing delta row needs the same paired observations as its
        cohort's first row. Keep the REFRESH trace's existing cohort ID. */
     if (r->kind == ACCU_TIMING_MATCH &&
