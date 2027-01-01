@@ -11,6 +11,7 @@ from scope_mailbox import MAILBOX_MAGIC, decode as decode_mailbox
 ID = 4124
 RETRY_ID = 4132
 TAIL_ID = 4134
+LINK_ID = 4135
 HEADER = Struct(">4s18I")
 ROW = Struct(">HHb7B40I")
 KEYS = (
@@ -22,6 +23,7 @@ GAPS = ("nop", "vi-read", "mi-read", "vi-write")
 OBSERVERS = ("word", "busy", "cursor", "offer")
 OWNER_LENGTHS = {1: (0, 1536, 1920), 2: (0, 1120, 1536), 3: (0, 1120, 1536)}
 RETRY_LENGTHS = (0, 1536) + (4096,) * 10
+LINK_LENGTHS = (0, 140 * 8, 141 * 8, 149 * 8, 150 * 8, 4096)
 TAIL_LENGTHS = tuple(8 * (140 + qwords) for qwords in (0, 1, 2, 5, 9, 10, 11)) + (4096,) * 6
 
 
@@ -36,20 +38,24 @@ def parse(raw):
     if len(raw) < HEADER.size:
         raise ValueError("truncated CRB1 header")
     h = dict(zip(KEYS, HEADER.unpack_from(raw), strict=True))
-    retry = h["magic"] in (b"CGR1", b"DRT1")
+    retry = h["magic"] in (b"CGR1", b"DRT1", b"DLK1")
     tail = h["magic"] == b"DRT1"
-    test_id = TAIL_ID if tail else RETRY_ID if retry else ID
-    last_profile = 12 if tail else 20 if retry else 2 if h["version"] >= 3 else 7
-    if (h["magic"] not in (b"CRB1", b"CGR1", b"DRT1") or h["version"] not in OWNER_LENGTHS or h["stride"] != ROW.size
+    link = h["magic"] == b"DLK1"
+    test_id = LINK_ID if link else TAIL_ID if tail else RETRY_ID if retry else ID
+    last_profile = 12 if tail else 10 if link else 20 if retry else 2 if h["version"] >= 3 else 7
+    if (h["magic"] not in (b"CRB1", b"CGR1", b"DRT1", b"DLK1") or h["version"] not in OWNER_LENGTHS or h["stride"] != ROW.size
             or retry and h["version"] != 3
             or h["count"] > h["expected"] or h["profile"] > last_profile
             or len(raw) != HEADER.size + h["expected"] * ROW.size
             or mailbox and (mailbox["id"], mailbox["parameter"]) != (test_id, h["profile"])):
         raise ValueError("invalid CRB1 header or mailbox")
     h["magic"] = h["magic"].decode()
-    owners = TAIL_LENGTHS if tail else RETRY_LENGTHS if retry else OWNER_LENGTHS[h["version"]]
+    owners = LINK_LENGTHS if link else TAIL_LENGTHS if tail else RETRY_LENGTHS if retry else OWNER_LENGTHS[h["version"]]
     commands = (*GAPS, "sp-signal") if retry else GAPS
     taps = (*OBSERVERS, "signal") if retry else OBSERVERS
+    if link:
+        commands = (*commands, "dmem-read")
+        taps = (*taps, "dry", "before-current")
     rows = []
     for i, v in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         age, slot, half, owner, dma, command, observer, delay, owner_first, release_shift = v[:10]
@@ -82,7 +88,7 @@ def parse(raw):
         if retry:
             out["owner_case"] = owner
             out["issue_step"] = delay
-        if tail:
+        if tail or link:
             out["owner_issue_cpu_clock"] = 2 * delta(incoming[0], start) + 5 - owner_first
             out["owner_first"] = bool(owner_first)
             out["release_shift"] = release_shift
@@ -107,6 +113,8 @@ def parse(raw):
                 # A separate MTC0 publishes the marker one instruction
                 # after the offer. IRQ propagation can only widen the gap.
                 out["offer_master"] = [earliest, latest - 3]
+            elif link and taps[observer] == "before-current":
+                out["pre_offer_rsp_slots"] = slot
             else:
                 # Four instructions through the jump delay slot, then
                 # the selected runway and the two pre-tap slots.
@@ -130,7 +138,7 @@ def main():
         timing = mailbox["result"] if mailbox else [0, 0, 0, 0]
         kind, value, lo, hi = timing
         good_result = timing == [1, 0, 0, 0] if h["version"] < 3 else kind == 8 and lo <= value <= hi
-        if h["magic"] in ("CGR1", "DRT1") and timing == [1, 0, 0, 0]:
+        if h["magic"] in ("CGR1", "DRT1", "DLK1") and timing == [1, 0, 0, 0]:
             good_result = True
         if args.check and (h["flags"] or len(rows) != h["expected"] or any(r["flags"] for r in rows)
                            or not mailbox or mailbox["status"] or not good_result):

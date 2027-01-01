@@ -8,10 +8,12 @@ enum {
     CRB_CLEAR_DELAY = 40, CRB_WAIT_DELAY = 42, CRB_ISOLATED = 1312, CRB_DRAINED = 1600,
     CRB_COMPARE = 0xa440000cu, CRB_MI_VERSION = 0xa4300004u,
     CRB_VI_SEED = 0x3fe, CRB_VI_POST = 0x3ff, CRB_MI_WORD = 0x02020102,
+    DLK_DMEM_OFFSET = 0xa00, DLK_DMEM_WORD = 0x164bc720, DLK_LATE_SLOT = 96,
 };
 enum crb_command { CRB_NOP, CRB_VI, CRB_MI, CRB_POST_VI, CRB_COMMANDS };
 enum crb_observer { CRB_WORD, CRB_BUSY, CRB_CURSOR, CRB_OFFER };
 enum { CGR_POST_SIGNAL = CRB_COMMANDS, CGR_SIGNAL_TAP = CRB_OFFER + 1 };
+enum { DLK_DMEM = CGR_POST_SIGNAL + 1, DLK_QUIET = CGR_SIGNAL_TAP + 1, DLK_BEFORE };
 enum crb_owner { CRB_PARKED, CRB_SHORT, CRB_LONG, CRB_OWNERS };
 struct crb_owner_window { unsigned bytes, age; };
 static const struct crb_owner_window crb_windows[] = {
@@ -50,7 +52,7 @@ struct crb_packet {
 };
 struct crb_scope {
     unsigned id, magic, last_profile;
-    bool shift_rsp, owner_phase;
+    bool shift_rsp, owner_phase, dmem_operand;
     const struct crb_owner_window *windows;
     void (*schedule)(struct crb_packet *);
     void (*report)(struct accu_result *, struct crb_packet *);
@@ -128,17 +130,19 @@ static void crb_schedule(struct crb_packet *p)
     }
 }
 
-static void crb_rsp(const struct crb_key *k, bool shift_rsp)
+static void crb_rsp(const struct crb_key *k, const struct crb_scope *scope)
 {
     static const uint8_t observers[] = {
         TC_SP_WORD, TC_SP_STATUS, TC_DP_CURSOR, TC_DRY, [CGR_SIGNAL_TAP] = TC_SP_STATUS,
+        [DLK_QUIET] = TC_DRY, [DLK_BEFORE] = TC_DRY,
     };
     const struct tc_row setup = {.key = {
-        .mask = k->dma ? SP : 0, .slots = k->slot, .observer = observers[k->observer],
+        .mask = k->dma ? SP : 0, .slots = k->observer == DLK_BEFORE ? DLK_LATE_SLOT : k->slot,
+        .observer = observers[k->observer],
     }};
     tc_rsp(&setup, PAGE_A + SP_WORD);
-    dmem[RTC_DELAY / 4] = shift_rsp ? CRB_WAIT_DELAY : k->delay;
-    if (shift_rsp) {
+    dmem[RTC_DELAY / 4] = scope->shift_rsp ? CRB_WAIT_DELAY : k->delay;
+    if (scope->shift_rsp) {
         /* The fixed delay loop ends at IMEM word 15. Jump inside its
            existing NOP runway to move RD_LEN by one clock at a time. */
         dmem[RTC_LOCAL_PEER / 4] = 4 * (18 + 7 - k->delay);
@@ -150,6 +154,13 @@ static void crb_rsp(const struct crb_key *k, bool shift_rsp)
        the next instruction and therefore bounds issue from above. */
     const unsigned after_offer = accu_rtc_rsp_offer - accu_rtc_rsp + 1;
     imem[after_offer] = k->observer == CRB_OFFER ? 0x408c2000 : accu_rtc_rsp[after_offer];
+    if (scope->dmem_operand) {
+        /* Each DLK visit owns these three NOPs. An independent early
+           CURRENT uses one and retains its value until the late save. */
+        for (unsigned offset = 8; offset <= 24; offset += 8)
+            imem[after_offer - 1 - offset] =
+                k->observer == DLK_BEFORE && k->slot == offset ? rsp_cop0(19, 10) : 0;
+    }
     if (k->observer == CGR_SIGNAL_TAP || k->command == CGR_POST_SIGNAL)
         imem[accu_rtc_rsp_marker - accu_rtc_rsp - 1] = 0; /* CPU owns SIG2 in this arm. */
 }
@@ -158,7 +169,10 @@ static unsigned crb_grade(const struct crb_row *r, unsigned end, bool legacy)
 {
     const struct crb_key *const k = &r->key;
     const uint32_t compare = k->command == CRB_POST_VI ? CRB_VI_POST : CRB_VI_SEED;
-    const uint32_t word[] = {0, CRB_VI_SEED, CRB_MI_WORD, CRB_VI_POST, [CGR_POST_SIGNAL] = SP_WSTATUS_SET_SIG2};
+    const uint32_t word[] = {
+        0, CRB_VI_SEED, CRB_MI_WORD, CRB_VI_POST, [CGR_POST_SIGNAL] = SP_WSTATUS_SET_SIG2,
+        [DLK_DMEM] = DLK_DMEM_WORD,
+    };
     const uint32_t sp_data = k->dma ? SP_HIGH : GUARD;
     unsigned flags = 0;
     if (r->time.cpu_word != word[k->command] || r->compare != compare)
@@ -166,8 +180,9 @@ static unsigned crb_grade(const struct crb_row *r, unsigned end, bool legacy)
     if ((k->observer == CRB_WORD && r->local != GUARD && r->local != sp_data) ||
         ((k->observer == CRB_BUSY || k->observer == CGR_SIGNAL_TAP) &&
          (r->local & (SP_STATUS_HALTED | SP_STATUS_DMA_FULL))) ||
-        (k->observer == CRB_CURSOR && (r->local < OWNER_LIST || r->local > end || (r->local & 7))) ||
-        (k->observer == CRB_OFFER && r->local))
+        ((k->observer == CRB_CURSOR || k->observer == DLK_BEFORE) &&
+         (r->local < OWNER_LIST || r->local > end || (r->local & 7))) ||
+        ((k->observer == CRB_OFFER || k->observer == DLK_QUIET) && r->local))
         flags |= BAD_WORD;
     if ((k->observer == CGR_SIGNAL_TAP || k->command == CGR_POST_SIGNAL) &&
         !!(r->sp_status & SP_STATUS_SIG2) != (k->command == CGR_POST_SIGNAL))
@@ -255,13 +270,14 @@ static void crb_visit(const struct crb_packet *p, struct crb_row *r, const struc
     const bool post = k->command == CRB_POST_VI || k->command == CGR_POST_SIGNAL;
     const unsigned data = k->command == CGR_POST_SIGNAL ? SP_WSTATUS_SET_SIG2 : CRB_VI_POST;
     const uintptr_t address = k->command == CRB_MI ? CRB_MI_VERSION :
+                              k->command == DLK_DMEM ? 0xa4000000u + DLK_DMEM_OFFSET :
                               k->command == CGR_POST_SIGNAL ? (uintptr_t)&sp[4] : CRB_COMPARE;
     if (!tc_idle()) {
         r->flags = BAD_SETUP;
         return;
     }
     vi[3] = CRB_VI_SEED;
-    crb_rsp(k, scope->shift_rsp);
+    crb_rsp(k, scope);
     dp[0] = OWNER_LIST;
     dma_barrier();
     dp[1] = OWNER_LIST;
@@ -288,7 +304,7 @@ static void crb_visit(const struct crb_packet *p, struct crb_row *r, const struc
     typedef void (*worker)(const struct tc_plan *, struct tc_trace *, const void *);
     ((worker)(uintptr_t)CODE)(&TC_LIVE.plan, &TC_LIVE.trace, CODE);
     r->time = TC_LIVE.trace;
-    r->local = dmem[PGO_SP_RESULT / 4];
+    r->local = dmem[(k->observer == DLK_BEFORE ? RTC_LOCAL_STATUS_BEFORE : PGO_SP_RESULT) / 4];
     r->compare = vi[3];
     r->sp_cursor = sp[1];
     r->sp_status = sp[4];
@@ -316,6 +332,9 @@ static void crb_visit(const struct crb_packet *p, struct crb_row *r, const struc
         ram(source)[0] != SP_HIGH || ram(source)[1] != SP_LOW ||
         ram(source)[-1] != GUARD || ram(source)[2] != GUARD ||
         ram(OWNER_LIST)[-1] != GUARD || ram(OWNER_LIST)[0] || ram(OWNER_LIST)[TRAIN_BYTES / 4] != GUARD)
+        r->flags |= BAD_WORD;
+    if (scope->dmem_operand && (dmem[DLK_DMEM_OFFSET / 4] != DLK_DMEM_WORD ||
+        dmem[DLK_DMEM_OFFSET / 4 - 1] != GUARD || dmem[DLK_DMEM_OFFSET / 4 + 1] != ~GUARD))
         r->flags |= BAD_WORD;
     if (!(t->state[2] & TLS_IDLE) && t->state[1] == end) {
         dp[0] = AUDIT;
@@ -372,6 +391,11 @@ static void crb_run(struct accu_result *result, const struct crb_scope *scope)
     p->ri = *ri;
     dp[3] = 0x15;
     prepare_pages();
+    if (scope->dmem_operand) {
+        dmem[DLK_DMEM_OFFSET / 4] = DLK_DMEM_WORD;
+        dmem[DLK_DMEM_OFFSET / 4 - 1] = GUARD;
+        dmem[DLK_DMEM_OFFSET / 4 + 1] = ~GUARD;
+    }
     for (unsigned i = 0; i < (unsigned)(accu_rtc_rsp_end - accu_rtc_rsp); ++i)
         imem[i] = accu_rtc_rsp[i];
     dma_barrier();
