@@ -2966,3 +2966,39 @@ while the RSP samples SIG2 at selected slots. The RSP template's
 own SIG2 write is suppressed. The local flag bounds when the CPU
 command became visible, and the final SP state verifies its
 eventual effect. See the [CGR1 qualification](qualification/contention.md#cgr1-cbus-reply-and-command-visibility).
+
+### DPC return tails and SP publication
+
+DRT1 (#4134) keeps CGR1's stopped-video setup, mapped command
+source, RDRAM primer and SP destination. END clips the list after
+0, 1, 2, 5, 9, 10 or 11 qwords beyond the first 140. An untruncated
+list provides the original long control. Each word, BUSY, CURRENT
+or Cause observation is an independent visit with a CPU NOP and a
+matched annulled RD_LEN. The fixture checks the END and SP release
+Count brackets and their halves. The CPU gates its opening on the
+guarded DPC origin after a fresh rising RI BANK bracket.
+
+At the later half of END +1090 Count and SP step 3, the new DMEM
+word and idle status first appear at slot 12 with zero tail words,
+slot 21 with one through nine, and slot 22 with ten or more. The
+CURRENT witnesses still distinguish the shortened ranges. At step
+0, the active SP word and idle status appear at slot 12 for every
+tail length, and the first post-140 DPC word is visible at slot 28
+when END permits that word. The +12 Count late END arm supplies
+a separate SP-first control. These public boundaries distinguish
+the observed tail effects while leaving internal allocation open.
+
+Both END halves from +1090 to +1094 Count are crossed with SP
+steps 0–3. The Cause marker for the slot-4 CURRENT tap shifts by
+four Count on selected +1092 cuts, including sham visits. The
+test also moves the SP start three Count later with END fixed.
+At +1090 the corresponding four-slot RSP offsets agree. Near
++1092, shifting the SP start changes some publication and CURRENT
+observations even where the nominal combined delay is the same.
+The grade checks the observed edges, selected cursor values and
+public Cause brackets. [Original-console qualification](qualification/contention.md#drt1-dpc-return-tails)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 drt-forward.z64 4134 1
+python3 -B tools/decode_cbus_ri_ready.py mailbox.bin --check
+```

@@ -5273,3 +5273,39 @@ and set BUSY together fails the two SP witnesses with the captured
 CPU close intact. The two archived emulator transplants also fail
 the new local grade. Other cuts in the history sweep remain
 diagnostic.
+
+## DRT1 DPC return tails
+
+The [#4134 fixture](../contention.md#dpc-return-tails-and-sp-publication)
+ran on the original NTSC Expansion Pak console with direct
+SummerCart64 boot. All 364 Default visits passed, and menu dispatch
+took 161.907 ms. The four tail and phase scope pairs cover 1,216,
+1,284, 1,280 and 1,280 visits per order. The independent release
+shift adds 1,224 visits per order. CGR1 /09 and /0b retain their 872
+original witnesses each.
+
+At END +1090 and SP step 3, zero tail words give new DMEM data
+and idle BUSY at slot 12. One through nine give slot 21, and ten,
+eleven or the full train give slot 22. CUR at slot 12 still
+distinguishes the truncated ranges. In the full train sham, the
+cursor reaches qword 141 at slot 4 and qword 151 at slot 30. The
+active SP arm sees 141 at slot 3 and stays at 150 through slot 32.
+At step 0, all tail lengths reach the SP publication edge at slot
+12. When END permits, the first following DPC word is visible at
+slot 28, as it is in the independent late-END active control.
+
+At END CPU clock 2188, the +1092 first-half cut, the slot-4
+CURRENT sample remains qword 140 in the step-1 SP sham while the
+lower Cause bracket moves from 1390 to 1394 Count. The step-0 sham
+moves at clock 2189. At clock 2189, starting SP three Count later
+at step 0 gives first new data and idle BUSY at slot 24, with CUR
+148 at slot 12. With the unshifted start at step 4, the corresponding
+observations are slot 22 and CUR 150. The nominal combined offsets
+match, and the original +1090 control matches across those starts.
+
+Production scorer replay rejects the fixed-width tail substitution
+at all eight applicable expanded visits per order. A one-slot-per-word
+substitution fails all 38 expanded visits where it predicts a
+different observed SP side. Erasing the sham marker shift fails seven
+low-step phase observations in each order. The isolated observations
+bound the public return sequence and leave private grants unresolved.
