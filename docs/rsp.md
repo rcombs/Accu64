@@ -5748,6 +5748,41 @@ python3 -B tools/scope_mailbox.py select accu64.z64 srp-forward.z64 2856 11
 python3 -B tools/check_sp_return_refresh.py mailbox.bin --check --json srp.json
 ```
 
+### SRA1 isolated SP length and data visibility
+
+SRA1 (#4123) uses SRP1's fixed `CLEAR_HALT`, RSP offer at IMEM
+`0x44c`, Cause marker and post-marker spills. It reads one octbyte
+from `0x1e0000` into DMEM `0x0380`. The length target at slots 18–26
+follows zero, one or two RD_LEN reads, with a target NOP control
+for each prefix. Separate visits read SP_DRAM_ADDR, DMA_BUSY or
+one DMEM word without an earlier probe. The dry visits annul the
+offer and retain the same source write, probe and marker.
+
+The DPC-referenced CPU phases 1, 2 and 4 and both BANK directions
+are covered. The test projects BANK and the measured RI read cutoff
+independently. In the quiet aperture, RD_LEN and the DRAM cursor
+can already show the new state while BUSY and the DMEM sentinel
+still hold their earlier values. Moving the offer across refresh
+moves these visibility edges. The test checks the separated
+readbacks. At the crossing it also checks the held state when the
+whole fitted release interval falls within the measured old bracket.
+The remaining edge values stay in the capture, subject to their
+possible values and same-visit length order.
+The Cause marker bounds the entire train. The readback and marker
+witnesses leave the internal RI grant time unresolved.
+
+Default retains the quiet length, cursor, BUSY and DMEM controls.
+Selectors `0x31`–`0x38` cover release offsets −120, −24, −12 and
++16 Count, with each successive pair visiting the same coordinates
+in opposite orders. These settings are launch requests. Use the
+recorded offer brackets to classify the realized refresh separation.
+[Original-console qualification](qualification/rsp-dma.md#sra1-isolated-sp-length-and-data-visibility)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sra-forward.z64 4123 31
+python3 -B tools/check_sp_return_refresh.py mailbox.bin --check --json sra.json
+```
+
 ### SPS1 SP local word and BUSY clearance
 
 #2856 parameters 13 and 14 extend the SRI1 clock to SP DMA
