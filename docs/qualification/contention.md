@@ -5409,3 +5409,46 @@ sweep halves per order and ten in Default. Keeping qword 11 at
 its sham timing fails 66 visits across both sweep halves per
 order and three in Default. The archived issue-24 native delay
 fails three high-sweep visits and three in Default.
+
+## DLK1 long-train launch origin
+
+The [long-train fixture](../contention.md#cpu-reads-during-a-clipped-dpc-return)
+passed 74 visits per reciprocal order and 278 compact Default
+visits on independent direct-SummerCart64 boots. The stopped-VI
+DPC opening and its RI BANK bracket supply the phase reference
+for both the expanded and compact checks. The ROM displays
+`c23e97d` and has SHA-256
+`b9a3e2b9044974e7b41bbbb7de10634a613b4fb7c5cd01af519fd8f447ec9f16`.
+The ROM, raw scopes, decoder and scorer replay are in
+`Accu64Validation/runs/dp-long-train-sp-origin-b9a3e2b90449-scoped/`.
+On a separate boot, the warm /00, /07, /09, /00 sequence matched
+all 2,752 retained and new observations and their RI brackets.
+The two compact dispatches took 106.533 and 79.646 ms.
+
+At the fixed CPU END opening, the first local samples showing
+qwords 131, 141 and 151 occur at slots 263, 289 and 315 from SP
+release. The 48-Count delayed release moves them to 199, 225
+and 251. With END written by the running RSP, qwords 1, 11,
+71, 131, 141 and 151 first appear at slots 21, 47, 203, 359,
+385 and 411 from local END at both release times. In each arm,
+BREAK at slot 96 has the same Cause bracket with a parked and
+mapped range. It spans 81–88 Count from release in the CPU-END
+arms and 85–92 in the RSP-END arms. The bracket moves 24 Count
+when BREAK moves 32 local slots.
+
+On the wider scout, the pinned ares and Mupen experimental
+builds lead the three late CPU-END edges by seven slots in the
+original launch and one after the delayed launch. Both match
+all six RSP-END edges. They reject the final forward scope on
+the cursor and phase checks. Both rebuilt stacks reproduce their
+respective archived /09 payloads byte for byte.
+
+Production scorer replay catches a one-qword shift at 54 live
+CURRENT visits per expanded order and 12 compact visits. Moving
+the dry BREAK bracket four Count fails 16 expanded and eight
+compact visits. A lead that accumulates after the first edge
+fails 16 expanded and four compact visits. Omitting the CPU-END
+release compensation fails six expanded visits per order and
+one compact visit. Omitting the extra local NOPs in the
+earlier RSP launch fails six expanded and two compact visits.
+Each expanded order also grades four parked cursor controls.
