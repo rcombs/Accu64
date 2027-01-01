@@ -4887,3 +4887,70 @@ The request revision is
 `38693d7f6cb19c8832084862a05ec7f4a42e881f0a19c941047ba25ec9490ced`.
 Exact ROMs, raw captures and scorer replay are in
 `Accu64Validation/runs/cbus-ri-ready-bypass-5a57dac68bb6-scoped/`.
+
+### SBR1 stalled SP memory loads
+
+The #4125 ROM with displayed code revision `95a8e5654` has SHA-256
+`8e8d22c56a545c6836f2467f3ce9bf1315af1f17cfd7d86f90ff115842c312dc`.
+The exact cartridge, request snapshot, EEPROM seed and scoped packets
+are in `Accu64Validation/runs/sp-blocked-release-8e8d22c56a54-scoped/`.
+
+The fixed CPU LW at `0x801a6538` issues 111 CPU clocks after the
+pre-release Count tap. The cold NTSC Expansion Pak visit grid covered
+all six guarded DPC phases. DMEM and IMEM each measured 33 / 34 / 33
+CPU clocks in the quiet fixture, 68 / 67 / 67 with 136 bytes, and
+89 / 88 / 88 with 256 bytes, repeated in the second set of three
+phases. SP_STATUS and MI_VERSION kept their quiet return times.
+Moving CPU issue through the wait moved the elapsed measurement
+inversely and left the dependent close on the same phase-specific
+plateau. The extra 120 bytes moved that plateau by 21 CPU clocks.
+
+The 306-visit compact case took 142.883 ms from the menu. In one
+separate boot it took 142.856 ms before the holdouts, 132.932 ms after
+#4122 and 117.429 ms after #2689. All three dispatches were under the
+200 ms budget. Both holdouts passed within the reordered boot.
+
+A CPU IMEM read took one slot from resident RSP instruction progress
+at the same fixed CPU issue where a DMEM read waited without paying
+that extra RSP clock. The single frozen END and SP signal offers saw
+one extra RSP clock at slots 96 and 110 with the CPU read present,
+respectively for the short and long transfers. The other sampled
+slots had zero paired displacement during active DMA. Quiet controls
+registered a one-clock displacement at two alternating earlier slots
+per phase. The separate BUSY taps identify the falling edge in the
+RSP slot grid without a CPU register read during the LW. The first idle
+slots were 92 and 106 respectively, four slots before the single-offer
+displacements. An isolated RSP BUSY read at slots 96 and 110 also
+added one RSP clock with the blocked CPU load. The early BUSY read at
+slot 54 precedes the length instruction and shifts the dependent
+CPU close by one or two clocks, depending on phase. That read is outside the
+unprobed load-return timing contract.
+
+With a local readback at either neighbor of the offer, both endpoints
+still exposed their expected old and new states. RSP progress was
+displaced by two clocks for the preceding tap and one clock for the
+following tap at each release cut. Both matched slot-80 controls
+had zero paired displacement. A read-only END tap at each release
+cut added one clock even with the END latch parked. The affected cut
+stayed fixed as CPU issue moved among +102, +111 and +126, and moved
+14 RSP slots later with the longer descriptor. These observations
+place the small interaction near release and leave exact bus grants
+and path topology unresolved.
+
+The idle CPU and RSP status writes calibrated a separate shared-target
+collision. Both initial signal states were retained at CPU offer ages
+104–105 in phases 0 and 3, 103–104 in phases 1 and 4, and 104 in phases
+2 and 5. At earlier and later ages the expected last writer won.
+Terminal RSP progress remained unchanged during those collisions.
+
+Native replay of the ROM scorer rejected quiet timing substituted into
+24 fixed-issue active memory loads in Default. It rejected a DMEM-like
+stall substituted into all 24 active register controls. Both the
+missing IMEM instruction-slot displacement and an invented DMEM
+displacement failed all 18 applicable controls per target. Removing
+the release pulse failed 24 DPC control visits. Adding the same pulse
+to every interior wait failed 24 visits at slot 80. Exact visibility,
+source and destination words, untouched suffixes, and the independent
+DMA_BUSY samples also have replay challenges in the receipt.
+
+[Fixture](../contention.md#sp-memory-loads-across-dma-release)

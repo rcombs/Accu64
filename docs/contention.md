@@ -2100,6 +2100,8 @@ slot. The manuals describe the uncached transfer and the RSP's
 local register interfaces. [VR4300 User's Manual §§12.5.4, 12.6](https://hack64.net/docs/VR43XX.pdf#page=305)
 [SGI RSP Programmer's Guide, chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=85)
 
+[Original-console qualification](qualification/contention.md#sbr1-stalled-sp-memory-loads)
+
 ## Arbitration history and sustained request controls
 
 [SRC1](rdp.md#src1-fixed-device-clean-row-crossover) has the
