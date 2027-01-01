@@ -584,7 +584,11 @@ static const struct accu_parameter_range rtc_ranges[] = {
 static const struct accu_parameters rtc_parameters = {.ranges = rtc_ranges, .range_count = COUNT(rtc_ranges)};
 const struct accu_test_meta accu_meta_4036 = {.parameters = &rtc_parameters};
 
+#include "rdram_two_reader_versions.inc"
+
 ACCU_TEST_TABLE(accu_rdram_three_tests) = {
+    {RVO_ID, "rdram.two-readers-around-pi-publication", two_reader_versions, .expansion = true,
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4130},
     {ID, "rdram.three-client-deferral", three_clients, .expansion = true,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4036},
     {CRB_ID, "rcp.register-during-ri-wait (CPU clocks)", cbus_ready, .expansion = true,
