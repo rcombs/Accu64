@@ -1371,6 +1371,42 @@ age-168 CPU read, including the overlap.
 
 [Fixture and audit](../contention.md#command-word-visibility-and-sp-owner-completion)
 
+
+## RVO1 two readers around PI publication
+
+Both [#4130 reciprocal scopes](../contention.md#two-readers-around-one-pi-publication)
+passed 986 visits on independent original NTSC Expansion Pak
+direct SummerCart64 boots. All 90 compact visits match the
+expanded observations, and ordinary stock dispatch took
+85.245 ms. The #4036/09 holdout matches its 1,448 archived
+checked visits. #2004 passes all 20 arms and 10,818 checks with
+its original NOP window.
+
+At PI opening +200 Count and SP release +1160 Count, DPC issue
+clock 2731 yields DPC-old/SP-new. At the next CPU clock the
+pair changes to SP-old/DPC-new. This result holds for both
+palette roles and both list addresses. The guest scores these
+eight visits in Default and both expanded orders. The other close
+shared observations retain legal versions without a frequency
+grade. Forty-eight of 476 matched one-clock comparisons reverse
+a mixed sample order on both boots. The distinct PI-only
+dependent reads bound the scout publication at +1166 to +1206
+Count relative to the PI opening. These witnesses order the
+samples while leaving private grants unresolved.
+
+The production scorer rejects coherent swapped versions in all
+eight graded adjacent visits per scope. The exact-ROM pinned
+m263 Mupen replay completes all visits and misses the later
+adjacent opening in four visits while retaining the wide
+calibration. Its ROM verdict is the version mismatch, and its
+sample pair differs in 400 of 680 shared close visits.
+
+The addressed request SHA-256 is
+`76988fe49bbd84ba86e5e6c0d1ce0331711c167978a2100e5032bc8c9abc3e12`.
+Exact ROMs, raw packets, decoded phase comparisons and scorer
+replay are in
+`Accu64Validation/runs/rcp-two-reader-version-order-35a534df6e52-scoped/`.
+
 ## Command fetch during a 176-byte SP write
 
 CWW1 (`RUN 1507 000000A0`) passed all 832 visits on each of two
