@@ -34,6 +34,9 @@
 #define GRR_TAG_AFTER  100
 #define GRR_CACHED     104
 #define GRR_DIRTY_HI   0x5a51
+#define SRE_SOURCE_PRIME_HI 0xa024
+#define SRE_SOURCE_PRIME_LO 0x6400
+#define SRE_SOURCE_PRIME_WORD 108
 
 #define SIP_DMEM       0xa4000a00
 #define SIP_RAM        0xa01b0a00

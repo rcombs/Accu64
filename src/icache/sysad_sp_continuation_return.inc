@@ -24,11 +24,12 @@ _Static_assert(sizeof CRW_PACKET + 64 <= ACCU_probe_packet_BYTES &&
                CRW_CLOSE_SLOT + 9 <= CRW_PRIME_SLOT && CRW_PRIME_SLOT < SIP_SLOTS,
                "CRW1 capture layout and distinct closing and primer slots");
 
-static void crw_install(bool dma, unsigned receiver, unsigned spacing, unsigned bytes)
+static void crw_install(bool dma, unsigned receiver, unsigned spacing, unsigned bytes,
+                        unsigned primer_slot, const uint32_t *prefix, unsigned prefix_words)
 {
     uint32_t image[ACCU_grant_release_code_BYTES / 4];
     grt_init_image(image, dma, receiver, bytes);
-    sig_patch_prelude(image, CRW_PRIME_SLOT, NULL, 0, true);
+    sig_patch_prelude(image, primer_slot, prefix, prefix_words, true);
     uint32_t *const slots = image + (accu_sip_first - accu_sip_start);
     const uint32_t load = slots[2], use = slots[3];
     slots[2] = slots[3] = 0;
@@ -186,7 +187,7 @@ static void test_sp_continuation_return(struct accu_result *result)
                         p->flags |= BAD_SETUP;
                         goto settled;
                     }
-                    crw_install(length != 0, receiver, spacing, bytes);
+                    crw_install(length != 0, receiver, spacing, bytes, CRW_PRIME_SLOT, NULL, 0);
                     p->expected += PHASES;
                     for (unsigned k = 0; k < PHASES; ++k) {
                         crw_visit(p, placement, length, receiver, spacing, ordered(k, PHASES, reverse));

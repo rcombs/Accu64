@@ -347,3 +347,13 @@ accu_grr_dirty:
     bltz    $t0,1b
      nop
 accu_grr_prime_end:
+
+    .globl accu_sre_source_prime, accu_sre_source_prime_end
+/* Identical first-page read in the two aligned-source arms. The
+   existing clean CPU RAM primer follows this prefix. */
+accu_sre_source_prime:
+    lw      $zero,SRE_SOURCE_PRIME_WORD($s0)
+    lui     $t2,SRE_SOURCE_PRIME_HI
+    lw      $t1,SRE_SOURCE_PRIME_LO($t2)
+    sw      $t1,SRE_SOURCE_PRIME_WORD($s0)
+accu_sre_source_prime_end:
