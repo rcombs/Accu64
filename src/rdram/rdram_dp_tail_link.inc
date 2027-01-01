@@ -1,7 +1,7 @@
 /* Read an untouched SP DMEM word while the DPC returns a clipped list.
    SP runs the resident sham; its RD_LEN is annulled in every visit. A
    late dry RSP slot keeps the CPU latency sweep free of local reads. */
-enum { DLK_ID = 4135, DLK_MAGIC = 0x444c4b31 }; /* DLK1 */
+enum { DLK_ID = 4135, DLK_MAGIC = 0x444c4b31, DLK_TRAIN_FIRST = 11, DLK_LAST_PROFILE = 12 }; /* DLK1 */
 enum dlk_owner { DLK_PARKED, DLK_140, DLK_141, DLK_149, DLK_150, DLK_FULL };
 static const struct crb_owner_window dlk_windows[] = {
     {0, CRB_OWNER_AGE}, {140 * 8, CRB_OWNER_AGE}, {141 * 8, CRB_OWNER_AGE},
@@ -78,6 +78,40 @@ static unsigned dlk_cursor(const struct crb_key *k)
         }
     }
     return end < qword ? end : qword;
+}
+
+static const uint8_t dlk_train_qwords[] = {1, 11, 71, 131, 141, 151};
+static const uint16_t dlk_train_first[][COUNT(dlk_train_qwords)] = {
+    [DLK_TRAIN_CPU] = {0, 0, 0, 263, 289, 315},
+    [DLK_TRAIN_CPU_LATE] = {0, 0, 0, 199, 225, 251},
+    [DLK_TRAIN_SP] = {37, 63, 219, 375, 401, 427},
+    [DLK_TRAIN_SP_EARLY] = {53, 79, 235, 391, 417, 443},
+};
+
+static unsigned dlk_grade_train(const struct crb_row *r)
+{
+    const struct crb_key *const k = &r->key;
+    const struct tc_trace *const t = &r->time;
+    if (t->pi.hi - t->pi.lo != 3 || t->sp.hi - t->sp.lo != 3)
+        return BAD_PHASE;
+    if (crb_close(r) != 1)
+        return BAD_TIMING;
+    if (k->observer == DLK_TRAIN_DRY) {
+        /* Two measured BREAK cuts bracket local time from clear-HALT.
+           The earlier release arms share the same separate phase band. */
+        const unsigned lower = 3 * k->slot / 4 + (k->delay < DLK_TRAIN_SP ? 9 : 13);
+        return t->marker.lo - t->sp.lo != lower || t->marker.hi - t->marker.lo != 7 ? BAD_PHASE : 0;
+    }
+    if (k->owner == DLK_PARKED)
+        return r->local == OWNER_LIST ? 0 : BAD_DP;
+    for (unsigned i = 0; i < COUNT(dlk_train_qwords); ++i) {
+        const unsigned edge = dlk_train_first[k->delay][i];
+        if (edge && k->slot >= edge - 1 && k->slot <= edge + 1) {
+            const unsigned cursor = dlk_train_qwords[i] + k->slot - edge;
+            return r->local == OWNER_LIST + 8 * cursor ? 0 : BAD_DP;
+        }
+    }
+    return BAD_SETUP;
 }
 
 static unsigned dlk_grade(const struct crb_row *r)
@@ -197,8 +231,36 @@ static void dlk_edge_history(struct crb_packet *p, unsigned owner)
     }
 }
 
+static void dlk_train_add(struct crb_packet *p, unsigned mode, unsigned owner, unsigned tap, unsigned slot)
+{
+    crb_add(p, owner, 0, CRB_NOP, tap, DLK_TRAIN_NOP, 0, slot, mode);
+}
+
+static void dlk_train_schedule(struct crb_packet *p, bool compact)
+{
+    for (unsigned mode = 0; mode < COUNT(dlk_train_phases); ++mode) {
+        for (unsigned slot = 96; slot <= (compact ? 96u : 128u); slot += 32) {
+            dlk_train_add(p, mode, DLK_PARKED, DLK_TRAIN_DRY, slot);
+            dlk_train_add(p, mode, DLK_FULL, DLK_TRAIN_DRY, slot);
+        }
+        if (!compact)
+            dlk_train_add(p, mode, DLK_PARKED, DLK_TRAIN_CURSOR, 192);
+        for (unsigned i = 0; i < COUNT(dlk_train_qwords); ++i) {
+            const unsigned edge = dlk_train_first[mode][i];
+            if (!edge || (compact && dlk_train_qwords[i] != 1 && dlk_train_qwords[i] != 141))
+                continue;
+            for (unsigned slot = edge - 1; slot <= edge + !compact; ++slot)
+                dlk_train_add(p, mode, DLK_FULL, DLK_TRAIN_CURSOR, slot);
+        }
+    }
+}
+
 static void dlk_schedule(struct crb_packet *p)
 {
+    if (p->profile >= DLK_TRAIN_FIRST) {
+        dlk_train_schedule(p, false);
+        return;
+    }
     for (unsigned owner = DLK_PARKED; owner <= DLK_FULL; ++owner) {
         if (p->profile == 1 || p->profile == 2) {
             if (owner == DLK_PARKED || owner == DLK_FULL) {
@@ -235,6 +297,10 @@ static void dlk_schedule(struct crb_packet *p)
             }
         }
     }
+    /* Append the straight-line RSP image after the original Default
+       visits. Both reciprocal profiles use only the new image. */
+    if (!p->profile)
+        dlk_train_schedule(p, true);
 }
 
 static void dlk_report(struct accu_result *result, struct crb_packet *p)
@@ -244,7 +310,7 @@ static void dlk_report(struct accu_result *result, struct crb_packet *p)
     for (unsigned i = 0; i < p->count; ++i) {
         struct crb_row *const r = &p->rows[i];
         if (!r->flags)
-            r->flags = dlk_grade(r);
+            r->flags = dlk_train_observer(&r->key) ? dlk_grade_train(r) : dlk_grade(r);
         p->flags |= r->flags;
     }
     accu_exact(result, p->flags, 0);
@@ -253,7 +319,7 @@ static void dlk_report(struct accu_result *result, struct crb_packet *p)
 static void dp_tail_link(struct accu_result *result)
 {
     static const struct crb_scope scope = {
-        .id = DLK_ID, .magic = DLK_MAGIC, .last_profile = 10, .shift_rsp = true, .dmem_operand = true,
+        .id = DLK_ID, .magic = DLK_MAGIC, .last_profile = DLK_LAST_PROFILE, .shift_rsp = true, .dmem_operand = true,
         .windows = dlk_windows, .schedule = dlk_schedule, .report = dlk_report,
     };
     crb_run(result, &scope);
@@ -265,6 +331,7 @@ static const struct accu_parameter_range dlk_ranges[] = {
     {5, 6, 1, "Independent CURRENT and launch-marker witnesses"},
     {7, 8, 1, "CPU return sweep with SP release moved 48 Count"},
     {9, 10, 1, "Independent CURRENT witnesses at both response-window edges"},
+    {DLK_TRAIN_FIRST, DLK_LAST_PROFILE, 1, "Long-train CURRENT anchored to CPU or local SP END"},
 };
 static const struct accu_parameters dlk_parameters = {.ranges = dlk_ranges, .range_count = COUNT(dlk_ranges)};
 const struct accu_test_meta accu_meta_4135 = {.parameters = &dlk_parameters};

@@ -42,7 +42,7 @@ def parse(raw):
     tail = h["magic"] == b"DRT1"
     link = h["magic"] == b"DLK1"
     test_id = LINK_ID if link else TAIL_ID if tail else RETRY_ID if retry else ID
-    last_profile = 12 if tail else 10 if link else 20 if retry else 2 if h["version"] >= 3 else 7
+    last_profile = 12 if link or tail else 20 if retry else 2 if h["version"] >= 3 else 7
     if (h["magic"] not in (b"CRB1", b"CGR1", b"DRT1", b"DLK1") or h["version"] not in OWNER_LENGTHS or h["stride"] != ROW.size
             or retry and h["version"] != 3
             or h["count"] > h["expected"] or h["profile"] > last_profile
@@ -55,7 +55,7 @@ def parse(raw):
     taps = (*OBSERVERS, "signal") if retry else OBSERVERS
     if link:
         commands = (*commands, "dmem-read")
-        taps = (*taps, "dry", "before-current")
+        taps = (*taps, "dry", "before-current", "train-current", "train-break")
     rows = []
     for i, v in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         age, slot, half, owner, dma, command, observer, delay, owner_first, release_shift = v[:10]
@@ -70,7 +70,12 @@ def parse(raw):
         incoming, local, cpu = list(t[6:8]), list(t[8:10]), list(t[12:14])
         issue_half = delta(t[31], cpu[0]) - 1
         start = t[5]
-        if retry:
+        train = link and taps[observer] in ("train-current", "train-break")
+        if train:
+            origins = ("cpu-end", "cpu-end-late-sp", "sp-end", "sp-end-early-sp")
+            if delay >= len(origins):
+                raise ValueError(f"invalid DLK1 train origin {i}")
+        elif retry:
             if delay >= 8:
                 raise ValueError(f"invalid CGR1 issue step {i}")
             wait_slots = 3 * (42 - 1) - 7 + delay
@@ -89,7 +94,9 @@ def parse(raw):
             out["owner_case"] = owner
             out["issue_step"] = delay
         if tail or link:
-            out["owner_issue_cpu_clock"] = 2 * delta(incoming[0], start) + 5 - owner_first
+            out["owner_issue_cpu_clock"] = (
+                None if train and delay >= 2 else 2 * delta(incoming[0], start) + 5 - owner_first
+            )
             out["owner_first"] = bool(owner_first)
             out["release_shift"] = release_shift
         out.update(zip(
@@ -102,7 +109,11 @@ def parse(raw):
                 2 * delta(cpu[1], cpu[0]) - issue_half - 4,
                 2 * delta(cpu[1], cpu[0]) - issue_half - 3,
             ]
-        if t[16]:
+        if train:
+            out["train_origin"] = origins[delay]
+            out["rsp_end_slot"] = (None, None, 16, 32)[delay]
+            out["cause_since_release"] = [delta(stamp, local[0]) for stamp in t[15:17]]
+        elif t[16]:
             # The delay loop executes three additional instructions per
             # additional iteration. The
             # minimum is measured from the release bracket opening and

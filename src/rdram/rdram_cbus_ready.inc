@@ -9,11 +9,28 @@ enum {
     CRB_COMPARE = 0xa440000cu, CRB_MI_VERSION = 0xa4300004u,
     CRB_VI_SEED = 0x3fe, CRB_VI_POST = 0x3ff, CRB_MI_WORD = 0x02020102,
     DLK_DMEM_OFFSET = 0xa00, DLK_DMEM_WORD = 0x164bc720, DLK_LATE_SLOT = 96,
+    DLK_TRAIN_BREAK = 512, DLK_TRAIN_FRONT = 1390, DLK_TRAIN_NOP = 1456,
+    DLK_TRAIN_PARKED_GATE = CRB_OWNER_AGE - 120,
 };
 enum crb_command { CRB_NOP, CRB_VI, CRB_MI, CRB_POST_VI, CRB_COMMANDS };
 enum crb_observer { CRB_WORD, CRB_BUSY, CRB_CURSOR, CRB_OFFER };
 enum { CGR_POST_SIGNAL = CRB_COMMANDS, CGR_SIGNAL_TAP = CRB_OFFER + 1 };
-enum { DLK_DMEM = CGR_POST_SIGNAL + 1, DLK_QUIET = CGR_SIGNAL_TAP + 1, DLK_BEFORE };
+enum {
+    DLK_DMEM = CGR_POST_SIGNAL + 1, DLK_QUIET = CGR_SIGNAL_TAP + 1, DLK_BEFORE,
+    DLK_TRAIN_CURSOR, DLK_TRAIN_DRY,
+};
+enum dlk_train_origin { DLK_TRAIN_CPU, DLK_TRAIN_CPU_LATE, DLK_TRAIN_SP, DLK_TRAIN_SP_EARLY };
+struct dlk_train_phase { int16_t release_offset; uint8_t end_slot; };
+static const struct dlk_train_phase dlk_train_phases[] = {
+    [DLK_TRAIN_CPU] = {0, 0},
+    [DLK_TRAIN_CPU_LATE] = {48, 0},
+    [DLK_TRAIN_SP] = {-88, 16},
+    [DLK_TRAIN_SP_EARLY] = {-100, 32},
+};
+struct dlk_train_patch {
+    bool installed;
+    unsigned end, tap, stop;
+};
 enum crb_owner { CRB_PARKED, CRB_SHORT, CRB_LONG, CRB_OWNERS };
 struct crb_owner_window { unsigned bytes, age; };
 static const struct crb_owner_window crb_windows[] = {
@@ -64,6 +81,7 @@ _Static_assert(sizeof(struct crb_row) == 172 && sizeof CRB_PACKET <= ACCU_probe_
 extern const uint32_t accu_tc_first_data[], accu_tc_start[], accu_tc_tap_half[], accu_tc_tap_data[];
 extern const uint32_t accu_tc_retire_age[], accu_tc_retire_half[], accu_tc_probe_age[];
 extern const uint32_t accu_tc_first_gate[], accu_tc_owner_gate[];
+extern const uint32_t accu_tc_release_status[];
 
 static void crb_opcode(const uint32_t *site, uint32_t word)
 {
@@ -165,6 +183,45 @@ static void crb_rsp(const struct crb_key *k, const struct crb_scope *scope)
         imem[accu_rtc_rsp_marker - accu_rtc_rsp - 1] = 0; /* CPU owns SIG2 in this arm. */
 }
 
+static bool dlk_train_observer(const struct crb_key *k)
+{
+    return k->observer == DLK_TRAIN_CURSOR || k->observer == DLK_TRAIN_DRY;
+}
+
+static void dlk_train_rsp(const struct crb_key *k, unsigned end, struct dlk_train_patch *patch)
+{
+    const bool cursor = k->observer == DLK_TRAIN_CURSOR;
+    const unsigned stop = cursor ? DLK_TRAIN_BREAK : k->slot;
+    const unsigned offer = dlk_train_phases[k->delay].end_slot;
+    sp[4] = SP_WSTATUS_SET_HALT | SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE |
+            SP_WSTATUS_CLEAR_SSTEP | SP_WSTATUS_CLEAR_SIG0 | SP_WSTATUS_CLEAR_SIG1 | SP_WSTATUS_CLEAR_SIG2;
+    *sp_pc = 0;
+    if (!patch->installed) {
+        for (unsigned slot = 0; slot <= DLK_TRAIN_BREAK; ++slot)
+            imem[slot] = 0;
+        imem[0] = rsp_load_word(8, RTC_LOCAL_PEER);
+    } else {
+        if (patch->end)
+            imem[patch->end] = 0;
+        if (patch->tap)
+            imem[patch->tap] = 0;
+        imem[patch->stop] = 0;
+    }
+    dmem[RTC_LOCAL_PEER / 4] = end;
+    dmem[PGO_SP_RESULT / 4] = 0;
+    for (int i = -1; i < 3; ++i)
+        dmem[PGO_SP_OWNER_DEST / 4 + i] = GUARD;
+    if (offer)
+        imem[offer] = 0x40884800u; /* MTC0 t0, DPC_END, also for the equal-END sham. */
+    if (cursor)
+        imem[k->slot] = rsp_cop0(9, 10);
+    /* The read result stays in a register. No RSP memory access occurs
+       after END and before the one cursor sample or the dry BREAK. */
+    imem[DLK_TRAIN_BREAK - 1] = cursor ? rsp_save(9, PGO_SP_RESULT) : 0;
+    imem[stop] = 0x0000000du; /* BREAK delivers MI.SP through INTR_BREAK. */
+    *patch = (struct dlk_train_patch){true, offer, cursor ? k->slot : 0, stop};
+}
+
 static unsigned crb_grade(const struct crb_row *r, unsigned end, bool legacy)
 {
     const struct crb_key *const k = &r->key;
@@ -180,9 +237,9 @@ static unsigned crb_grade(const struct crb_row *r, unsigned end, bool legacy)
     if ((k->observer == CRB_WORD && r->local != GUARD && r->local != sp_data) ||
         ((k->observer == CRB_BUSY || k->observer == CGR_SIGNAL_TAP) &&
          (r->local & (SP_STATUS_HALTED | SP_STATUS_DMA_FULL))) ||
-        ((k->observer == CRB_CURSOR || k->observer == DLK_BEFORE) &&
+        ((k->observer == CRB_CURSOR || k->observer == DLK_BEFORE || k->observer == DLK_TRAIN_CURSOR) &&
          (r->local < OWNER_LIST || r->local > end || (r->local & 7))) ||
-        ((k->observer == CRB_OFFER || k->observer == DLK_QUIET) && r->local))
+        ((k->observer == CRB_OFFER || k->observer == DLK_QUIET || k->observer == DLK_TRAIN_DRY) && r->local))
         flags |= BAD_WORD;
     if ((k->observer == CGR_SIGNAL_TAP || k->command == CGR_POST_SIGNAL) &&
         !!(r->sp_status & SP_STATUS_SIG2) != (k->command == CGR_POST_SIGNAL))
@@ -260,12 +317,17 @@ static __attribute__((noinline)) void crb_report(struct accu_result *result, str
             }
 }
 
-static void crb_visit(const struct crb_packet *p, struct crb_row *r, const struct crb_scope *scope)
+static void crb_visit(const struct crb_packet *p, struct crb_row *r, const struct crb_scope *scope,
+                      struct dlk_train_patch *patch)
 {
     const struct crb_key *const k = &r->key;
     const struct crb_owner_window *const window = &scope->windows[k->owner];
     const uint32_t end = OWNER_LIST + window->bytes;
-    const unsigned release_age = TC_SP_RELEASE + k->release_shift;
+    const bool train = dlk_train_observer(k);
+    const bool rsp_end = train && dlk_train_phases[k->delay].end_slot;
+    const unsigned release_age = TC_SP_RELEASE + (train ? dlk_train_phases[k->delay].release_offset : k->release_shift);
+    const unsigned owner_age = rsp_end ? DLK_TRAIN_PARKED_GATE : window->age;
+    const unsigned front_age = train ? DLK_TRAIN_FRONT : CRB_FRONT;
     const uint32_t source = PAGE_A + SP_WORD;
     const bool post = k->command == CRB_POST_VI || k->command == CGR_POST_SIGNAL;
     const unsigned data = k->command == CGR_POST_SIGNAL ? SP_WSTATUS_SET_SIG2 : CRB_VI_POST;
@@ -277,7 +339,16 @@ static void crb_visit(const struct crb_packet *p, struct crb_row *r, const struc
         return;
     }
     vi[3] = CRB_VI_SEED;
-    crb_rsp(k, scope);
+    if (train)
+        dlk_train_rsp(k, end, patch);
+    else
+        crb_rsp(k, scope);
+    if (scope->dmem_operand) {
+        const uint32_t status = *accu_tc_release_status;
+        crb_opcode(accu_tc_pi, rsp_end ? 0 : 0xae830004u);
+        crb_opcode(accu_tc_release_status, train ?
+                   (status & ~SP_WSTATUS_CLEAR_INTR_BREAK) | SP_WSTATUS_SET_INTR_BREAK : status);
+    }
     dp[0] = OWNER_LIST;
     dma_barrier();
     dp[1] = OWNER_LIST;
@@ -291,7 +362,7 @@ static void crb_visit(const struct crb_packet *p, struct crb_row *r, const struc
     const uint32_t sp_before = sp[1];
     TC_LIVE = (struct tc_live){.plan = {
         .origin = p->origin, .prime = (uintptr_t)ram(PRIME), .probe = (uintptr_t)ram(PRIME),
-        .observe = address, .pi_age = window->age, .sp_age = release_age, .dp_age = CRB_FRONT,
+        .observe = address, .pi_age = owner_age, .sp_age = release_age, .dp_age = front_age,
         .tap_age = k->age, .owner_end = end,
     }};
     crb_opcode(accu_tc_tap_half, k->half ? 0x2404ffffu : *accu_tc_tap_half);
@@ -318,8 +389,8 @@ static void crb_visit(const struct crb_packet *p, struct crb_row *r, const struc
         open - t->bank[1] > TC_BANK_AGE + 128 ||
         (t->bank[2] & (RI_ENABLE | RI_BANK)) != (RI_ENABLE | RI_BANK) ||
         t->ri_end != t->bank[2] || t->row.hi - t->bank[0] >= 2910 ||
-        t->pi.lo - open != window->age || t->sp.lo - open != release_age ||
-        t->dp.lo - open != CRB_FRONT || t->cpu.lo - open != k->age ||
+        t->pi.lo - open != owner_age || t->sp.lo - open != release_age ||
+        t->dp.lo - open != front_age || t->cpu.lo - open != k->age ||
         t->half_tap[0] - t->pi.lo != 2u - k->owner_first || t->half_tap[1] - t->sp.lo != 2 ||
         t->half_tap[3] - t->cpu.lo != (unsigned)(2 + k->half) ||
         t->retire.lo - open != CRB_RETIRE || t->row.lo - open != CRB_POST ||
@@ -411,9 +482,10 @@ static void crb_run(struct accu_result *result, const struct crb_scope *scope)
     crb_opcode(accu_tc_retire_half, *accu_tc_tap_half);
     crb_opcode(accu_tc_probe_age, (*accu_tc_probe_age & 0xffff0000u) | CRB_POST);
     scope->schedule(p);
+    struct dlk_train_patch patch = {0};
     for (unsigned i = 0; i < p->expected && !(p->flags & (BAD_SETUP | BAD_SP | BAD_DP)); ++i) {
         struct crb_row *const r = &p->rows[order(i, p->expected, p->profile && !(p->profile & 1))];
-        crb_visit(p, r, scope);
+        crb_visit(p, r, scope, &patch);
         p->flags |= r->flags;
         ++p->count;
     }
