@@ -3,6 +3,9 @@
 enum {
     CGR_ID = 4132, CGR_MAGIC = 0x43475231, /* CGR1 */
     CGR_ISSUES = 8,
+    CGR_STOCK_HISTORY = 15, CGR_STOCK_HISTORY_REVERSE = 16,
+    CGR_REPLY_SLOT = 21,
+    CGR_DISPLACEMENT_CLOCK = 2742, CGR_DISPLACEMENT_STEP = 3, CGR_DISPLACEMENT_SLOT = 16,
 };
 enum cgr_owner { CGR_IDLE, CGR_STOCK, CGR_TRAIN, CGR_LATE, CGR_FIRST_AGE };
 static const struct crb_owner_window cgr_windows[] = {
@@ -53,7 +56,7 @@ static unsigned cgr_cpu_clock(const struct crb_key *k)
 static void cgr_pair(struct crb_packet *p, unsigned owner, unsigned shift, unsigned clock)
 {
     for (unsigned dma = 0; dma < 2; ++dma)
-        crb_add(p, owner, dma, CRB_VI, CRB_WORD, (clock - 4) / 2, clock & 1 ? 0 : -1, 21, shift);
+        crb_add(p, owner, dma, CRB_VI, CRB_WORD, (clock - 4) / 2, clock & 1 ? 0 : -1, CGR_REPLY_SLOT, shift);
 }
 
 static void cgr_visitors(struct crb_packet *p, unsigned owner, unsigned shift, unsigned dma,
@@ -90,6 +93,24 @@ static void cgr_history(struct crb_packet *p, unsigned owner, unsigned shift)
                                 clocks[i] & 1 ? 0 : -1, taps[j], shift);
 }
 
+static void cgr_displacement(struct crb_packet *p, bool expanded)
+{
+    /* The original stock history already visits NOP and VI at the
+       center clock and slot. Add MI and independent flanking taps. */
+    for (unsigned dma = 0; dma < 2; ++dma)
+        crb_add(p, CGR_STOCK, dma, CRB_NOP, CRB_OFFER, CRB_ISOLATED, 0, 1, CGR_DISPLACEMENT_STEP);
+    const unsigned flank = expanded;
+    for (unsigned clock = CGR_DISPLACEMENT_CLOCK - flank; clock <= CGR_DISPLACEMENT_CLOCK + flank; ++clock)
+        for (unsigned slot = CGR_DISPLACEMENT_SLOT - 1; slot <= CGR_DISPLACEMENT_SLOT + 1; ++slot) {
+            const bool present = expanded && clock == CGR_DISPLACEMENT_CLOCK && slot == CGR_DISPLACEMENT_SLOT;
+            for (unsigned command = present ? CRB_MI : CRB_NOP; command <= CRB_MI; ++command)
+                for (unsigned dma = 0; dma < 2; ++dma)
+                    for (unsigned tap = CRB_WORD; tap <= CRB_CURSOR; ++tap)
+                        crb_add(p, CGR_STOCK, dma, command, tap, (clock - 4) / 2,
+                                clock & 1 ? 0 : -1, slot, CGR_DISPLACEMENT_STEP);
+        }
+}
+
 static void cgr_compact(struct crb_packet *p)
 {
     static const uint8_t owners[] = {CGR_IDLE, CGR_TRAIN, CGR_LATE};
@@ -112,6 +133,7 @@ static void cgr_compact(struct crb_packet *p)
     }
     for (unsigned i = 0; i < COUNT(cgr_edges); ++i)
         cgr_pair(p, CGR_TRAIN, 0, cgr_edges[i].clock);
+    cgr_displacement(p, false);
 }
 
 static void cgr_schedule(struct crb_packet *p)
@@ -125,8 +147,11 @@ static void cgr_schedule(struct crb_packet *p)
         cgr_history(p, CGR_TRAIN, 0);
         return;
     }
-    if (p->profile >= 15) {
-        cgr_history(p, p->profile >= 17 ? CGR_LATE : CGR_STOCK, 3);
+    if (p->profile >= CGR_STOCK_HISTORY) {
+        const bool stock = p->profile <= CGR_STOCK_HISTORY_REVERSE;
+        cgr_history(p, stock ? CGR_STOCK : CGR_LATE, CGR_DISPLACEMENT_STEP);
+        if (stock)
+            cgr_displacement(p, true);
         return;
     }
     if (p->profile >= 13) {
@@ -244,14 +269,62 @@ static unsigned cgr_local_grade(const struct crb_row *r)
     return 0;
 }
 
+static unsigned cgr_displacement_grade(const struct crb_row *r)
+{
+    const struct crb_key *const k = &r->key;
+    const bool vi = k->command == CRB_VI && cgr_cpu_clock(k) == CGR_DISPLACEMENT_CLOCK;
+    const bool published = vi && k->dma;
+
+    if (k->observer == CRB_WORD)
+        return r->local == (published ? SP_HIGH : GUARD) ? 0 : BAD_WORD;
+    if (k->observer == CRB_BUSY)
+        return !!(r->local & SP_STATUS_DMA_BUSY) == (k->dma && !published) ? 0 : BAD_SP;
+
+    /* The sham VI read still changes the earlier cursor by one
+       qword at slot 15. The adjacent sham taps reach 0x1d1530. */
+    const unsigned cursor = published ? 0x1d14e0 :
+                            vi && k->slot == CGR_DISPLACEMENT_SLOT - 1 ? 0x1d1528 : 0x1d1530;
+    return r->local == cursor ? 0 : BAD_DP;
+}
+
 static void cgr_report(struct accu_result *result, struct crb_packet *p)
 {
     if (result->kind == ACCU_FAULT)
         return;
+    const bool stock_history = p->profile == CGR_STOCK_HISTORY || p->profile == CGR_STOCK_HISTORY_REVERSE;
+    const bool displacement = !p->profile || stock_history;
+    uint32_t observed[3][3] = {{0}};
+    unsigned offers = 0;
     for (unsigned i = 0; i < p->count; ++i) {
         struct crb_row *const r = &p->rows[i];
+        const struct crb_key *const k = &r->key;
         r->flags |= cgr_local_grade(r);
+        if (displacement && k->owner == CGR_STOCK && k->delay == CGR_DISPLACEMENT_STEP) {
+            const unsigned clock = cgr_cpu_clock(k) - (CGR_DISPLACEMENT_CLOCK - 1);
+            const unsigned slot = k->slot - (CGR_DISPLACEMENT_SLOT - 1);
+            if (k->observer == CRB_OFFER)
+                offers |= 1u << k->dma;
+            if (clock < COUNT(observed) && slot < COUNT(observed[0]) &&
+                k->command <= CRB_MI && k->observer <= CRB_CURSOR) {
+                const unsigned arm = (2 * k->command + k->dma) * 3 + k->observer;
+                if (observed[clock][slot] & (1u << arm))
+                    r->flags |= BAD_SETUP;
+                observed[clock][slot] |= 1u << arm;
+                r->flags |= cgr_displacement_grade(r);
+            }
+        }
         p->flags |= r->flags;
+    }
+    if (displacement) {
+        /* Each cut needs all three independent taps for every command
+           and SP mask, along with both matched offer-side controls. */
+        const unsigned flank = stock_history;
+        if (offers != 3)
+            p->flags |= BAD_SETUP;
+        for (unsigned clock = 1 - flank; clock <= 1 + flank; ++clock)
+            for (unsigned slot = 0; slot < COUNT(observed[0]); ++slot)
+                if (observed[clock][slot] != (1u << (3 * 2 * 3)) - 1)
+                    p->flags |= BAD_SETUP;
     }
     accu_exact(result, p->flags, 0);
     if (p->flags)
@@ -261,7 +334,10 @@ static void cgr_report(struct accu_result *result, struct crb_packet *p)
         const struct crb_row *const dry = &p->rows[i];
         const struct crb_key *const k = &dry->key;
         crb_score(result, dry);
-        if (p->profile >= 9 || k->command != CRB_VI || k->dma)
+        /* Only the reply sweep schedules adjacent sham/active rows.
+           The displacement schedule groups independent local taps. */
+        if (p->profile >= 9 || k->command != CRB_VI || k->observer != CRB_WORD ||
+            k->slot != CGR_REPLY_SLOT || k->dma)
             continue;
         const struct crb_row *const active = &p->rows[i + 1];
         if (i + 1 >= p->count || !active->key.dma || active->key.command != CRB_VI ||
