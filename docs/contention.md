@@ -2667,6 +2667,39 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rtx-insertion.z64 4036 09
 python3 -B tools/check_rdram_three_crossover.py forward/mailbox.bin reverse/mailbox.bin --json
 ```
 
+#### Joint phase translation of the SP and DPC pair
+
+**#4128 RTJ1** starts from the idle RTX1 SP/DPC fixture, with PI idle
+throughout the aperture. It reuses the local RSP instruction image,
+the single-qword DMA, the one-word DPC list, and the late probes of the
+two competing RDRAM pages. Forced orders move the DPC well ahead
+or behind the SP. The solo and empty visits establish the expected
+open and closed page costs at each measured phase.
+
+A guarded DPC Count origin supplies the phase model. A fresh rising RI
+BANK bracket places the trial inside a quiet portion of the refresh
+interval. The worker opens the primer row, stamps an unshifted reference,
+then schedules the measured primer read and the trial opening from that
+reference. Fixed instruction sites release the SP, write DPC END, and
+collect the observation and later page probe. The ROM verifies their
+elapsed CPU clocks, including the Count halves. It checks that the BANK
+state remains the same through the page read. The live working state
+and full CPU image are warmed before the reference. The RSP keeps the
+local observation in a register before its terminal store. VI crosses an empty field and then
+stops for the trial.
+
+The two archived DPC ages of +1363.5 and +1364.0 Count are retained.
+Adjacent half-clock cuts check where the change actually falls in the
+warmed fixture. A step moves both contenders three CPU clocks, or two
+RCP clocks. Each reciprocal grid covers 16 steps. Separate grids add a
+two-CPU-clock launch offset, and both grids repeat from another
+BANK-relative reference. Both page assignments run in each grid.
+The two-clock RCP stride aliases the other parity within a grid.
+The CPU-clock offset changes the CPU/RCP phase and the solo page-probe
+cost at some cuts, so the ROM grades that grid with its own calibrated
+costs. The projections describe observable offer coordinates. The
+global arbitration epoch and its internal grant order remain unresolved.
+
 #### Full-parcel markers in the RTC1 train
 
 **#4036 RTP1** uses parameters 4 and 5 for reciprocal traversals.
