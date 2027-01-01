@@ -1979,6 +1979,47 @@ python3 -B tools/check_rcp_command_spacing.py rgc1.bin
 
 [Original-console qualification](qualification/contention.md#rgc1-reciprocal-sp-dma-and-dpc-end-spacing)
 
+#### First and continuing DP parcels with local SP offers
+
+**#4136** (DLP1) uses the RGC1 resident programs with the CPU load
+annulled. RSP slot 0 writes DPC_END, extending an empty mapped list
+in the same primed 2 KiB RDRAM page as an incoming SP qword. The
+RSP issues RD_LEN at a scheduled slot. The paired sham puts a NOP
+at that PC. Separate visits sample the incoming DMEM head, SP
+DMA_BUSY and DPC_CURRENT. A dry visit samples the terminal BREAK
+through CPU Cause at the same offer PCs. All visits gate on the
+guarded DPC Count origin and a rising RI BANK bracket after VI
+has crossed a blank field and stopped.
+
+For first-parcel offers at slots 1 and 2, the first new DMEM word
+and first clear BUSY are both visible at slots 29 and 28,
+respectively, for lengths 1, 2, 5 and 9. They become visible one
+slot later when the first parcel has ten words. With SP shammed,
+CURRENT first shows qword 1 at slot 16 and qword 11 at slot 42.
+An active SP offer at slot 2 shifts those two CURRENT edges one
+slot earlier.
+
+For continuing lengths of 11, 12, 15, 19 and 20, SP offers at
+slots 24 through 26 finish in 17 slots. CURRENT first shows
+qword 11 at the offer slot plus 28. With SP offers at slots 27
+through 29, CURRENT first shows qword 11 at slot 42 and the SP
+word and BUSY change at slot 55 for the clipped tails and slot
+56 for the full ten-word tail. At the 26-to-27 cut the two
+visible outcomes exchange order. These are independent public
+observations. They leave the internal grant and occupancy
+intervals unresolved.
+
+Default checks selected first-parcel lengths, both sides of the
+continuing cut, and the solo and sham controls. Parameters 1/2
+cover the full first-parcel set, 3/4 sweep the continuing cursor
+with SP shammed, and 5/6 and 7/8 cover local SP offers before and
+after the continuing cut. Each pair runs in reciprocal order.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dlp1.z64 4136 5
+python3 -B tools/check_dp_local_parcel.py mailbox.bin --check
+```
+
 [Console qualification](qualification/contention.md#psc1-single-cpu-mmio-probes-at-sp-launch)
 
 #### SP_STATUS sampling versus the CPU reply
