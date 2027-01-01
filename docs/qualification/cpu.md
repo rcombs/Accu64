@@ -11567,3 +11567,48 @@ the archived negative MI conflict-minus-hit timing from either emulator
 fails all 54 active conflicting-page MI visits per order and in Default.
 
 [Scoped ROMs, receipts and compiled replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-last-beat-82c21a9bb442-scoped/README.md>)
+
+## CRW1 queued continuation read window
+
+CRW1 #4119 Default passed 360 visits in 176.102 ms on the original
+NTSC console with Expansion Pak and direct SummerCart64 boot.
+The four reciprocal pairs pass the 6,144 extended visits in
+each order with matching clock and BUSY results.
+The unselected scoped ROM SHA-256 was
+`c765562a9993055d16eefa315c3e3d8f1744bc83dd04ef67b65c92b5db648f41`.
+The guarded DPC origin, both Count halves and the fresh RI BANK
+bracket qualify all six realized phases. The test uses GRT1's A
+and RAM SW slots and SRT1's fixed close. Only the load and its
+dependent use move.
+
+| Placement and receiver | Quiet timing resumes for 128 bytes | Quiet timing resumes for 136 and 256 bytes |
+| --- | --- | --- |
+| Same page, MI_INTR | 45/44/44 | 45/44/44 |
+| Same page, stopped VI_V_INTR | 42/41/41 | 45/44/44 |
+| Conflict, MI_INTR | 46/45/46 | 46/45/46 |
+| Conflict, stopped VI_V_INTR | 43/42/43 | 43/42/43 |
+
+Entries give CPU spacings for opening residues 0/1/2. The 136-
+and 256-byte returns agree in every matched geometry. The SP_STATUS
+timings agree with stopped VI at the sampled spacings. The returned
+BUSY bit remains set for 256 bytes even at spacing 70, after the
+dependent-return timing reaches the quiet curve. At spacing 54
+the 136-byte SP sample reads BUSY for same-page residues 0 and 2.
+Same-page residue 1 and all conflicting-page phases return idle
+for that descriptor at the same spacing.
+
+The archived SRT1 320-byte control adds one to five clocks in
+54 late VI visits at spacings 53–62. Both shorter continuations
+match quiet in those visits. The complete cut follows an exact
+phase-specific closing floor followed by the ordinary load/use
+curve. It constrains the interval visible to the dependent
+instruction and leaves individual bus admission and read preparation
+times unresolved.
+
+Default scorer replay rejects the archived three-clock early VI
+signature in all 12 matching zero-spacing visits and rejects the
+320-byte late-delay signature in all 12 Default visits within that
+interval. Independent checks grade the returned register and BUSY,
+the A word and RAM guards, actual DMA data, and terminal cursors.
+
+[Scoped ROMs, paired deltas and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-continuation-return-c765562a9993-scoped/README.md>)
