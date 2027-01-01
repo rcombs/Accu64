@@ -80,11 +80,15 @@ def parse(raw):
             earliest = 4 * delta(local[0], start) + 3 * (h["rsp_offer"] // 4 + 3 * (delay - 1))
             latest = 4 * delta(t[16], start) + 3
             if observer == 3:
-                out["offer_master"] = [earliest, latest]
+                # A separate MTC0 publishes the marker one instruction
+                # after the offer. IRQ propagation can only widen the gap.
+                out["offer_master"] = [earliest, latest - 3]
             else:
                 # Four instructions through the jump delay slot, then
                 # the selected runway and the two pre-tap slots.
-                out["local_tap_master"] = ([earliest + 3 * (slot + 7), latest]
+                # The normal SP interrupt write follows the local
+                # observer by five instructions.
+                out["local_tap_master"] = ([earliest + 3 * (slot + 7), latest - 15]
                                            if h["version"] >= 2 else None)
         rows.append(out)
     return dict(header=h, rows=rows, mailbox=mailbox)
