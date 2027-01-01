@@ -11682,3 +11682,50 @@ production guard check. The archive retains the exact clocks,
 signed residuals, full phase brackets and per-mutation counts.
 
 [Scoped ROMs, console evidence and compiled replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-issue-floor-24ecf391a861-scoped/README.md>)
+
+## SRE1 SP successor restart
+
+SRE1 #4120 Default passed 360 visits in 166.882 ms on the original
+NTSC console with Expansion Pak and direct SummerCart64 boot.
+The nine reciprocal pairs agreed across 11,916 visits in each
+order, including 3,852 status-only visits.
+The unselected scoped ROM SHA-256 was
+`dd755670ff8e7b09a9993657a1ae8c99820f862791215a11f107b3eece4696c6`.
+The guarded DPC origin, checked RI BANK bracket and both Count
+halves qualify the six actual opening phases in every scope.
+The two aligned sources share a checked first-page primer and
+the existing clean RAM primer. Their offers both follow the
+rising RI BANK witness by 460–467 Count ticks.
+
+| DMA source | Status-only first idle at 128 bytes | Status-only first idle at 136 and 144 bytes |
+| --- | --- | --- |
+| Original `0x246010` | 38/39/39 | 46/47/46 |
+| Aligned interior `0x246700` | 31/32/31 | 38/39/39 |
+| Aligned crossing `0x246780` | 31/32/31 | 46/47/46 |
+
+Leads are in CPU clocks by realized opening residue 0/1/2. The
+crossing delays status-only first idle by 8/8/7 clocks for the
+continued descriptors. Its earlier status-only delay has identical
+clocks to the aligned interior source. The terminal control has
+identical first idle and timing across both aligned sources.
+
+In the ordered cut, the crossing adds 7/7/8 clocks to the same-page
+continued returns and 8/8/7 to the clean-conflict returns at
+spacing zero. SP_STATUS and stopped VI agree in each geometry,
+and both aligned SP returns read idle at every sampled spacing.
+For the original source, phase-matched first idle occurs at
+55/54/55 for the same-page RAM store and at 54/53/53 for conflict.
+The 136- and 144-byte visits agree for all corresponding
+timing and BUSY observations. The cuts identify separate read and
+completion intervals and leave column readiness and individual
+grant times unresolved.
+
+Compiled scorer replay rejects the recorded emulator BUSY at
+spacing 54 in 8 of 12 original-source Default visits and the
+three-clock early return in all 12 matching adjacent returns.
+Replacing crossing observations with the aligned interior
+result fails 36 of 120 Default clock mutations and 12 of 72
+BUSY mutations. Mutations damaging both the clock and BUSY
+fail both checks in all 204 Default status visits.
+
+[Scoped ROMs, paired clocks and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-restart-dd755670ff8e-scoped/README.md>)
