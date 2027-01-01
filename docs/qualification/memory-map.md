@@ -1600,6 +1600,70 @@ The compact #4008 packet passes 288 SNL1, 456 PSDT, 96 SPU1 and
 24 PSR1 visits. ROMs, raw packets and signed contrasts are archived in
 `Accu64Validation/runs/sp-product-store-return-scoped/`.
 
+### PSR1 first and recurrent IMEM returns
+
+Selectors `0x1c` and `0x1d` independently bracket one, two, three
+and four calls at all six original phases. Both use the original
+JAL, JR, reloads, paired Count triplets and rising BANK window.
+The two boot orders agree at all 168 coordinates, including
+overlapping RI opening brackets. The 48 common visits also match
+the original `0x1a` packet.
+
+The matched single-store visits replace the other store with
+an independent ADDU and preinitialize the omitted word. The
+multiply sham replaces both stores. The register producers,
+link, return count, memory reloads and guards retain independent
+checks.
+
+| Form | First-call contribution | Each of calls 2–4 |
+| --- | ---: | ---: |
+| Register sham or multiply sham | 894 | 894 |
+| First store only or last store only | 903 | 903 |
+| Both stores before JR | 912 | 912 |
+| Final store in the delay slot | 912 | 912 |
+| One instruction between the final store and JR | 942 | 942 |
+
+The first-call column subtracts the common `65 − phase % 3`
+clock opening term. All other entries are signed differences
+of consecutive enclosed durations at the same phase. Either
+store adds nine clocks on the first call and on every later
+call. Both together add 18 and the four-way interaction is
+zero at these apertures. The delay-slot placement has the same
+enclosed duration as form 0. The public timing can distinguish
+first and recurrent costs. The ownership sequence within each
+call remains open.
+
+The production scorer rejects a one-clock first-use shift in
+24 visits per order and a recurrent shift starting at call two
+in 18. It rejects a wrong two-call endpoint at all six phases
+with the first and fourth endpoints retained. Charging both
+stores to either slot alone fails 48 visits. The original
+24-visit PSR1 Default subset still rejects a first-use shift in
+all six applicable visits.
+
+The pinned ares executable and component-identical rebuilt Mupen
+bundle retained all 168 functional and phase witnesses. Their
+signed CPU-clock errors agree across the six phases at each
+prefix length.
+
+| Form | ares error at 1, 2, 3, 4 calls | Mupen error at 1, 2, 3, 4 calls |
+| --- | --- | --- |
+| Both stores before JR | −1, −2, −2, −2 | 0, 0, 0, 0 |
+| First store only | 0, 0, 0, 0 | +1, +1, +1, +1 |
+| Last store only | −1, −2, −3, −4 | 0, 0, 0, 0 |
+| Final store in the delay slot | 0, 0, 0, 0 | +2, +3, +5, +6 |
+| One instruction between the final store and JR | 0, 0, 0, 0 | +1, +1, +1, +1 |
+
+Both shams are exact in both engines. The exact ROM, packets,
+decoder and scorer replay are in
+`Accu64Validation/runs/sp-imem-return-recurrence-4c509ce9b14a-scoped/`.
+The widest closing BANK witness is 2,322 Count from the
+earliest edge bound under the existing 2,400-Count limit.
+The original compact Default, full PSR1 and redirect-multiply
+holdouts passed warm. Compact dispatched in 217.456 and
+170.058 ms with the existing Default schedule. The sustained
+IMEM holdout passed 576 visits on its separate cold boot.
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM
