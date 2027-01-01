@@ -7,13 +7,14 @@ import json
 from pathlib import Path
 from struct import Struct
 
-from check_dpc_clock_epoch import CLOCK_MASK, COUNT_MASK, exact, reference
+from check_dpc_clock_epoch import CLOCK_MASK, COUNT_MASK, exact, half, reference
 from scope_mailbox import decode as decode_mailbox
 
 HEADER = Struct(">4s21I")
 ROW = Struct(">42I")
 FULL_PROBES = tuple(range(11))
 COMPACT_PROBES = (0, 1, 2, 5, 6, 7, 10)
+PAIR_SLOTS = ((0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (1, 2), (1, 3), (2, 3), (3, 4))
 
 
 def decode(raw):
@@ -23,10 +24,16 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Truncated SPC1 header")
     magic, version, argument, planned, complete, flags, stride, origin, *setup = HEADER.unpack_from(raw)
+    if version == 2:
+        return decode_pairs(raw, mailbox)
+    paired_default = version == 3
     probes = FULL_PROBES if argument or planned == 1056 else COMPACT_PROBES
     arms = 4 * len(probes)
     cells = 2 * 6 * arms
-    if (magic != b"SPC1" or version != 1 or argument not in range(5) or planned != 2 * cells
+    pair_cells = 12 * len(PAIR_SLOTS)
+    expected = 2 * cells + (pair_cells if paired_default else 0)
+    if (magic != b"SPC1" or version not in (1, 3) or argument not in range(5) or (paired_default and argument)
+            or planned != expected
             or complete > planned or stride != ROW.size or len(raw) != HEADER.size + complete * stride):
         raise ValueError("Invalid SPC1 header")
     # Parameters 3 and 4 identify the earlier scout on the DFS1 ID.
@@ -35,7 +42,8 @@ def decode(raw):
         raise ValueError("Incorrect SPC1 mailbox selection")
     code, hot, uncached, dmem, imem, destination, sp, status, vi, ri, _, seed, words, elapsed = setup
     rows = []
-    for i in range(complete):
+    single_count = min(complete, 2 * cells)
+    for i in range(single_count):
         r = ROW.unpack_from(raw, HEADER.size + i * stride)
         visit, path, phase, arm, errors, clocks, stored, guard, row_sp, row_status = r[:10]
         reverse = bool(i >= cells) != (argument in (2, 4))
@@ -75,11 +83,77 @@ def decode(raw):
             for field in ("projection_half_clocks", "early_count", "late_count"):
                 if row[field] is not None:
                     row[f"store_shift_{field}"] = row[field] - alu[field]
-    return dict(sha256=hashlib.sha256(raw).hexdigest(), argument=argument, expected=planned,
+    result = dict(sha256=hashlib.sha256(raw).hexdigest(), argument=argument, expected=planned,
+                  complete=complete, flags=flags, origin=origin, code=code,
+                  entries=[hot, uncached, dmem, imem], destination=destination,
+                  sp=sp, status=status, vi=vi, ri=ri, seed=seed, body_words=words,
+                  elapsed_count=elapsed, rows=rows)
+    if paired_default:
+        result["paired_rows"] = pair_rows(raw[HEADER.size + single_count * stride:], origin, False)
+    return result
+
+
+def decode_pairs(raw, mailbox):
+    magic, version, argument, planned, complete, flags, stride, origin, *setup = HEADER.unpack_from(raw)
+    arms = 2 * len(PAIR_SLOTS)
+    cells = 6 * arms
+    if (magic != b"SPC1" or version != 2 or argument not in (3, 4) or planned != 2 * cells
+            or complete > planned or stride != ROW.size or len(raw) != HEADER.size + complete * stride):
+        raise ValueError("Invalid SPC1 paired CLOCK header")
+    if mailbox and (mailbox["id"], mailbox["status"], mailbox["parameter"]) != (4019, 0, argument):
+        raise ValueError("Incorrect SPC1 paired CLOCK mailbox selection")
+    code, hot, uncached, dmem, imem, destination, sp, status, vi, ri, _, seed, words, elapsed = setup
+    rows = pair_rows(raw[HEADER.size:], origin, argument == 4)
+    return dict(sha256=hashlib.sha256(raw).hexdigest(), version=version, argument=argument, expected=planned,
                 complete=complete, flags=flags, origin=origin, code=code,
-                entries=[hot, uncached, dmem, imem], destination=destination,
-                sp=sp, status=status, vi=vi, ri=ri, seed=seed, body_words=words,
-                elapsed_count=elapsed, rows=rows)
+                entries=[hot, uncached, dmem, imem], destination=destination, sp=sp, status=status, vi=vi, ri=ri,
+                seed=seed, body_words=words, elapsed_count=elapsed, rows=rows)
+
+
+def pair_rows(raw, origin, reverse_first):
+    arms = 2 * len(PAIR_SLOTS)
+    cells = 6 * arms
+    rows = []
+    for index, r in enumerate(ROW.iter_unpack(raw)):
+        visit, cell = divmod(index, cells)
+        if bool(visit) != reverse_first:
+            cell = cells - 1 - cell
+        phase, arm = divmod(cell, arms)
+        if r[:4] != (visit, 3, phase, arm):
+            raise ValueError(f"Unexpected SPC1 paired CLOCK row {index}")
+        prefix, case = divmod(arm, len(PAIR_SLOTS))
+        slots = tuple(s for s in PAIR_SLOTS[case] if s)
+        before, after = reference(r[10:17]), reference(r[17:24])
+        opened, closed = r[24:27], r[27:30]
+        to_open = 2 * exact(before["open"], 2, opened, 2)
+        projections = tuple(3 * ((tick - before["value"]) & CLOCK_MASK) - to_open for tick in r[34:34 + len(slots)])
+        rows.append(dict(visit=visit, phase=phase, case=case, store=bool(prefix), positions=slots,
+                         flags=r[4], clocks=r[5], stored=r[6], guard=r[7], sp=r[8], status=r[9],
+                         open=opened, close=closed, halves=(half(opened), half(closed)),
+                         realized_phase=(2 * (((opened[2] - origin) & COUNT_MASK) % 3) + half(opened)) % 6,
+                         bank=r[36:38], ri=r[38:40], bank_age=(opened[2] - r[37]) & COUNT_MASK,
+                         marker=r[40], done=r[41], references=(before, after),
+                         clock=r[34:34 + len(slots)], projections=projections,
+                         separation=(projections[1] - projections[0]) if len(slots) == 2 else None))
+
+    controls = {(r["visit"], r["phase"], r["store"], r["positions"]): r for r in rows}
+    for (visit, phase, store, positions), row in controls.items():
+        sham = controls.get((visit, phase, store, ()))
+        if sham:
+            row["added_clocks"] = row["clocks"] - sham["clocks"]
+        if store and (alu := controls.get((visit, phase, False, positions))):
+            row["store_added_clocks"] = row["clocks"] - alu["clocks"]
+            row["store_shift"] = tuple(a - b for a, b in zip(row["projections"], alu["projections"], strict=True))
+        if len(positions) != 2 or not sham:
+            continue
+        first, second = (controls.get((visit, phase, store, (slot,))) for slot in positions)
+        if first and second:
+            first_cost = first["clocks"] - sham["clocks"]
+            row["first_minus_single"] = row["projections"][0] - first["projections"][0]
+            row["second_minus_single"] = row["projections"][1] - second["projections"][0]
+            row["second_residual"] = row["second_minus_single"] - 2 * first_cost
+            row["duration_residual"] = row["clocks"] - first["clocks"] - second["clocks"] + sham["clocks"]
+    return rows
 
 
 def main():
@@ -93,7 +167,7 @@ def main():
         args.json.write_text(json.dumps(result, indent=2) + "\n")
     print(f"SPC1 {result['complete']}/{result['expected']} visits, guest flags {result['flags']:#04x}")
     if args.check and (result["complete"] != result["expected"] or result["flags"]
-                       or any(row["flags"] for row in result["rows"])):
+                       or any(row["flags"] for row in (*result["rows"], *result.get("paired_rows", ())))):
         return 1
     return 0
 

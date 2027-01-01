@@ -29,6 +29,7 @@ enum {
 enum {
     PROGRESS_ID = 4019, PROGRESS_MAGIC = 0x53504331, /* SPC1 */
     PROGRESS_FORWARD = 1, PROGRESS_REVERSE = 2,
+    PAIR_FORWARD = 3, PAIR_REVERSE = 4,
     POSITIONS = 5, PROGRESS_PROBES = 1 + 2 * POSITIONS,
     PROGRESS_ARMS = 4 * PROGRESS_PROBES,
     PROGRESS_CELLS = 2 * PHASES * PROGRESS_ARMS,
@@ -389,6 +390,7 @@ static void score(struct accu_result *result, struct packet *p)
 }
 
 #include "rdp_fetch_progression.inc"
+#include "rdp_fetch_clock_pair.inc"
 
 static void run_fetch_sources(struct accu_result *result, bool progression)
 {
@@ -401,12 +403,14 @@ static void run_fetch_sources(struct accu_result *result, bool progression)
 
     struct packet *const p = &REPORT;
     const unsigned argument = accu_test_argument();
+    const bool pair = progression && argument >= PAIR_FORWARD;
+    const bool compact = progression && !argument;
     const uint32_t start = TICKS_READ();
     memset(p, 0, offsetof(struct packet, rows));
     p->magic = progression ? PROGRESS_MAGIC : MAGIC;
-    p->version = 1;
+    p->version = pair ? 2 : compact ? 3 : 1;
     p->argument = argument;
-    p->expected = progression ? (argument ? PROGRESS_ROWS : COMPACT_ROWS) : ROWS;
+    p->expected = pair ? CLOCK_PAIR_ROWS : compact ? COMPACT_ROWS + CLOCK_PAIR_CELLS : progression ? PROGRESS_ROWS : ROWS;
     p->stride = sizeof *p->rows;
     p->code = DCE_CODE;
     p->entry[HOT] = DCE_CODE + DCE_BODY;
@@ -438,8 +442,12 @@ static void run_fetch_sources(struct accu_result *result, bool progression)
         accu_install_code((void *)(uintptr_t)call_slot, dfs_seed_old, sizeof *dfs_seed_old);
     }
 
-    if (progression) {
+    if (pair) {
+        collect_clock_pairs(p, VISITS);
+    } else if (progression) {
         collect_progression(p);
+        if (compact)
+            collect_clock_pairs(p, 1);
     } else {
         for (unsigned visit = 0; visit < VISITS; ++visit) {
             const bool reverse = (visit != 0) != (argument == 2);
@@ -463,8 +471,13 @@ finish:
     p->elapsed = TICKS_READ() - start;
     accu_exact(result, p->flags, 0);
     if (!p->flags && p->complete == p->expected) {
-        if (progression)
-            score_progression(result, p);
+        if (pair)
+            score_clock_pairs(result, p, 0);
+        else if (progression) {
+            score_progression(result, p, compact ? COMPACT_ROWS : p->complete);
+            if (compact)
+                score_clock_pairs(result, p, COMPACT_ROWS);
+        }
         else
             score(result, p);
     }
@@ -485,10 +498,11 @@ static const struct accu_parameter_range ranges[] = {{1, 2, 1, "Fetch sources in
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
 const struct accu_test_meta accu_meta_4016 = {.parameters = &parameters};
 
-static const struct accu_parameter_range progress_range = {
-    PROGRESS_FORWARD, PROGRESS_REVERSE, 1, "SP store progression in reciprocal order",
+static const struct accu_parameter_range progress_ranges[] = {
+    {PROGRESS_FORWARD, PROGRESS_REVERSE, 1, "SP store progression in reciprocal order"},
+    {PAIR_FORWARD, PAIR_REVERSE, 1, "SP store and independent CLOCK pairs in reciprocal order"},
 };
-static const struct accu_parameters progress_parameters = {.ranges = &progress_range, .range_count = 1};
+static const struct accu_parameters progress_parameters = {.ranges = progress_ranges, .range_count = 2};
 const struct accu_test_meta accu_meta_4019 = {.parameters = &progress_parameters};
 
 ACCU_TEST_TABLE(accu_rdp_fetch_sources_tests) = {
