@@ -26,7 +26,8 @@ static inline unsigned rw_begin(unsigned arm, uint64_t mode, unsigned first, uns
     rw_combine(&n, first, second);
     return n;
 }
-static inline bool rw_draw(struct word_report *p, unsigned arm, unsigned n)
+static inline bool rw_draw_tail(struct word_report *p, unsigned arm, unsigned n, uint16_t tail_mask,
+                                uint32_t value)
 {
     struct rdpf_io io = {0};
     rdpf_command(&n, 0xe9000000, 0);
@@ -35,8 +36,13 @@ static inline bool rw_draw(struct word_report *p, unsigned arm, unsigned n)
         word_mask(p, arm, 0x8000 + j, RDPF_COMMANDS[j], 0, 0);
     for (unsigned i = 0; i < 16; i++) {
         word_expect(p, arm, 0x100 + i, rdpf_frame()[i], rdpf_guard(i, arm));
-        word_expect(p, arm, 0x110 + i, rdpf_frame()[112 + i], rdpf_guard(112 + i, arm));
+        word_expect(p, arm, 0x110 + i, rdpf_frame()[112 + i],
+                    (tail_mask & (1u << i)) ? value : rdpf_guard(112 + i, arm));
     }
     return ok;
+}
+static inline bool rw_draw(struct word_report *p, unsigned arm, unsigned n)
+{
+    return rw_draw_tail(p, arm, n, 0, 0);
 }
 #endif

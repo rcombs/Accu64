@@ -240,3 +240,4 @@ span_port accu_span_port_tests
 hidden_bits accu_hidden_tests
 rect_hazard accu_rect_hazard_tests
 missing_shade accu_missing_shade_tests
+edge_cases accu_edge_cases_tests

@@ -1895,6 +1895,10 @@ ID | Test | Run | Registration
 2909 | rdp.rect.env-second | [`second`](../src/rdp/rdp_unsynced.c#L83) → [`rectangles`](../src/rdp/rdp_unsynced.c#L33) | [`rdp_unsynced.c`](../src/rdp/rdp_unsynced.c#L96)
 2910 | rdp.rect.fill-color | [`fill_color`](../src/rdp/rdp_unsynced.c#L87) → [`rectangles`](../src/rdp/rdp_unsynced.c#L33) | [`rdp_unsynced.c`](../src/rdp/rdp_unsynced.c#L98)
 2911 | rdp.triangle.missing-shade | [`missing`](../src/rdp/rdp_missing_shade.c#L22) | [`rdp_missing_shade.c`](../src/rdp/rdp_missing_shade.c#L57)
+2912 | rdp.edge.lower-slope | [`lower`](../src/rdp/rdp_edge_cases.c#L98) → [`run_edges`](../src/rdp/rdp_edge_cases.c#L65) | [`rdp_edge_cases.c`](../src/rdp/rdp_edge_cases.c#L115)
+2913 | rdp.edge.fill-clip | [`fill`](../src/rdp/rdp_edge_cases.c#L102) → [`run_edges`](../src/rdp/rdp_edge_cases.c#L65) | [`rdp_edge_cases.c`](../src/rdp/rdp_edge_cases.c#L117)
+2914 | rdp.edge.aa-clamp | [`clamp_edges`](../src/rdp/rdp_edge_cases.c#L106) → [`run_edges`](../src/rdp/rdp_edge_cases.c#L65) | [`rdp_edge_cases.c`](../src/rdp/rdp_edge_cases.c#L119)
+2915 | rdp.edge.aa-wrap | [`wrap_edges`](../src/rdp/rdp_edge_cases.c#L110) → [`run_edges`](../src/rdp/rdp_edge_cases.c#L65) | [`rdp_edge_cases.c`](../src/rdp/rdp_edge_cases.c#L121)
 
 ## 4000–4099
 
