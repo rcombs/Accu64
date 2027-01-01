@@ -3138,6 +3138,48 @@ Source revisions, exact ROMs, console and emulator captures, and the
 compact and CPW1 holdouts are archived under
 `Accu64Validation/runs/f060f14d0cbb8921f519833483f7e9129c2366d4376590b5b7ef181b0e8f82a8/`.
 
+### PI return shift at fixed CPU opening
+
+Both direct NTSC SummerCart64 boots passed all 378 visits in reciprocal
+order. The parked, marker, and separate BREAK visits had the same
+realized 259-Count opening, with all six release and LW phases
+represented and matching RI BANK brackets across the boots. The
+parked LW times were 218–219, 219–220, and 221–222 CPU clocks at LAT
+`40`, `41`, and `42`. Every ALU control took 219 clocks.
+
+The +3-clock stretch moved one RSP issue slot later per LAT increment.
+The columns group the six observed LW phases by their residue modulo
+three CPU clocks from the guarded DPC origin. Each entry is the RSP
+delay, in scalar slots, that reproduced the full stretch.
+
+| LAT | LW phase 0 or 3 | LW phase 1 or 4 | LW phase 2 or 5 |
+| --- | ---: | ---: | ---: |
+| `40` | 439 | 440 | 440 |
+| `41` | 440 | 441 | 441 |
+| `42` | 441 | 442 | 442 |
+
+At 448 slots all active LW visits matched the parked duration even
+though the ensuing CPU BUSY tap was set. The marker and completion
+visits agreed on duration and BUSY at every cut, with four local RSP
+polls each. These comparisons locate the stretch relative to the PI
+reply and SP offer. The BUSY and BREAK brackets leave the individual
+bus grant unresolved.
+
+The archived ares and Mupen trials matched the parked LW at every
+phase on the exact forward ROM. Ares moved its stretch to later cuts
+and added +9…+13 clocks at 448 slots. Mupen missed every live-minus-
+parked stretch. Each engine completed the functional guards and
+failed the timing grade. The ROM scorer replay rejects a removed
+stretch in 68 visits per boot, an unshifted base-LAT collision in 76,
+and a uniform three-clock charge in 144. Altering either the sampled
+BUSY bit or the completion poll count is rejected in all 180 affected
+visits per boot. Cold and warm Default retain the original 441-slot
+grade. The warm full matrix passed all 880 visits.
+
+The exact ROM, reciprocal packets, native comparisons, and scorer
+replay are archived under
+`Accu64Validation/runs/pi-return-moving-sp-offer-16cc7523e2ea-scoped/`.
+
 ## DBR1 cartridge reply and posted SP write
 
 Two independent NTSC Expansion Pak direct SummerCart64 boots passed
