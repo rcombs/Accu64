@@ -1733,6 +1733,8 @@
     {"id": 2902, "name": "sp.ibist.memory", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2903, "name": "rdp.span.port", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 2904, "name": "rdp.span.raster", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2905, "name": "rdram.ebus.partial-stores", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 2906, "name": "rdp.ebus.coverage", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4000, "name": "vi.clock-drift (B to stop)", "flags": 273, "on_demand": true, "expansion": false, "observation": true, "signed_observation": true},
     {"id": 4001, "name": "cpu.dcache-visible-dirty-read-recovery (CPU clocks)", "flags": 16401, "on_demand": false, "expansion": true, "observation": false},
     {"id": 4002, "name": "ri.uncached-register-turn (CPU clocks)", "flags": 17, "on_demand": true, "expansion": false, "observation": false},

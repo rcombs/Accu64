@@ -237,3 +237,4 @@ cause_ce_lifetime accu_cause_ce_tests
 sysad_ingress_pressure accu_sysad_ingress_tests
 ibist accu_ibist_tests
 span_port accu_span_port_tests
+hidden_bits accu_hidden_tests

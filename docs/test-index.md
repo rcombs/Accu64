@@ -1888,6 +1888,8 @@ ID | Test | Run | Registration
 2902 | sp.ibist.memory | [`memory`](../src/sp/ibist.c#L168) | [`ibist.c`](../src/sp/ibist.c#L251)
 2903 | rdp.span.port | [`access_test`](../src/rdp/rdp_span_port.c#L52) | [`rdp_span_port.c`](../src/rdp/rdp_span_port.c#L116)
 2904 | rdp.span.raster | [`raster`](../src/rdp/rdp_span_port.c#L72) | [`rdp_span_port.c`](../src/rdp/rdp_span_port.c#L118)
+2905 | rdram.ebus.partial-stores | [`cpu`](../src/rdp/hidden_bits.c#L26) | [`hidden_bits.c`](../src/rdp/hidden_bits.c#L85)
+2906 | rdp.ebus.coverage | [`raster`](../src/rdp/hidden_bits.c#L50) | [`hidden_bits.c`](../src/rdp/hidden_bits.c#L86)
 
 ## 4000–4099
 
