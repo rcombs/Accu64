@@ -5136,3 +5136,26 @@ rejects two hot or two cold pages for the active pair and the wrong
 last page for both the separated and the calibrated boundary cases.
 
 [Fixture](../contention.md#joint-phase-translation-of-the-sp-and-dpc-pair)
+
+#### Single-probe clock grading
+
+The SBR1 grading ROM SHA-256 is
+`2098e62a617d31142a94081ab2fadfbc6327d9e893fae3367d46c6b05c9d3881`.
+The cold /0, /1, /2, /5, /6 and /0xf packets, decoder, and native
+scorer replay are in
+`Accu64Validation/runs/sbr-clock-progress-grading-2098e62a617d-scoped/`.
+Each dense END or SIG2 command sweep now grades 1,656 exact
+intervals from guarded DPC origin phases 0–2. In each sweep, 12 of
+828 matched DMEM/sham pairs have a one-clock displacement. Both
+immediate neighbors of each DMA release slot have zero paired
+displacement at every phase. The alternating DMA sham delay is
+also independently graded.
+
+Default grades 66 single-probe visits in its 372-visit set. The stock
+ROM's cold dispatch took 163.550 ms. The production replay rejects
+a shared one-clock elapsed shift in all 66 new visits, a one-slot
+shift of the clock pattern in 30, and a missing paired displacement in
+nine. The archived a1051 and corrected m1052 native packets fall
+within the 208–209-clock range but fail 186 exact checks per dense
+scope. The earlier m1051 packets fail all 1,656 progress checks
+per scope. These failures reach the final exact result row.
