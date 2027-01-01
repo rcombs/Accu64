@@ -271,6 +271,44 @@ read/read and startup selectors remain available.
 
 [Console qualification](qualification/contention.md#command-word-visibility-and-sp-owner-completion)
 
+### Two readers around one PI publication
+
+RVO1 (#4130) gives SP and mapped DPC independent ways to sample an
+identical RDRAM qword. The initial word and PI replacement share
+the SetFillColor opcode. PI reads a 128-byte cartridge buffer
+with the replacement payload and the same zeroes as the surrounding
+initial span. The RSP copies one qword into guarded DMEM. DPC END
+exposes just the SetFillColor. The surface audit draws after
+settlement and checks the selected color, a separate reference
+color and untouched neighbors.
+
+The RTX1 CPU caller records all three offers from its warmed
+guarded Count origin. The RSP and CPU register-only paths stay
+quiet between the launches and terminal observations. Empty END
+and absent-DMA controls keep the same offer slots. A separate
+PI-only visitor takes one uncached payload read, with its own
+dependency-close bracket. It does not run alongside an active
+SP read or DPC command.
+
+Forced early and late orders check both payloads, both mixed
+orders and the solo readers in each color assignment. Selectors
+1 and 2 sweep adjacent DPC opening halves while sliding the PI
+offer. They repeat the shared qword at two aligned list addresses
+and retain same-row and disjoint controls. Selector 3 preserves the
+coarse calibration.
+
+An old SP word with a new DPC color orders the samples SP, PI,
+DPC. A new SP word with an old DPC color gives the reciprocal
+order. Equal versions leave reader order open. The ROM scores
+the forced orders, guards and valid versions. It retains the
+closely spaced shared results without a frequency requirement.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rvo-forward.z64 4130 1
+python3 -B tools/scope_mailbox.py select accu64.z64 rvo-reverse.z64 4130 2
+python3 -B tools/decode_rdp_pi_versions.py mailbox.bin --check
+```
+
 ### Post-grant RDRAM page witness
 
 `RUN 1507 00000050` calibrates one dependent KSEG1 word load after
