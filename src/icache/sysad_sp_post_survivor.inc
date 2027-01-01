@@ -105,14 +105,19 @@ static uint32_t sdp_seed(unsigned bank, unsigned lane)
     return seed(0x500 + bank * 8 + lane);
 }
 
-static void sdp_prepare_dma_span(unsigned local, unsigned capacity)
+static void sdp_prepare_dma_span_at(unsigned local, unsigned capacity, unsigned source)
 {
     for (unsigned i = 0; i < (capacity + 16) / 4; ++i)
         words(0xa4000000u + local - 8)[i] = seed(0x100 + i);
     sp[0] = local;
-    sp[1] = DMA_SOURCE & PHYS_MASK;
+    sp[1] = source;
     __asm__ volatile("sync" ::: "memory");
     (void)sp[4];
+}
+
+static void sdp_prepare_dma_span(unsigned local, unsigned capacity)
+{
+    sdp_prepare_dma_span_at(local, capacity, DMA_SOURCE & PHYS_MASK);
 }
 
 static void sdp_prepare_dma(unsigned local)
@@ -127,11 +132,16 @@ static void sdp_prepare_posts(void)
             sdp_bank(bank)[lane] = sdp_seed(bank, lane);
 }
 
-static void sdp_prepare_span(unsigned local, unsigned capacity)
+static void sdp_prepare_span_at(unsigned local, unsigned capacity, unsigned source)
 {
     sdp_prepare_posts();
     *words(SIP_RAM) = seed(0x404);
-    sdp_prepare_dma_span(local, capacity);
+    sdp_prepare_dma_span_at(local, capacity, source);
+}
+
+static void sdp_prepare_span(unsigned local, unsigned capacity)
+{
+    sdp_prepare_span_at(local, capacity, DMA_SOURCE & PHYS_MASK);
 }
 
 static void sdp_prepare(unsigned local)

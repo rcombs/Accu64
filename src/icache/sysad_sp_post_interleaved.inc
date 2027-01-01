@@ -130,12 +130,17 @@ static void sig_install(bool dma, bool reverse_banks, unsigned form, unsigned by
     sig_install_train(dma, reverse_banks, peer, posts, peer != SIG_NOP, read ? 2 : -1, bytes);
 }
 
-static void sig_prepare_span(unsigned capacity)
+static void sig_prepare_span_at(unsigned capacity, unsigned source)
 {
     *words(sig_registers[SIG_VI]) = SIG_VI_SEED;
     for (unsigned target = 1; target < 3; ++target)
         words(sig_ram_targets[target])[0] = sig_guard(target, 4);
-    sdp_prepare_span(DMA_DEST, capacity);
+    sdp_prepare_span_at(DMA_DEST, capacity, source);
+}
+
+static void sig_prepare_span(unsigned capacity)
+{
+    sig_prepare_span_at(capacity, DMA_SOURCE & PHYS_MASK);
 }
 
 static void sig_prepare(void)

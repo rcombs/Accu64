@@ -24,6 +24,15 @@ GLB_GEOMETRIES = {
     NO_DMA: (392,), 6: (128, 136, 256, 320), 24: (256, 264, 320),
     48: (384, 392), 224: (392,),
 }
+STT_ROW = Struct(GLB_ROW.format + "I")
+STT_KEYS = GLB_KEYS + ("offset",)
+STT_GEOMETRIES = {
+    (NO_DMA, 0): (384,),
+    (6, 0): (64, 96, 120, 128), (24, 0): (192, 224, 248, 256),
+    (48, 0): range(264, 385, 8),
+    (48, 8): (264, 312, 320, 344, 376), (48, 64): (256, 264, 288, 320),
+    (224, 0): (384,),
+}
 
 
 def parse(data):
@@ -40,6 +49,8 @@ def parse(data):
         format_row, keys, row_keys = GRT_ROW, HEADER_KEYS, GRT_KEYS
     elif magic == b"GLB1" and test_id == 4116 and 0 <= profile <= 2:
         format_row, keys, row_keys = GLB_ROW, HEADER_KEYS, GLB_KEYS
+    elif magic == b"STT1" and test_id == 4117 and 0 <= profile <= 2:
+        format_row, keys, row_keys = STT_ROW, HEADER_KEYS, STT_KEYS
     else:
         raise ValueError("unsupported gap follow-up ID or profile")
     if version != 1 or stride != format_row.size:
@@ -76,6 +87,10 @@ def parse(data):
                 row["form"] == 0 or row["length"] not in GLB_GEOMETRIES.get(row["lead"], ())
             ):
                 raise ValueError("invalid queued-successor visit identity")
+            if magic == b"STT1" and (
+                row["form"] == 0 or row["length"] not in STT_GEOMETRIES.get((row["lead"], row["offset"]), ())
+            ):
+                raise ValueError("invalid short-packet visit identity")
             row["placement"] = index
             row["receiver"] = RECEIVERS[row["form"]]
         row["opening_after_offer"] = (row["open_high"] - row["offer_high"]) & MASK

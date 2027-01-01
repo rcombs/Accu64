@@ -176,7 +176,7 @@ static void prepare_visit(void)
     (void)sp[4];
 }
 
-static unsigned verify_dma_span(unsigned local, unsigned bytes, unsigned capacity)
+static unsigned verify_dma_offset(unsigned local, unsigned bytes, unsigned capacity, unsigned offset)
 {
     unsigned flags = 0;
     const volatile uint32_t *const source = words(KSEG1 | ((DMA_SOURCE - 16) & PHYS_MASK));
@@ -184,11 +184,16 @@ static unsigned verify_dma_span(unsigned local, unsigned bytes, unsigned capacit
         if (source[i] != seed(0x200 + i))
             flags |= 1;
     for (unsigned i = 0; i < (capacity + 16) / 4; ++i) {
-        const uint32_t expect = i >= 2 && i < 2 + bytes / 4 ? seed(0x202 + i) : seed(0x100 + i);
+        const uint32_t expect = i >= 2 && i < 2 + bytes / 4 ? seed(0x202 + i + offset / 4) : seed(0x100 + i);
         if (words(0xa4000000u + local - 8)[i] != expect)
             flags |= 2u << (i < 2 ? 0 : i >= 2 + bytes / 4 ? 2 : 1);
     }
     return flags;
+}
+
+static unsigned verify_dma_span(unsigned local, unsigned bytes, unsigned capacity)
+{
+    return verify_dma_offset(local, bytes, capacity, 0);
 }
 
 static unsigned verify_dma(unsigned local, unsigned bytes)
@@ -396,6 +401,7 @@ static void test_ram(struct accu_result *r) { run(r, accu_test_argument(), RAM);
 #include "sysad_sp_gap_row_release.inc"
 #include "sysad_sp_staged_return.inc"
 #include "sysad_sp_gap_last_beat.inc"
+#include "sysad_sp_gap_short_turn.inc"
 
 static const struct accu_parameter_range ranges[] = {
     {FORWARD, REVERSE, 1, "Full stalled ingress and reciprocal order"},
@@ -437,5 +443,7 @@ ACCU_TEST_TABLE(accu_sysad_ingress_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4114},
     {GLB_ID, "cpu.sp-gap-queued-successor (CPU clocks)", test_sp_gap_last_beat,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4116},
+    {STT_ID, "cpu.sp-gap-short-packet-return (CPU clocks)", test_sp_gap_short_turn,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4117},
     {0},
 };
