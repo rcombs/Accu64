@@ -7955,6 +7955,55 @@ python3 -B tools/check_dirty_ld_context.py capture.bin --check --json
 
 [Original-console qualification](qualification/cpu.md#dlr1-context-width-with-horizontal-blanking)
 
+## Cached store allocation across a context-save train
+
+**#4143 (DSA1)** reuses the DLR1 timing aperture with original
+cached store sequences and their own result row. NTSC Expansion Pak
+Default takes 72 visits. Parameters 1 and 2 take the full 684 visits
+in reciprocal directions, including reversal of the six Count phases.
+
+Each independent visit stores into one, two, four or six
+consecutive 16-byte lines. The paired SD arms start with either
+half and store the same bytes. The paired SW arm uses the same
+instruction slots and addresses. The single-SD arm replaces each
+second store with a NOP. The gap arms step over one line in a
+high-half-first train, with a leading SW into a distinct preceding
+line or a NOP at the same PC. Each shape crosses resident,
+clean-victim and dirty-victim starting state.
+
+The target starts at physical `0x406100`, the uncached primer is
+`0x406080`, and the independent cold LD is at `0x406300`. Victims
+are at `0x432100` and `0x632100`. They share D-cache indices with the
+target. The latter changes the 1 MiB region while preserving low
+physical address bits. The worker loads its operands and warms its
+installed I-cache image before priming the target page. It opens in
+the quiet part of a rising RI BANK interval with VI stopped and DMA
+quiet, using the independently calibrated DPC Count origin.
+
+The sampler brackets the entire prefix, the trailing LD, and the
+ordered checkpoint after SYNC. A separate one-SD arm reads the
+just-stored word with the same load placement as the cold trailing
+LD. The store-to-load interval includes the NOP and Count aperture.
+It measures exposed continuation alongside the independent prefix
+throughput. ROM checks include full tag and data guards, the
+continuation value, the refresh and launch aperture, and three
+cumulative timing checkpoints projected onto the observed Count
+half.
+
+Data cache miss and busy interlocks require a store allocation.
+The store data merges with the returned line, and a dirty
+replacement can leave work buffered beyond the first store close.
+[VR4300 User's Manual §§4.6.6–4.6.7](https://hack64.net/docs/VR43XX.pdf#page=111) ·
+[§4.9](https://hack64.net/docs/VR43XX.pdf#page=120) ·
+[§11.3.2](https://hack64.net/docs/VR43XX.pdf#page=281)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dsa-forward.z64 4143 1
+python3 -B tools/check_cached_sd_context.py cold-a/mailbox.bin cold-b/mailbox.bin --check
+```
+
+[Original-console qualification](qualification/cpu.md#dsa1-cached-context-save-store-allocation)
+
 ## Adjacent dirty replacement cadence
 
 **#1589** runs ADR1 in NTSC Default. Use `RUN 1589` followed by
