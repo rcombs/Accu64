@@ -3408,6 +3408,32 @@ python3 -B tools/scope_mailbox.py select accu64.z64 stt1.z64 4117 1
 python3 -B tools/decode_sp_gap_followup.py forward/mailbox.bin --check
 ```
 
+### How long a queued SP packet affects a delayed read
+
+CRW1 (#4119) keeps GLB1's lead-six offer and the A and RAM stores in
+their original slots. It moves only the load and its dependent use
+through preloaded NOPs, with SRT1's fixed closing slot. The same clean
+primer precedes each hit and conflict. The 128-byte descriptor ends at
+the first packet, the 136-byte descriptor adds one octbyte, and the
+256-byte descriptor adds a full second packet.
+
+The active read follows a phase-specific closing floor until the
+ordinary load/use timing reaches that floor. Adding the successor
+raises the same-page VI and SP floors by three CPU clocks. Both
+conflicting-page floors and the two MI floors are insensitive to the
+successor in these visits. The 136- and 256-byte returns agree wherever
+they are sampled together. After quiet timing resumes, SP_STATUS can
+still read BUSY, including at the final sampled spacing for 256 bytes.
+The 320-byte SRT1 control shows a separate later VI delay. The shorter
+descriptors follow their own quiet cuts over that interval.
+
+Default samples the adjacent cut, the first recovery, and the archived
+late-delay interval at all six phases. Selectors 1/2 and 3/4 sweep the
+same page at spacings 0–34 and 35–70, respectively. Selectors 5/6 and
+7/8 repeat those windows with the clean conflict. In each pair the
+second selector reverses the order. See the
+[qualification record](qualification/cpu.md#crw1-queued-continuation-read-window).
+
 ### Which SP write survives a DMA overlap
 
 **SDP1 #4103** uses SIP1's cached offer and 320-byte DMA into
