@@ -1385,10 +1385,10 @@ its original NOP window.
 At PI opening +200 Count and SP release +1160 Count, DPC issue
 clock 2731 yields DPC-old/SP-new. At the next CPU clock the
 pair changes to SP-old/DPC-new. This result holds for both
-palette roles and both list addresses. The guest scores these
-eight visits in Default and both expanded orders. The other close
-shared observations retain legal versions without a frequency
-grade. Forty-eight of 476 matched one-clock comparisons reverse
+palette roles and both list addresses. That cartridge scored
+these eight visits in Default and both expanded orders. The other
+close shared observations recorded the two legal versions for
+diagnosis. Forty-eight of 476 matched one-clock comparisons reverse
 a mixed sample order on both boots. The distinct PI-only
 dependent reads bound the scout publication at +1166 to +1206
 Count relative to the PI opening. These witnesses order the
@@ -1406,6 +1406,53 @@ The addressed request SHA-256 is
 Exact ROMs, raw packets, decoded phase comparisons and scorer
 replay are in
 `Accu64Validation/runs/rcp-two-reader-version-order-35a534df6e52-scoped/`.
+
+
+### RVO1 phase-controlled version checks
+
+The original-console follow-up used the #4130 cartridge displaying
+revision `9e84d1332`, SHA-256
+`56a09a574c068a63bf8038caab27beb51d6c06b8d3a12f39b299a29d916b977f`.
+The exact request, ROMs, version pairs, brackets and replays are in
+`Accu64Validation/runs/rcp-rvo1-phase-scoring-56a09a574c06-scoped/`.
+The compact menu dispatch took 89.914 ms. It scores 40 shared pairs
+within 106 visits. The two new adjacent controls keep PI at +208 or
++213 Count and move DPC by one CPU clock. Each changes one reader's
+version and retains the other reader's version.
+
+The expanded original-residue sweeps grade each of 680 shared
+phase cuts in a 986-visit scope. The two traversal orders agree
+at both command addresses and with both palettes. Starting the
+primer and offers 63 Count later in the same refresh aperture
+preserves all 680 results. The other two guarded Count residues
+change 80 and 76 version pairs. Those residues retain the offer,
+functional and guard checks and report their version pairs for
+diagnosis. Equal versions leave the relative reader order unresolved.
+
+The board used direct SummerCart64 boot on an original NTSC console
+with Expansion Pak, an isolated EEPROM seed and a neutral receiver.
+PI, SP and DPC openings retain the scheduled Count halves and
+their three-Count enclosing brackets. The late BANK control's
+last dependent read closed within 2,232 Count of the rising BANK
+bracket. The primer and independent PI-only CPU values agree
+across all three Count residues. VI crossed a field with an empty
+window and stopped before measurement. AI and SI stayed idle.
+
+The first failing warm #4036/09 and #4130 rows both retained
+the matched cold offer brackets. Their flag words matched bytes
+left at those offsets by their predecessor tests. The two visit
+planners now initialize the whole row. The same warm order passes,
+including #4036/09 and #2004. Compact dispatches in that sequence
+took 89.566 and 77.339 ms. The cold #4036/09 and #2004 holdouts
+also passed.
+
+Replacing the captured colors with their coherent one-clock
+neighbors rejects 16 substitutions in 16 newly scored compact
+visits and 144 substitutions in 140 newly scored visits of the
+stock forward scope. These replay verdicts preserve every launch
+and functional guard and fail the ROM's version-word check.
+The replay also changes PI age by one Count, substitutes either
+equal version pair and transposes the mixed versions.
 
 ## Command fetch during a 176-byte SP write
 

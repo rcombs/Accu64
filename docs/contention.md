@@ -295,15 +295,22 @@ orders and the solo readers in each color assignment. Selectors
 1 and 2 sweep adjacent DPC opening halves while sliding the PI
 offer. They repeat the shared qword at two aligned list addresses
 and retain same-row and disjoint controls. Selector 3 preserves the
-coarse calibration.
+coarse calibration. Selectors 4 and 5 move the pre-primer opening
+63 Count later in the same enabled-refresh aperture. Selectors 6
+through 9 exercise the other two Count residues at the guarded DPC
+reference in both visit orders. The PI, SP and DPC offer sites and
+instruction paths are the same for all four pairs of sweeps.
 
 An old SP word with a new DPC color orders the samples SP, PI,
 DPC. A new SP word with an old DPC color gives the reciprocal
-order. Equal versions leave reader order open. The ROM scores
-the forced orders, guards and valid versions. At PI opening
-+200 Count, it also scores the reversal between DPC issue clocks
-2731 and 2732 for both palettes and command addresses. The remaining
-closely spaced shared results stay diagnostic.
+order. Equal versions leave reader order open. The ROM scores the
+observed pair at each shared cut of the original guarded phase, at
+both command addresses and with both palettes. Both BANK openings
+qualify that grade. The other two phase profiles retain the physical
+and functional checks and report their version pairs for diagnosis.
+Default keeps the mixed reversal at PI opening +200 Count and adds
+two one-clock controls in which just one reader changes version.
+See the [phase scoring qualification](qualification/contention.md#rvo1-phase-controlled-version-checks).
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 rvo-forward.z64 4130 1
