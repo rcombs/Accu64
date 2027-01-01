@@ -203,7 +203,7 @@ static THIRD_CODE unsigned third_observe(struct queue_row *q, struct third_taps 
     *results = (struct third_taps){taps[0], taps[1], taps[2], taps[3], taps[4], taps[5], taps[6]};
     const unsigned end = queue_rsp_pc(accu_medium_queue_probe) + 4 * (accu_medium_third_end - accu_medium_third_rsp);
     if ((q->sp_status & 15u) != 3 || q->sp_pc != end || results->timeout ||
-        (q->raw_sp & (MI_SP | MI_DP)) != MI_SP || results->full_before > 1 || results->full_after > 1)
+        (q->raw_sp & (MI_SP | MI_DP)) != MI_SP)
         failure |= BAD_SP;
     return failure;
 }
@@ -265,6 +265,8 @@ static THIRD_CODE unsigned third_capture(struct queue_row *q, struct third_taps 
     third_run();
     const struct preoffer_phase *const phase = &phase_work.phase;
     unsigned failure = third_observe(q, results);
+    if (results->full_before > 1 || results->full_after > 1)
+        failure |= BAD_SP;
     if (vi[0] || (phase->line & 0x3fe) != 8 ||
         !(phase->bank_before & PREOFFER_RI_ENABLE) ||
         (phase->bank_before ^ phase->bank_after) != PREOFFER_RI_BANK ||

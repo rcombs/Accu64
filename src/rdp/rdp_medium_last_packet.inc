@@ -3,6 +3,8 @@
  * each placement comparison. The RSP Programmer's Guide, chapter 4,
  * specifies the COP0 register roles and eight-byte length granularity. */
 #define LAST_PACKET_CODE __attribute__((noipa, section(".text.accu64.after_scopes.final.74.medium_last_packet")))
+/* The post-capture grader and its tables live outside the RDP overlay window. */
+#define LAST_PACKET_SCORE __attribute__((noipa, optimize("Os"), section(".accu64_scope_score.text")))
 
 enum {
     LAST_PACKET_ID = 4142, LAST_PACKET_MAGIC = 0x4d525136, /* MRQ6 */
@@ -126,6 +128,11 @@ static LAST_PACKET_CODE unsigned last_packet_launch(struct last_packet_row *row)
 }
 
 /* START MRQ6 SCORE */
+enum {
+    PACKET_BAD_FULL_BEFORE = 1 << 7, PACKET_BAD_FULL_AFTER = 1 << 8,
+    PACKET_BAD_DRAM_BEFORE = 1 << 9, PACKET_BAD_DRAM_AFTER = 1 << 10,
+    PACKET_BAD_ROUTE_ADDRESS = 1 << 11, PACKET_BAD_ROUTE_DATA = 1 << 12,
+};
 enum { PACKET_NO_READ, PACKET_REPEAT_SECOND, PACKET_AT_SECOND, PACKET_SECOND_AT_THIRD, PACKET_AT_THIRD };
 
 struct packet_cuts { uint8_t length, dram, local; };
@@ -164,7 +171,7 @@ static unsigned last_packet_route(const struct last_packet_row *row)
     return q->slot < cuts.dram ? PACKET_SECOND_AT_THIRD : PACKET_AT_THIRD;
 }
 
-static unsigned last_packet_grade(const struct last_packet_row *row)
+static unsigned last_packet_grade_route(const struct last_packet_row *row)
 {
     const struct latch_row *const r = &row->latch;
     const struct queue_row *const q = &r->dma;
@@ -175,51 +182,53 @@ static unsigned last_packet_grade(const struct last_packet_row *row)
     unsigned failure = 0;
     if (q->sp_mem != (new_mem ? MEDIUM_THIRD_LOCAL : MEDIUM_QUEUE_LOCAL) + transfer ||
         q->sp_dram != (new_dram ? r->source : q->source[1]) + transfer)
-        failure |= BAD_SP;
+        failure |= PACKET_BAD_ROUTE_ADDRESS;
     for (int i = -1; i <= MAX_BYTES / 4; ++i) {
         uint32_t seed = i >= 0 && i < (int)row->second_bytes / 4 ? QUEUE_SEED_RAM : QUEUE_SEED_LOCAL;
         if (route == PACKET_AT_SECOND && i >= 0 && i < (int)r->bytes / 4)
             seed = THIRD_SEED_RAM;
         if (r->second_words[i + 1] != tag(seed, i))
-            failure |= BAD_PAYLOAD;
+            failure |= PACKET_BAD_ROUTE_DATA;
     }
     for (int i = -1; i <= LATCH_MAX_BYTES / 4; ++i) {
         uint32_t seed = THIRD_SEED_LOCAL;
         if (new_mem && i >= 0 && i < (int)r->bytes / 4)
             seed = new_dram ? THIRD_SEED_RAM : QUEUE_SEED_RAM;
         if (r->third_words[i + 1] != tag(seed, i))
-            failure |= BAD_PAYLOAD;
+            failure |= PACKET_BAD_ROUTE_DATA;
     }
+    return failure;
+}
 
-    /* Score the independent register and DMEM samples at the routing cut.
-       Outside these windows, the samples still identify observed progress. */
+static unsigned last_packet_grade_word(const struct last_packet_row *row)
+{
+    const struct latch_row *const r = &row->latch;
+    const struct queue_row *const q = &r->dma;
     const bool long_first = q->first_bytes == MAX_BYTES;
     const bool in_page = row->source_case == PACKET_SAME_PAGE;
     const unsigned first_split = long_first && !in_page ? 28 : 11;
-    const uint32_t final_parcel = q->source[0] + last_packet_offset(q->source[0], q->first_bytes);
     const uint32_t old = tag(SEED_LOCAL, row->word);
-    const bool offer = q->kind == LATCH_OFFER;
-    if (offer && q->slot >= first_split && q->slot <= first_split + 2) {
+    if (q->kind != LATCH_OFFER)
+        return 0;
+    if (q->slot >= first_split && q->slot <= first_split + 2) {
         const bool already_public = in_page && !long_first;
-        const uint32_t before = already_public ? q->source[1] : final_parcel;
-        const uint32_t after = q->source[1] + (already_public ? 128 : 0);
-        if (r->taps.full_before != !already_public || r->taps.full_after != 1 ||
-            r->taps.dram_before != before || r->taps.dram_after != after)
-            failure |= BAD_SP;
         if (!already_public || row->word == q->first_bytes / 4 - 1) {
             const uint32_t after_word = already_public ? tag(SEED_RAM, row->word) : old;
             if (r->taps.tail_before != old || r->taps.tail_after != after_word)
-                failure |= BAD_WORD;
+                return BAD_WORD;
         }
     }
-    if (offer && !row->strobes && long_first && !in_page && q->slot == 36) {
-        if (r->taps.full_before || r->taps.full_after ||
-            r->taps.dram_before != q->source[1] || r->taps.dram_after != r->source)
-            failure |= BAD_SP;
-        if (row->word == q->first_bytes / 4 - 1 && r->taps.tail_before != old)
-            failure |= BAD_WORD;
-    }
-    return failure;
+    if (!row->strobes && long_first && !in_page && q->slot == 36 &&
+        row->word == q->first_bytes / 4 - 1 && r->taps.tail_before != old)
+        return BAD_WORD;
+    return 0;
+}
+
+#include "rdp_medium_last_packet_progress.inc"
+
+static LAST_PACKET_SCORE unsigned last_packet_grade(const struct last_packet_row *row)
+{
+    return last_packet_grade_route(row) | last_packet_grade_word(row) | last_packet_grade_progress(row);
 }
 /* END MRQ6 SCORE */
 
@@ -316,7 +325,7 @@ static LAST_PACKET_CODE void last_packet_release(struct accu_result *result)
     const unsigned count = last_packet_schedule(rows, scope);
     const size_t bytes = sizeof report + count * sizeof *rows;
     report.magic = LAST_PACKET_MAGIC;
-    report.version = 6;
+    report.version = 7;
     report.count = count;
     report.stride = sizeof *rows;
     if (third_phase_install(true, NULL)) {
@@ -335,8 +344,8 @@ static LAST_PACKET_CODE void last_packet_release(struct accu_result *result)
         report.flags |= BAD_SETUP;
     for (unsigned i = 0; i < report.complete; ++i) {
         struct last_packet_row *const r = &rows[reverse ? count - i - 1 : i];
-        if (!r->latch.dma.flags)
-            r->latch.dma.flags = last_packet_grade(r);
+        if (!(r->latch.dma.flags & (BAD_SETUP | BAD_APERTURE)))
+            r->latch.dma.flags |= last_packet_grade(r);
         report.flags |= r->latch.dma.flags;
     }
     data_cache_hit_writeback(&report, bytes);

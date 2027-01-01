@@ -174,9 +174,7 @@ static LATCH_CODE unsigned latch_observe(struct latch_row *r, unsigned second_by
 {
     struct queue_row *const q = &r->dma;
     unsigned failure = third_observe(q, &r->taps);
-    if (!latch_cursor(r, second_bytes, r->taps.dram_before) ||
-        !latch_cursor(r, second_bytes, r->taps.dram_after) ||
-        !latch_cursor(r, second_bytes, q->sp_dram) || (q->sp_mem & 7u) ||
+    if (!latch_cursor(r, second_bytes, q->sp_dram) || (q->sp_mem & 7u) ||
         (q->sp_mem - MEDIUM_LOCAL > q->first_bytes && q->sp_mem - MEDIUM_QUEUE_LOCAL > second_bytes &&
          q->sp_mem - MEDIUM_THIRD_LOCAL > LATCH_MAX_BYTES))
         failure |= BAD_SP;
@@ -198,6 +196,9 @@ static LATCH_CODE unsigned latch_finish(struct latch_row *r, unsigned second_byt
 {
     struct queue_row *const q = &r->dma;
     unsigned failure = latch_observe(r, second_bytes, q->first_bytes / 4 - 1);
+    if (r->taps.full_before > 1 || r->taps.full_after > 1 ||
+        !latch_cursor(r, second_bytes, r->taps.dram_before) || !latch_cursor(r, second_bytes, r->taps.dram_after))
+        failure |= BAD_SP;
     unsigned at_second, at_third;
     failure |= latch_words(r, second_bytes, true, &at_second);
     failure |= latch_words(r, second_bytes, false, &at_third);
