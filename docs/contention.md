@@ -2086,6 +2086,59 @@ python3 -B tools/scope_mailbox.py select accu64.z64 dvc1.z64 4139 3
 python3 -B tools/check_dp_local_vi_return.py mailbox.bin --check
 ```
 
+#### Quiet RSP release and the VI reply window
+
+**#4141** (QSL1) starts from an empty DPC range and halted RSP with
+interrupt-on-BREAK enabled. It reuses DVC1's cached clear-HALT and
+single VI_V_INTR load sites. An RSP RD_LEN, a single mapped END or an
+annulled offer occupies slot 20, 21 or 22 relative to DVC1's offer
+site. Separate visits annul the CPU load and sample the RSP DMEM word
+or DPC_CURRENT. A BREAK-only image places the stop in the corresponding
+slot with a NOP prefix. Its one CPU Cause sample uses the same gated
+opening in place of the load.
+
+The parked DPC sampler supplies a Count origin for the clear-HALT
+gate. A Count triplet verifies the realized CPU half and residue at
+the release stamp, two CPU clocks before the SP_STATUS store. The
+following SYNC close is checked separately in Count ticks. Every
+visit brackets a fresh RI BANK rise and primes the tagged RDRAM page
+after the empty VI field and with VI stopped. The worker keeps its code
+and registers resident through the single probe and then dwells to
+let the devices retire before reading terminal state. The CPU halves
+are recovered using half-rate Count.
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+Each list is ordered by RSP slot 20, 21 and 22. Both commands give the
+same nine-opening VI window in these quiet geometries. The last column
+uses independently matched BREAK-only visits. Both columns use CPU
+clocks from the release stamp.
+
+| Release residue | First delayed VI opening | First pending BREAK Cause opening |
+| ---: | --- | --- |
+| 0 | 189 / 190 / 192 | 202 / 204 / 205 |
+| 1 | 188 / 189 / 191 | 201 / 203 / 204 |
+| 2 | 188 / 190 / 191 | 202 / 203 / 205 |
+
+When the first opening plus the release residue is 1 modulo 3, the
+VI additions are `3, 3, 3, 3, 3, 5, 3, 3, 2` CPU clocks. The other
+measured windows add `3, 3, 3, 3, 4, 4, 3, 1, 1`. The local DMEM
+word first changes 17 RSP slots after RD_LEN, and CURRENT first
+changes 16 slots after END, at every sampled release residue. The
+independent BREAK and local cuts constrain the launch-relative
+timeline. Internal HALT delivery and command acceptance remain
+unresolved between these observations.
+
+Default brackets all nine launch and slot combinations, including
+nulls on both sides of each VI window, both peak coordinates, the
+local data changes and the first pending Cause. Parameters 1/2, 3/4
+and 5/6 sweep each release residue in both orders. Parameter 7
+reverses Default.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 qsl1.z64 4141 5
+python3 -B tools/check_sp_quiet_launch_vi.py mailbox.bin --check
+```
+
 #### SP_STATUS sampling versus the CPU reply
 
 PSS1 (#2688) uses the PSC1 incoming 8-byte transfer, original CPU
