@@ -2471,6 +2471,45 @@ python3 -B tools/scope_mailbox.py select accu64.z64 csc1-reverse.z64 4039 2
 python3 -B tools/check_rdram_cpu_sp_calibrated.py --check mailbox.bin
 ```
 
+### CPU load around a queued SP DMA follower
+
+LCC1 (#4126) uses the fixed cached RGC1 CPU sampler to issue a
+single uncached load to the first word of an incoming SP DMA
+follower. The resident RSP offers the incumbent at slot 64 and
+the follower at slot 74. The DMA payloads use distinct guarded
+words on the same primed RDRAM page. The CPU completes the RSP
+release write before starting down the cached runway. The sampler
+uses the guarded DPC Count origin, a rising RI BANK bracket and a
+stopped VI after an empty field.
+
+The CPU starts on the same instruction at adjacent CPU clocks.
+The load value identifies the old or follower word. The Count
+stamps independently measure the delay before the value returns.
+The four arms park both transfers, offer only the incumbent,
+offer only the follower, or offer both. Independent visits
+read the incumbent's last local word, the follower's first word,
+DMA_FULL or DMA_BUSY with one RSP instruction. These visits retain
+the programmed RSP slot and the terminal BREAK interrupt bracket.
+The decoder reports conservative sample intervals in half master
+ticks. CPU issue is separated from eligibility and the visible
+tags and queue state do not expose a grant or its clock edge.
+
+The standard CPU sweep uses 128- and 144-byte incumbents and
+reserves 136 bytes as a held-out release shift. Additional
+parameters extend the follower payload or delay its offer with
+the same incumbent. Each pair can run in forward and reverse
+order. The Default path scores the observed tag transitions for
+the 128- and 144-byte incumbents, the stable return intervals,
+and selected independent FULL and follower-word observations.
+The raw packet retains the transitional returns and conservative
+local sample intervals for comparison.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 lcc1-forward.z64 4126 1
+python3 -B tools/scope_mailbox.py select accu64.z64 lcc1-reverse.z64 4126 2
+python3 -B tools/decode_sp_late_contender.py --check mailbox.bin
+```
+
 ## Three-client readiness and mapped-train deferral
 
 RTC1 (#4036) retains the INC2 mapped incumbent at `0x1d1080`,
