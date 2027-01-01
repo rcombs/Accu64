@@ -1838,6 +1838,7 @@
     {"id": 4115, "name": "cpu.sp-gap-row-release (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4116, "name": "cpu.sp-gap-queued-successor (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4117, "name": "cpu.sp-gap-short-packet-return (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4118, "name": "cpu.sp-gap-issue-floor (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4119, "name": "cpu.sp-gap-continuation-read-window (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
