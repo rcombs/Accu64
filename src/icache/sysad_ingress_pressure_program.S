@@ -13,6 +13,7 @@
     .globl accu_spp_peer_setup, accu_spp_peer_setup_end, accu_spp_peer_load
     .globl accu_sig_gate_setup, accu_sig_gate, accu_sig_prime, accu_sig_prime_end
     .globl accu_sip_ram_prime_gate
+    .globl accu_sip_ri_age
 
     .macro sip_ram_prime
     lw      $t0,SIG_PRIME_WORD($s0)
@@ -64,6 +65,7 @@ accu_spp_peer_setup_end:
     sw      $t7,SIP_BANK+4($s0)
     lw      $t4,16($t9)
     sw      $t4,SIP_BANK+8($s0)
+accu_sip_ri_age:
     addiu   $t7,$t7,SIP_RI_AGE
 2:  mfc0    $t0,$9
     subu    $t0,$t0,$t7
@@ -296,3 +298,52 @@ accu_grt_ops:
     lw      $v0,16($a0)
     lw      $v0,4($s3)
     lw      $v0,12($v1)
+
+    .globl accu_grr_prime, accu_grr_dirty, accu_grr_prime_end
+/* VR4300 UM §5.4.8 and Figure 5-18. The tag establishes identity
+   and validity. Independent uncached words establish publication. */
+accu_grr_prime:
+    lui     $t0,0x801b           /* Patched cached address, same slots. */
+    ori     $t0,$t0,0x0a10
+    lui     $t1,0x2000
+    or      $t1,$t0,$t1
+    lui     $t2,GRR_DIRTY_HI
+    lw      $zero,SIG_PRIME_LO($s0)
+    lw      $zero,GRR_TAG_BEFORE($s0)
+    lw      $t4,0($t0)
+accu_grr_dirty:
+    sw      $t2,4($t0)           /* NOP in the clean arms. */
+    mfc0    $t7,$28
+    mfc0    $t8,$29
+    nop
+    nop
+    cache   0x05,0($t0)
+    nop
+    nop
+    nop
+    mfc0    $t5,$28
+    mfc0    $v1,$9
+    lw      $t3,4($t1)           /* Old backing word even in dirty arm. */
+    or      $t3,$t3,$zero
+    cache   0x19,0($t0)
+    sync
+    mfc0    $v0,$9
+    cache   0x05,0($t0)
+    nop
+    nop
+    nop
+    mfc0    $t6,$28
+    mtc0    $t7,$28
+    mtc0    $t8,$29
+    sw      $v1,SIG_PRIME_LO($s0)
+    sw      $v0,SIG_PRIME_HI($s0)
+    sw      $t3,SIG_PRIME_WORD($s0)
+    sw      $t5,GRR_TAG_BEFORE($s0)
+    sw      $t6,GRR_TAG_AFTER($s0)
+    sw      $t4,GRR_CACHED($s0)
+    addiu   $v0,$v0,24
+1:  mfc0    $t0,$9
+    subu    $t0,$t0,$v0
+    bltz    $t0,1b
+     nop
+accu_grr_prime_end:

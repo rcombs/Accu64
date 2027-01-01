@@ -6,18 +6,23 @@ enum grt_receiver { GRT_SP, GRT_MI, GRT_VI, GRT_RECEIVERS };
 
 extern const uint32_t accu_grt_ops[];
 
-static void grt_install(bool dma, unsigned receiver, unsigned bytes)
+static void grt_init_image(uint32_t *image, bool dma, unsigned receiver, unsigned bytes)
 {
-    uint32_t image[ACCU_grant_release_code_BYTES / 4];
     sig_init_image(image, dma, bytes);
-    sig_patch_prime(image, NULL, 0);
     image[accu_sdp_last_data - accu_sip_start] = accu_grt_ops[0];
     uint32_t *const slots = image + (accu_sip_first - accu_sip_start);
     slots[0] = accu_sdp_ops[2];
     slots[1] = accu_sdp_ops[4];
     slots[2] = accu_grt_ops[receiver + 1];
     slots[3] = accu_sip_ops[9];
-    install_cut(image, slots + 4, bytes);
+}
+
+static void grt_install(bool dma, unsigned receiver, unsigned bytes)
+{
+    uint32_t image[ACCU_grant_release_code_BYTES / 4];
+    grt_init_image(image, dma, receiver, bytes);
+    sig_patch_prime(image, NULL, 0);
+    install_cut(image, image + (accu_sip_first - accu_sip_start) + 4, bytes);
 }
 
 struct grt_packet {
@@ -71,9 +76,9 @@ static bool grt_sp_busy(const struct sdp_sample *s)
     return s->lead < 40u - (s->phase % 3 == 1);
 }
 
-static int grt_clock(const struct sdp_sample *s)
+static int grt_clock(const struct sdp_sample *s, unsigned placement)
 {
-    const struct grt_clock_family *const family = &grt_clocks[s->accepted][s->form == GRT_MI];
+    const struct grt_clock_family *const family = &grt_clocks[placement][s->form == GRT_MI];
     const unsigned residue = s->phase % 3;
     if (s->lead == SDP_NO_DMA || s->lead == SIP_LEAD)
         return family->quiet[residue];
@@ -120,7 +125,7 @@ static void grt_score(struct accu_result *result, struct grt_packet *p)
         return;
     for (unsigned i = 0; i < p->count; ++i) {
         const struct sdp_sample *const s = &p->rows[i].post.sample;
-        const int expected = grt_clock(s);
+        const int expected = grt_clock(s, s->accepted);
         if (s->lead == SDP_NO_DMA || s->lead == SIP_LEAD) {
             accu_timing_check(result, s->clocks, expected, expected);
         } else {

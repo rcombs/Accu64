@@ -30,6 +30,10 @@
 #define AOW_BITS       32
 #define AOW_STRIDE     4
 #define SIG_PRIME      0xa01b0a10
+#define GRR_TAG_BEFORE 96
+#define GRR_TAG_AFTER  100
+#define GRR_CACHED     104
+#define GRR_DIRTY_HI   0x5a51
 
 #define SIP_DMEM       0xa4000a00
 #define SIP_RAM        0xa01b0a00

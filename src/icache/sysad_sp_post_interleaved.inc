@@ -75,11 +75,12 @@ static void sig_init_image(uint32_t *image, bool dma, unsigned bytes)
     memcpy(setup, accu_spp_peer_load, 2 * sizeof *setup);
 }
 
-static void sig_patch_prime(uint32_t *image, const uint32_t *prefix, unsigned prefix_words)
+static void sig_patch_prelude(uint32_t *image, const uint32_t *prefix, unsigned prefix_words,
+                              bool append_prime)
 {
     uint32_t *const slots = image + (accu_sip_first - accu_sip_start);
     uint32_t *const helper = slots + SIG_HELPER_SLOT;
-    const unsigned prime_words = accu_sig_prime_end - accu_sig_prime;
+    const unsigned prime_words = append_prime ? accu_sig_prime_end - accu_sig_prime : 0;
     if (prefix_words)
         memcpy(helper, prefix, 4 * prefix_words);
     memcpy(helper + prefix_words, accu_sig_prime, 4 * prime_words);
@@ -91,6 +92,11 @@ static void sig_patch_prime(uint32_t *image, const uint32_t *prefix, unsigned pr
     gate[0] = sig_jump(pc(accu_sip_first) + 4 * SIG_HELPER_SLOT);
     for (unsigned i = 1; i < gate_words; ++i)
         gate[i] = 0;
+}
+
+static void sig_patch_prime(uint32_t *image, const uint32_t *prefix, unsigned prefix_words)
+{
+    sig_patch_prelude(image, prefix, prefix_words, true);
 }
 
 static void sig_install_train(bool dma, bool reverse_banks, enum sig_peer peer,
@@ -201,8 +207,8 @@ struct sig_fixture {
     unsigned origin, halted, source, length;
 };
 
-static void sig_acquire(struct sig_row *r, const struct sig_fixture *fixture,
-                        unsigned lead, unsigned f, unsigned phase, enum sig_peer peer)
+static void sig_acquire_cut(struct sig_row *r, const struct sig_fixture *fixture,
+                            unsigned lead, unsigned f, unsigned phase, enum sig_peer peer, bool primed)
 {
     const bool dma = lead != SDP_NO_DMA;
     const unsigned runway = dma ? lead : 0;
@@ -225,10 +231,16 @@ static void sig_acquire(struct sig_row *r, const struct sig_fixture *fixture,
     s->end_dram = sp[1];
     if (!(s->end_status & DMA_FLAGS))
         s->bank[3] = *ri;
-    sig_check_open(r, fixture->origin, peer >= SIG_SAME);
+    sig_check_open(r, fixture->origin, primed);
     if (s->end_status != fixture->halted || s->end_mem != (dma ? DMA_DEST + fixture->length : begin_mem) ||
         s->end_dram != (dma ? fixture->source + fixture->length : begin_dram))
         s->flags |= BAD_DMA;
+}
+
+static void sig_acquire(struct sig_row *r, const struct sig_fixture *fixture,
+                        unsigned lead, unsigned f, unsigned phase, enum sig_peer peer)
+{
+    sig_acquire_cut(r, fixture, lead, f, phase, peer, peer >= SIG_SAME);
 }
 
 static void sig_visit(struct sig_packet *p, unsigned lead, unsigned f, unsigned phase)
