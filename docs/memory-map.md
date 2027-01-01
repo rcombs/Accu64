@@ -1881,6 +1881,41 @@ python3 -B tools/check_cart_fetch_cursor.py --check --json mailbox.bin
 
 [Original-console qualification](qualification/timing-state.md#pfc1-pi-cursor-during-cartridge-opcode-fetch)
 
+### PBA1 cartridge word service during PI busy
+
+**#4145** issues a single posted write to the unused high PI address
+used by #1267. A warmed caller crosses the delay from the store to
+the successor across the busy interval. Its jump enters the end of a
+cached TLB page and the return delay slot executes the first word of
+the adjacent uncached cartridge page. The ROM word and the posted
+latch are both independent `ORI v0,zero,imm` instructions with
+different immediates. A fresh data LW of the same cartridge word is
+required to return one of those two encodings before the opcode arm.
+
+The matching hot and data arms use the same cached even page and
+a warmed RDRAM odd page. A separate redirect places both JR and its
+delay slot in the even page. It retains the cursor at the same
+boundary without using the cartridge word architecturally.
+The posted-write row uses the qualified SummerCart64 firmware and
+stretches Domain 1 latency and pulse width as in #1267.
+[VR4300 User's Manual §4.2](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=94)
+
+**#4146** uses the independent read-only DMA control. It transfers
+64 bytes from a disjoint cartridge page to a private guarded RDRAM
+sink, with the original Domain 1 tuple. The data, cached and redirect
+arms run with the same launch and sampling path.
+
+The guarded DPC origin sets six launch phases following a fresh
+RI BANK bracket. Count triplets surround the launch, runway and
+return. A separate hot arm observes busy and the DMA cursor without
+reading the cartridge in the aperture. The result retains the
+post-return status bracket, cursor, tag and raw MI.PI, followed by
+an independently collected settled state and payload checks.
+The test restores the TLB slot, PI cursors, PI timing and VI state.
+
+Argument 0 runs the compact controls. Arguments 1 and 2 run the
+expanded schedule in opposite cohort order.
+
 ## I-cache collision at a helper return
 
 Run ID 1513 on NTSC with `RUN 1513`. The body uses the same 96
