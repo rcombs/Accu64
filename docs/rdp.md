@@ -1137,14 +1137,18 @@ complete both orders in both SP memories and all six phases.
 
 The paired CLOCK companion uses the same eleven words in halted IMEM
 and the independent ALU lead. It reads into distinct GPRs at positions
-(1, 2), (1, 3), (2, 3), and (3, 4) after the DMEM store or OR.
-The same body with either load removed and the no-load sham give each
-pair its own controls. Both GPR results and the two outer Count triplets
+(1, 2), (1, 3), (2, 3), (2, 4), and (3, 4) after the DMEM store or OR.
+For (2, 4), the intervening word at position 3 is either a NOP or
+`MFC0 Count` to a register the cached return overwrites. The pair,
+each single load, and the no-load sham have both forms.
+Both GPR results and the two outer Count triplets
 survive the return. The cached references project each CLOCK edge
 independently from the measured opening. The decoder also reports the
 second projection minus its single-load control and the measured cost
-of the earlier load. The body contains no Count taps or consumers of
-the CLOCK results. [VR4300 User's Manual, §§4.6.5 and 6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+of the earlier load. The ROM checks the exact duration, both projections,
+and their separation. The body leaves the CLOCK results in their
+destination registers until it returns.
+[VR4300 User's Manual, §§4.6.5 and 6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
 
 Default runs the paired matrix once at all six phases. Select
 `00000003` or `00000004` to run both orders, starting forward or
