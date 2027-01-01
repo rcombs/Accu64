@@ -3258,6 +3258,49 @@ python3 -B tools/scope_mailbox.py select accu64.z64 grt1.z64 4113 3
 python3 -B tools/decode_sp_gap_followup.py --check mailbox.bin
 ```
 
+### Row preparation before the ordered third-slot return
+
+GRR1 (#4115) fixes the GRT1 gap store at physical `0x1b0a00`.
+The 320-byte incoming SP DMA, the A store and the dependent
+SP_STATUS, MI_INTR and stopped-VI read visitors keep their original
+issue slots. Before the offer, a separate cached prelude reads a
+primer at `0x1b0a10`, `0x1b1210` or `0x201a10`. The last address
+supplies the remote control. The test records placement without
+assigning addresses to RDRAM devices.
+
+The clean and dirty conflict visits share `0x1b1210`. Only the dirty
+arm changes the neighboring cached word at `0x1b1214`. The sampler
+verifies the old backing word before Hit Writeback, then runs SYNC
+and a register-only dwell before the phase gate. It records the
+physical D-cache tag on both sides of writeback. The final backing
+read checks the new sacrificial word and all three neighbors.
+The tag establishes cache identity and validity. The old and new
+backing witnesses establish the dirty publication separately.
+See the [VR4300 User's Manual, §5.4.8 and Figure 5-18](https://hack64.net/docs/VR43XX.pdf).
+
+Selectors 1 and 2 sweep the four primers in reciprocal order.
+Default covers the first three primers, the three main active
+regimes, lead 39, and the no-DMA and settled references. Each cut
+retains all six DPC-origin opening phases. The ROM checks the
+independent SP BUSY sample, every dependent return word, the A-only
+post map, the RAM sink and the DMA data. It grades exact closing
+clocks when the independent read/writeback primer bracket has its
+ordinary duration, up to 21 Count for clean and 24 for dirty. Some
+receiver and lead groups also repeat with the longer primer and
+keep their exact grades in that class.
+
+In that scored subset, the dirty conflicting page adds three CPU
+clocks over the clean conflicting page during both quiet and active
+service. The clean different-page contrast still changes sign and
+size with the receiver and active regime. The order-dependent longer-primer
+returns and the remote control retain their clocks and enforce the
+exact functional and setup checks.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 grr1.z64 4115 1
+python3 -B tools/decode_sp_gap_row_release.py forward/mailbox.bin
+```
+
 ### Which SP write survives a DMA overlap
 
 **SDP1 #4103** uses SIP1's cached offer and 320-byte DMA into
