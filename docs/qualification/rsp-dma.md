@@ -6518,7 +6518,7 @@ identities, initial guard control and BANK diagnostic are retained in
 
 ## SRA1 isolated SP length and data visibility
 
-SRA1 #4123 passed the 216-visit compact Default scope and all
+SRA1 #4123 originally passed a 216-visit compact scope and all
 666 visits in each of eight reciprocal scopes on original
 NTSC Expansion Pak hardware booted directly through SummerCart64.
 Both #2856 SRP1 holdouts passed their 624 visits and the current
@@ -6548,3 +6548,37 @@ both fail the separate compact sentinels. The readback windows
 leave the exact RI grant and local acceptance instants unresolved.
 
 [Scoped ROMs, raw packets, signed pairs and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-rdlen-interior-acceptance-841dd881a3d8-scoped/README.md>)
+
+### SRA1 Default dispatch budget
+
+The 216-visit row took 1,849.081 ms in the [integrated preflight](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-rdlen-interior-acceptance-5cb1b0b1-budget/README.md>).
+A separate original-console profiling capture spent 18.979 ms in
+setup, 151.359 ms sampling and 1,802.551 ms fitting the independent
+BANK and cutoff constraints. The revised profiling build spent
+18.976 ms in setup, 98.545 ms sampling, and 19.597 ms in the fit.
+
+The revised Default row completes 141 visits. Three independent
+cold menu dispatches passed in 184.903, 185.012 and 181.522 ms.
+It retains the 120 independent BANK observations and the original
+training and holdout assignment for those observations. The quiet
+slot-21 length and cursor show advancement while the independent
+BUSY and DMEM reads still see the held values. At slot 24 BUSY
+has cleared and DMEM holds the published word. The dry two-read
+marker remains an exact control at each launch phase.
+
+The fitter decodes the raw constraints once and intersects their
+affine bounds in separate training and holdout arrays. The same
+surviving clock and cutoff rates project the same trained epoch
+intervals. Replay of the archived SRA1 and SRP1 witnesses preserves
+the exact model counts and projected brackets, including across
+Count rollover. Invalid held BANK and held cutoff inputs fail
+their respective checks independently.
+
+All eight expanded selectors passed their unchanged 666-visit
+schedules. The 180-visit #2856 Default and both 624-visit SRP1
+holdouts matched their archived terminal checks. Replaying the
+final SRA1 and SRP1 packets also matches the previous fitter
+exactly. The archived comparisons retain raw changes near
+unresolved edges separately from the exact verdicts.
+
+[Dispatch measurements, scoped ROMs and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-rdlen-interior-acceptance-budget-838f3c7a4391-scoped/README.md>)
