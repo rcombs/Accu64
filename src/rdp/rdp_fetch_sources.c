@@ -408,7 +408,7 @@ static void run_fetch_sources(struct accu_result *result, bool progression)
     const uint32_t start = TICKS_READ();
     memset(p, 0, offsetof(struct packet, rows));
     p->magic = progression ? PROGRESS_MAGIC : MAGIC;
-    p->version = pair ? 2 : compact ? 3 : 1;
+    p->version = pair ? 4 : compact ? 5 : 1;
     p->argument = argument;
     p->expected = pair ? CLOCK_PAIR_ROWS : compact ? COMPACT_ROWS + CLOCK_PAIR_CELLS : progression ? PROGRESS_ROWS : ROWS;
     p->stride = sizeof *p->rows;

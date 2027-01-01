@@ -1,12 +1,21 @@
 /* Reuse the SPC1 IMEM body and the two same-PC cached references.
    The CLOCK reads write distinct GPRs with no immediate use, excluding
    the register dependency in VR4300 UM §4.6.5. */
-enum { CLOCK_PAIR_CASES = 9, CLOCK_PAIR_CELLS = PHASES * 2 * CLOCK_PAIR_CASES,
+enum { CLOCK_PAIR_NOP_GAP = 9, CLOCK_PAIR_COUNT_SHAM, CLOCK_PAIR_COUNT_FIRST,
+       CLOCK_PAIR_COUNT_SECOND, CLOCK_PAIR_COUNT_GAP, CLOCK_PAIR_CASES,
+       CLOCK_PAIR_CELLS = PHASES * 2 * CLOCK_PAIR_CASES,
        CLOCK_PAIR_ROWS = VISITS * CLOCK_PAIR_CELLS };
 
 static const uint8_t clock_pair_slots[CLOCK_PAIR_CASES][2] = {
     {0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}, {1, 2}, {1, 3}, {2, 3}, {3, 4},
+    [CLOCK_PAIR_NOP_GAP] = {2, 4},
+    [CLOCK_PAIR_COUNT_SHAM] = {0, 0},
+    [CLOCK_PAIR_COUNT_FIRST] = {2, 0},
+    [CLOCK_PAIR_COUNT_SECOND] = {4, 0},
+    [CLOCK_PAIR_COUNT_GAP] = {2, 4},
 };
+
+extern const uint32_t dfs_gap_count[];
 
 _Static_assert(CLOCK_PAIR_ROWS <= (unsigned)PROGRESS_ROWS && COMPACT_ROWS + CLOCK_PAIR_CELLS <= PROGRESS_ROWS,
                "Paired CLOCK visits fit the existing SPC1 mailbox");
@@ -46,12 +55,15 @@ static void collect_clock_pairs(struct packet *p, unsigned visits)
         for (unsigned i = 0; i < CLOCK_PAIR_CELLS; ++i) {
             const unsigned cell = reverse ? CLOCK_PAIR_CELLS - 1 - i : i;
             const unsigned arm = cell % (2 * CLOCK_PAIR_CASES);
-            const uint8_t *const slots = clock_pair_slots[arm % CLOCK_PAIR_CASES];
+            const unsigned probe = arm % CLOCK_PAIR_CASES;
+            const uint8_t *const slots = clock_pair_slots[probe];
             const bool store = arm >= CLOCK_PAIR_CASES;
             struct row *const r = &p->rows[p->complete++];
             *r = (struct row){.visit = visit, .path = IMEM, .phase = cell / (2 * CLOCK_PAIR_CASES), .arm = arm};
             uint32_t body[BODY_WORDS];
             progression_body(body, store * PROGRESS_PROBES + slots[0]);
+            if (probe >= CLOCK_PAIR_COUNT_SHAM)
+                body[1 + 3] = *dfs_gap_count;
             if (slots[1])
                 body[1 + slots[1]] = *dce_clock1;
             measure(r, p, body);
@@ -94,20 +106,27 @@ static void score_clock_pairs(struct accu_result *result, struct packet *p, unsi
         if (slots[0])
             exact_time(result, r, projection(r, 0), clock_pair_single_projection(store, r->phase, slots[0]));
         if (slots[1]) {
-            /* Both projections carry the first slot's store shift.
-               OR pairs move the later single edge by 21 CPU clocks.
-               For (1,2) and (2,3), the common shift differs by one
-               DPC tick from adding the first load's elapsed cost to
-               the later single-load projection. */
-            const int shift = store ? progression_clock_shift[slots[0] - 1] : 0;
+            /* The (2,4) second edge has the slot-four single's store
+               shift with either intervening word. The earlier pairs
+               carry their first slot's shift into the second load. */
+            const bool gap = arm == CLOCK_PAIR_NOP_GAP || arm == CLOCK_PAIR_COUNT_GAP;
+            const unsigned shift_slot = gap ? slots[1] : slots[0];
+            const int shift = store ? progression_clock_shift[shift_slot - 1] : 0;
             const int later_projection = clock_pair_single_projection(false, r->phase, slots[1]) + 42 + shift;
             exact_time(result, r, projection(r, 1), later_projection);
+            const int first_projection = clock_pair_single_projection(store, r->phase, slots[0]);
+            exact_time(result, r, 3 * pair_ticks(r), later_projection - first_projection);
 
             const bool reverse = (r->visit != 0) != (p->argument == PAIR_REVERSE);
             const int step = reverse ? -1 : 1;
-            const struct row *const sham = r - step * (int)arm;
-            const struct row *const one = r + step * ((int)slots[0] - (int)arm);
-            const struct row *const two = r + step * ((int)slots[1] - (int)arm);
+            const bool count = arm == CLOCK_PAIR_COUNT_GAP;
+            const int sham_arm = count ? CLOCK_PAIR_COUNT_SHAM : 0;
+            const int first_arm = count ? CLOCK_PAIR_COUNT_FIRST : slots[0];
+            const int second_arm = count ? CLOCK_PAIR_COUNT_SECOND : slots[1];
+            const struct row *const start = r - step * (int)arm;
+            const struct row *const sham = start + step * sham_arm;
+            const struct row *const one = start + step * first_arm;
+            const struct row *const two = start + step * second_arm;
             if (!clock_pair_bank_matched(r, sham) || !clock_pair_bank_matched(r, one) ||
                 !clock_pair_bank_matched(r, two)) {
                 r->flags |= BAD_BANK;

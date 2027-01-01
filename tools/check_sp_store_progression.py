@@ -15,6 +15,8 @@ ROW = Struct(">42I")
 FULL_PROBES = tuple(range(11))
 COMPACT_PROBES = (0, 1, 2, 5, 6, 7, 10)
 PAIR_SLOTS = ((0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (1, 2), (1, 3), (2, 3), (3, 4))
+GAP_SLOTS = PAIR_SLOTS + ((2, 4), (0, 0), (2, 0), (4, 0), (2, 4))
+COUNT_SHAM = len(PAIR_SLOTS) + 1
 
 
 def decode(raw):
@@ -24,15 +26,16 @@ def decode(raw):
     if len(raw) < HEADER.size:
         raise ValueError("Truncated SPC1 header")
     magic, version, argument, planned, complete, flags, stride, origin, *setup = HEADER.unpack_from(raw)
-    if version == 2:
+    if version in (2, 4):
         return decode_pairs(raw, mailbox)
-    paired_default = version == 3
+    paired_default = version in (3, 5)
     probes = FULL_PROBES if argument or planned == 1056 else COMPACT_PROBES
     arms = 4 * len(probes)
     cells = 2 * 6 * arms
-    pair_cells = 12 * len(PAIR_SLOTS)
+    pair_slots = GAP_SLOTS if version == 5 else PAIR_SLOTS
+    pair_cells = 12 * len(pair_slots)
     expected = 2 * cells + (pair_cells if paired_default else 0)
-    if (magic != b"SPC1" or version not in (1, 3) or argument not in range(5) or (paired_default and argument)
+    if (magic != b"SPC1" or version not in (1, 3, 5) or argument not in range(5) or (paired_default and argument)
             or planned != expected
             or complete > planned or stride != ROW.size or len(raw) != HEADER.size + complete * stride):
         raise ValueError("Invalid SPC1 header")
@@ -89,29 +92,30 @@ def decode(raw):
                   sp=sp, status=status, vi=vi, ri=ri, seed=seed, body_words=words,
                   elapsed_count=elapsed, rows=rows)
     if paired_default:
-        result["paired_rows"] = pair_rows(raw[HEADER.size + single_count * stride:], origin, False)
+        result["paired_rows"] = pair_rows(raw[HEADER.size + single_count * stride:], origin, False, pair_slots)
     return result
 
 
 def decode_pairs(raw, mailbox):
     magic, version, argument, planned, complete, flags, stride, origin, *setup = HEADER.unpack_from(raw)
-    arms = 2 * len(PAIR_SLOTS)
+    pair_slots = GAP_SLOTS if version == 4 else PAIR_SLOTS
+    arms = 2 * len(pair_slots)
     cells = 6 * arms
-    if (magic != b"SPC1" or version != 2 or argument not in (3, 4) or planned != 2 * cells
+    if (magic != b"SPC1" or version not in (2, 4) or argument not in (3, 4) or planned != 2 * cells
             or complete > planned or stride != ROW.size or len(raw) != HEADER.size + complete * stride):
         raise ValueError("Invalid SPC1 paired CLOCK header")
     if mailbox and (mailbox["id"], mailbox["status"], mailbox["parameter"]) != (4019, 0, argument):
         raise ValueError("Incorrect SPC1 paired CLOCK mailbox selection")
     code, hot, uncached, dmem, imem, destination, sp, status, vi, ri, _, seed, words, elapsed = setup
-    rows = pair_rows(raw[HEADER.size:], origin, argument == 4)
+    rows = pair_rows(raw[HEADER.size:], origin, argument == 4, pair_slots)
     return dict(sha256=hashlib.sha256(raw).hexdigest(), version=version, argument=argument, expected=planned,
                 complete=complete, flags=flags, origin=origin, code=code,
                 entries=[hot, uncached, dmem, imem], destination=destination, sp=sp, status=status, vi=vi, ri=ri,
                 seed=seed, body_words=words, elapsed_count=elapsed, rows=rows)
 
 
-def pair_rows(raw, origin, reverse_first):
-    arms = 2 * len(PAIR_SLOTS)
+def pair_rows(raw, origin, reverse_first, pair_slots=PAIR_SLOTS):
+    arms = 2 * len(pair_slots)
     cells = 6 * arms
     rows = []
     for index, r in enumerate(ROW.iter_unpack(raw)):
@@ -121,13 +125,14 @@ def pair_rows(raw, origin, reverse_first):
         phase, arm = divmod(cell, arms)
         if r[:4] != (visit, 3, phase, arm):
             raise ValueError(f"Unexpected SPC1 paired CLOCK row {index}")
-        prefix, case = divmod(arm, len(PAIR_SLOTS))
-        slots = tuple(s for s in PAIR_SLOTS[case] if s)
+        prefix, case = divmod(arm, len(pair_slots))
+        slots = tuple(s for s in pair_slots[case] if s)
         before, after = reference(r[10:17]), reference(r[17:24])
         opened, closed = r[24:27], r[27:30]
         to_open = 2 * exact(before["open"], 2, opened, 2)
         projections = tuple(3 * ((tick - before["value"]) & CLOCK_MASK) - to_open for tick in r[34:34 + len(slots)])
         rows.append(dict(visit=visit, phase=phase, case=case, store=bool(prefix), positions=slots,
+                         intervening_count=case >= COUNT_SHAM,
                          flags=r[4], clocks=r[5], stored=r[6], guard=r[7], sp=r[8], status=r[9],
                          open=opened, close=closed, halves=(half(opened), half(closed)),
                          realized_phase=(2 * (((opened[2] - origin) & COUNT_MASK) % 3) + half(opened)) % 6,
@@ -136,17 +141,18 @@ def pair_rows(raw, origin, reverse_first):
                          clock=r[34:34 + len(slots)], projections=projections,
                          separation=(projections[1] - projections[0]) if len(slots) == 2 else None))
 
-    controls = {(r["visit"], r["phase"], r["store"], r["positions"]): r for r in rows}
-    for (visit, phase, store, positions), row in controls.items():
-        sham = controls.get((visit, phase, store, ()))
+    controls = {(r["visit"], r["phase"], r["store"], r["intervening_count"], r["positions"]): r
+                for r in rows}
+    for (visit, phase, store, count, positions), row in controls.items():
+        sham = controls.get((visit, phase, store, count, ()))
         if sham:
             row["added_clocks"] = row["clocks"] - sham["clocks"]
-        if store and (alu := controls.get((visit, phase, False, positions))):
+        if store and (alu := controls.get((visit, phase, False, count, positions))):
             row["store_added_clocks"] = row["clocks"] - alu["clocks"]
             row["store_shift"] = tuple(a - b for a, b in zip(row["projections"], alu["projections"], strict=True))
         if len(positions) != 2 or not sham:
             continue
-        first, second = (controls.get((visit, phase, store, (slot,))) for slot in positions)
+        first, second = (controls.get((visit, phase, store, count, (slot,))) for slot in positions)
         if first and second:
             first_cost = first["clocks"] - sham["clocks"]
             row["first_minus_single"] = row["projections"][0] - first["projections"][0]
