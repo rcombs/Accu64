@@ -3470,6 +3470,40 @@ two-write transition. Selectors 1/2 sweep the single reads,
 The even selector reverses each order. See the
 [qualification record](qualification/cpu.md#ifl1-sp-input-latch-release).
 
+### Reciprocal DMA destination for SP input-latch release
+
+IFX1 (#4127) keeps the IFL1 A, RAM-store and observer slots, the
+six-slot launch lead and the guarded DPC Count and RI BANK opening.
+It mirrors the 136-byte transfer from physical `0x246010` between
+DMEM `0x0400` and IMEM `0x1400`, with the RSP halted. The CPU
+still posts to either `0xa4000a00` or `0xa4001a00`, or annuls A.
+The staged local address and the inherited SP cursor are recorded
+separately. Both local DMA spans and both post neighborhoods have
+independent data and guard checks.
+
+A one-clock sweep reads SP_STATUS once per visit. The raw word gives
+separate BUSY and IO_FULL checks. Independent visits place B in the
+same observer slot and check A's survival, B at its own address or
+B substituted at A's address. The no-DMA case, the clean conflict
+and the 256-byte transfer have separate controls. In the longer
+case the warmed primer and close move outside the late tap region
+while A, the launch lead and the observer slots keep their placement.
+
+Changing the DMA destination preserves the measured BUSY and
+IO_FULL edges and the post map in the 136-byte same-page sweep.
+The DMEM post's gap is 3/3/3 slots and the IMEM post's gap is
+8/8/7 across both destinations, indexed by realized opening residue
+0/1/2. In each post arm A first survives one sampled slot after
+IO_FULL clears. These differences describe guest-visible samples.
+The observations leave the exact private port-release clock open.
+[SGI RSP Programmer’s Guide, p. 95](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=95)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ifx-forward.z64 4127 1
+python3 -B tools/scope_mailbox.py select accu64.z64 ifx-reverse.z64 4127 2
+python3 -B tools/decode_sp_latch_reciprocal.py mailbox.bin --check
+```
+
 ### The quiet issue floor after a short SP DMA
 
 SIF1 (#4118) keeps STT1's 264-byte transfer from `0x246010` to
