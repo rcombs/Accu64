@@ -36,7 +36,7 @@ static const struct {
 struct crb_key {
     uint16_t age, slot;
     int8_t half;
-    uint8_t owner, dma, command, observer, delay, reserved[2];
+    uint8_t owner, dma, command, observer, delay, owner_first, release_shift;
 };
 struct crb_row {
     struct crb_key key;
@@ -50,7 +50,7 @@ struct crb_packet {
 };
 struct crb_scope {
     unsigned id, magic, last_profile;
-    bool shift_rsp;
+    bool shift_rsp, owner_phase;
     const struct crb_owner_window *windows;
     void (*schedule)(struct crb_packet *);
     void (*report)(struct accu_result *, struct crb_packet *);
@@ -61,22 +61,25 @@ _Static_assert(sizeof(struct crb_row) == 172 && sizeof CRB_PACKET <= ACCU_probe_
 
 extern const uint32_t accu_tc_first_data[], accu_tc_start[], accu_tc_tap_half[], accu_tc_tap_data[];
 extern const uint32_t accu_tc_retire_age[], accu_tc_retire_half[], accu_tc_probe_age[];
+extern const uint32_t accu_tc_first_gate[], accu_tc_owner_gate[];
 
 static void crb_opcode(const uint32_t *site, uint32_t word)
 {
     *(volatile uint32_t *)UncachedAddr(CODE + (site - accu_tc_cpu)) = word;
 }
 
-static void crb_add(struct crb_packet *p, unsigned owner, unsigned dma, unsigned command,
-                    unsigned observer, unsigned age, int half, unsigned slot, unsigned delay)
+static struct crb_key *crb_add(struct crb_packet *p, unsigned owner, unsigned dma, unsigned command,
+                               unsigned observer, unsigned age, int half, unsigned slot, unsigned delay)
 {
     if (p->expected == CRB_CAPACITY) {
         p->flags |= BAD_SETUP;
-        return;
+        return NULL;
     }
-    p->rows[p->expected++] = (struct crb_row){
-        .key = {age, slot, half, owner, dma, command, observer, delay, {0}},
+    struct crb_row *const row = &p->rows[p->expected++];
+    *row = (struct crb_row){
+        .key = {age, slot, half, owner, dma, command, observer, delay, 0, 0},
     };
+    return &row->key;
 }
 
 static void crb_accesses(struct crb_packet *p, unsigned owner, unsigned dma, unsigned age,
@@ -247,6 +250,7 @@ static void crb_visit(const struct crb_packet *p, struct crb_row *r, const struc
     const struct crb_key *const k = &r->key;
     const struct crb_owner_window *const window = &scope->windows[k->owner];
     const uint32_t end = OWNER_LIST + window->bytes;
+    const unsigned release_age = TC_SP_RELEASE + k->release_shift;
     const uint32_t source = PAGE_A + SP_WORD;
     const bool post = k->command == CRB_POST_VI || k->command == CGR_POST_SIGNAL;
     const unsigned data = k->command == CGR_POST_SIGNAL ? SP_WSTATUS_SET_SIG2 : CRB_VI_POST;
@@ -271,10 +275,12 @@ static void crb_visit(const struct crb_packet *p, struct crb_row *r, const struc
     const uint32_t sp_before = sp[1];
     TC_LIVE = (struct tc_live){.plan = {
         .origin = p->origin, .prime = (uintptr_t)ram(PRIME), .probe = (uintptr_t)ram(PRIME),
-        .observe = address, .pi_age = window->age, .sp_age = TC_SP_RELEASE, .dp_age = CRB_FRONT,
+        .observe = address, .pi_age = window->age, .sp_age = release_age, .dp_age = CRB_FRONT,
         .tap_age = k->age, .owner_end = end,
     }};
     crb_opcode(accu_tc_tap_half, k->half ? 0x2404ffffu : *accu_tc_tap_half);
+    if (scope->owner_phase)
+        crb_opcode(accu_tc_first_gate, k->owner_first ? 0x2404ffffu : *accu_tc_first_gate);
     crb_opcode(accu_tc_tap_data, post ? 0x34020000u | data : *accu_tc_tap_data);
     crb_opcode(accu_tc_read, k->command == CRB_NOP ? 0 : post ? 0xac620000u : *accu_tc_read);
     dma_barrier();
@@ -296,9 +302,9 @@ static void crb_visit(const struct crb_packet *p, struct crb_row *r, const struc
         open - t->bank[1] > TC_BANK_AGE + 128 ||
         (t->bank[2] & (RI_ENABLE | RI_BANK)) != (RI_ENABLE | RI_BANK) ||
         t->ri_end != t->bank[2] || t->row.hi - t->bank[0] >= 2910 ||
-        t->pi.lo - open != window->age || t->sp.lo - open != TC_SP_RELEASE ||
+        t->pi.lo - open != window->age || t->sp.lo - open != release_age ||
         t->dp.lo - open != CRB_FRONT || t->cpu.lo - open != k->age ||
-        t->half_tap[0] - t->pi.lo != 2 || t->half_tap[1] - t->sp.lo != 2 ||
+        t->half_tap[0] - t->pi.lo != 2u - k->owner_first || t->half_tap[1] - t->sp.lo != 2 ||
         t->half_tap[3] - t->cpu.lo != (unsigned)(2 + k->half) ||
         t->retire.lo - open != CRB_RETIRE || t->row.lo - open != CRB_POST ||
         !t->marker.hi || t->prime_word != PRIME_TAG || t->row_word != PRIME_TAG)
@@ -373,6 +379,8 @@ static void crb_run(struct accu_result *result, const struct crb_scope *scope)
     crb_opcode(accu_tc_first_data, 0x8e030028u); /* LW v1, TC_OWNER_END(s0). */
     crb_opcode(accu_tc_pi, 0xae830004u);       /* SW v1, 4(s4), DPC_END. */
     crb_opcode(accu_tc_owner, 0);
+    if (scope->owner_phase)
+        crb_opcode(accu_tc_owner_gate, 0x00002025u); /* Clear the END half before the SP gate. */
     crb_opcode(accu_tc_start, 0);
     crb_opcode(accu_tc_dp, 0);
     crb_opcode(accu_tc_retire_age, (*accu_tc_retire_age & 0xffff0000u) | CRB_RETIRE);

@@ -14,6 +14,7 @@
     .globl \prefix\()_pi,\prefix\()_owner,\prefix\()_read
     .globl \prefix\()_first_data,\prefix\()_start,\prefix\()_tap_half,\prefix\()_tap_data
     .globl \prefix\()_retire_age,\prefix\()_retire_half,\prefix\()_probe_age
+    .globl \prefix\()_first_gate,\prefix\()_owner_gate
     .endif
 \prefix\()_cpu:
     addiu   $sp,$sp,-80
@@ -153,6 +154,7 @@
     ori     $v1,$zero,127
     addu    $t5,$t5,$s5
     bal     \prefix\()_at
+\prefix\()_first_gate:
      nop
     mfc0    $t0,$9
     nop
@@ -171,6 +173,7 @@
     addu    $t5,$t5,$s5
     addiu   $t5,$t5,-40
     bal     \prefix\()_at
+\prefix\()_owner_gate:
      nop
 \prefix\()_owner:
     sw      $v1,4($s4)           /* Enabled only in mapped predecessor controls. */

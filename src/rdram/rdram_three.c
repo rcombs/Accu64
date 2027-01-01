@@ -608,12 +608,15 @@ const struct accu_test_meta accu_meta_4128 = {.parameters = &jt_parameters};
 #include "rdram_drained_history.inc"
 
 #include "rdram_cbus_retry.inc"
+#include "rdram_dp_return_tail.inc"
 
 ACCU_TEST_TABLE(accu_rdram_three_tests) = {
     {RVP_ID, "rdram.pairwise-pi-publication", pairwise_versions, .expansion = true,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4131},
     {RVO_ID, "rdram.two-readers-around-pi-publication", two_reader_versions, .expansion = true,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4130},
+    {DRT_ID, "rcp.dpc-return-tail-sp-release", dp_return_tail, .expansion = true,
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4134},
     {ID, "rdram.three-client-deferral", three_clients, .expansion = true,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4036},
     {CRB_ID, "rcp.register-during-ri-wait (CPU clocks)", cbus_ready, .expansion = true,
