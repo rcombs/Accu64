@@ -4581,6 +4581,70 @@ though all rows completed. In the corrected capture the guarded
 profile records the pause edge with the jump flag clear. The enabled
 profile retains its original jump-to-sham overlap requirement.
 
+## Uncached ring refresh collisions
+
+[Fixture and predictions](../refresh.md#controlled-refresh-collisions-in-the-uncached-ring)
+
+A cold Default run of `32606c338` measured 1,236 Count for #1210
+against a 1,240 minimum. The phase-15 enabled-first visit took
+39,276 Count with refresh and 38,040 without. Its reciprocal
+enabled visit started at the same age from the upper BANK timestamp
+and took 39,360 Count. The shorter visit saw 38 BANK changes and
+the longer one saw 40. The fixed CPU/RCP phase controls also saw
+38 in passing pairs. The 257 RI reads in the timed path could affect
+the very service they sampled. [Separate RI-to-RAM
+controls](../refresh.md#ram-service-when-ri-traffic-suppresses-a-bank-change)
+show that a retained BANK can coincide with a quiet successor.
+The aggregate timestamps cannot identify the missed opportunities
+or establish the cause of all 84 Count.
+
+On direct NTSC Expansion Pak boots, a control with RI reads outside
+the timed blocks and H_SYNC 1023 still found 213 excess intervals
+among 8,192 paused eight-load turns. Of these, 92 cost three extra
+clocks and 98 cost six. Folding the openings at the nominal line
+period from the upper BANK bracket put all 213 between −289 and +13
+CPU clocks of a projected edge. This includes the uncertainty in
+that bracket. At H_SYNC 1535 with absolute quiet gates all 8,192
+paused turns matched. A sweep at six-clock spacing found a 66-clock
+hold at both 460 and 462 delay-loop trips and a 57-clock hold at
+both 474 and 476 trips, expressed in the final loop's three-clock
+units. The fixture centers those placements at 461 and 475. Later launches move by whole words or turns.
+
+The reciprocal launch control shifted the selected delays three
+clocks early in one order and three late in the other. A separate
+control kept those delays centered and substituted horizontal totals
+1534, 1536 and 1535 in that order. Changing the programmed period by
+one tick moves it by about 651 ppm. It exercises the timing margin
+on one console without reproducing the noise of another oscillator.
+Every sweep checked both visit orders at all 16 placements.
+
+| Control | Quiet turns in paused arms | Enabled turns at quiet cost | +57 clocks | +66 clocks |
+| --- | ---: | ---: | ---: | ---: |
+| Opposite three-clock shifts | 8,192 | 6,912 | 64 | 1,216 |
+| H_SYNC 1534 | 8,192 | 6,912 | 64 | 1,216 |
+| H_SYNC 1536 | 8,192 | 6,912 | 64 | 1,216 |
+| H_SYNC 1535 | 8,192 | 6,912 | 64 | 1,216 |
+
+The first and last enabled openings are 78 lines apart. Subtract
+the 42-clock launch change at the short-to-long boundary for mode
+zero. The resulting period estimates relative to nominal were
+−658 to −631 ppm at 1534 and +642 to +669 ppm at 1536. These are
+cross-checks on the induced shift. The ROM uses no fitted ratio.
+
+Every charge landed in its predicted turn. A negative control moved
+the predicted charge one turn earlier while preserving the sum.
+#1210 rejected the first enabled block at turn five, observing 273
+clocks against 339. The unmodified placement prediction passed the
+standalone #1210 and #1211 sweeps at 1,284 and 1,320 Count.
+
+Cold Default and same-boot warm ALL each passed 1,843 rows on the
+candidate based on `32606c338`. Both batches and the separate full
+16-placement runs gave the same exact extrema. For the standalone
+#1206 sweep the first-to-last preparation edge span grew from 334 ms
+to 832 ms. This includes intervening recovery sweeps. The raw traces,
+controls and tested ROM are archived under
+`Accu64Validation/runs/refresh-ring-1210-exact-a6f0c5501d37/`.
+
 ## RUT1 quiet turn from uncached RAM to RI
 
 Independent direct NTSC SummerCart64 boots passed #4002 selectors 0,
