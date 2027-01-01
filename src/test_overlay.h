@@ -3,7 +3,7 @@
 
 /* Leave room for the resident catalog using a whole I-cache span,
    so the overlays retain their cache indices. */
-#define ACCU_OVERLAY_BASE 0x80090000
+#define ACCU_OVERLAY_BASE 0x80094000
 #define ACCU_OVERLAY_BYTES 0x40000
 #ifndef __ASSEMBLER__
 #include "accu64.h"

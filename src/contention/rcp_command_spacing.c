@@ -792,10 +792,14 @@ const struct accu_test_meta accu_meta_2689 = {.parameters = &parameters};
 
 #include "cbus_late_contender.inc"
 
+#include "dp_local_parcel.inc"
+
 ACCU_TEST_TABLE(accu_rcp_command_spacing_tests) = {
     {ID, "rcp.sp-dp-command-spacing (CPU clocks)", test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2689},
     {LCC_ID, "sp.late-cpu-dma-contender", lcc_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4126},
+    {DLP_ID, "rcp.dp-local-parcel-release", dp_local_parcel,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4136},
     {0},
 };
