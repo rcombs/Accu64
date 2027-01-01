@@ -3167,3 +3167,29 @@ The two launch paths share the matched late intervals after
 alignment by the dry BREAK brackets. The CPU-END arms sample
 the late edges only. The brackets include marker transport time.
 [Long-train qualification](qualification/contention.md#dlk1-long-train-launch-origin)
+
+### SP clear-HALT during a DPC command train
+
+SHD1 (#4140) keeps the CPU END offer and the resident SP program fixed, with
+SP DMA disabled. It moves only the CPU clear-HALT write, one CPU clock at a
+time through the 39-clock command repeat. The expanded scopes sample both sides
+of the qword 131, 141 and 151 CURRENT transitions in both visit orders. At the
+original release, the first local samples at those qwords are slots 263, 289
+and 315. With release 48 Count later, they are slots 199, 225 and 251.
+
+The qword 131 transition stays at local slot 244 from release clocks 29 through
+31, then moves to slot 238 from clocks 32 through 37. Each of the two later
+transitions follows the same pattern at a 26-slot interval. Independent visits
+sample CP0 Cause directly on either side of the first visible SP interrupt
+from BREAK at local slot 96 or 100. Relative to a parked END, the first sampled
+interrupt moves later by 5, 5, 3, 2 and 2 CPU clocks at release clocks 32
+through 36. Moving BREAK four SP slots later moves both edges six CPU clocks
+later and preserves those differences.
+
+Ending before the successor removes the delay. Allowing one qword or ten qwords
+of the successor reproduces the full train delay. Separate local CURRENT reads
+bracket the successor's first qword. These observations constrain when the
+command train affects SP execution and leave the internal grant and transfer
+timing unresolved. Default exercises both original anchors and selected release
+phases. Select `4140/1` through `4140/6` for the expanded scopes and use
+`tools/decode_cbus_ri_ready.py` to read their retained mailbox packets.
