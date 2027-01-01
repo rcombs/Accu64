@@ -4824,6 +4824,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pdc-ram.z64 2683 0c
 python3 -B tools/check_pi_command_cut.py --check --json mailbox.bin
 ```
 
+#### SMD1 SP-memory replies during a PI drain
+
+**#4137** compares halted RSP DMEM and IMEM reads with SP_STATUS,
+stopped VI_V_INTR and MI_VERSION at the same warmed CPU load and
+dependent-use PCs. PI transfers 8, 120 or 128 tagged bytes from one
+aligned cartridge page to the same RDRAM buffer. Each length fits in
+the first PI buffer. Parked counterparts suppress WR_LEN and retain
+the launch phase and read PC. All visits use the parked PI_STATUS
+phase calibration, a rising RI BANK bracket with a same-page prime,
+and stopped video after an empty field.
+
+The first tag is visible to the separate RAM read at CPU openings
+269, 2201 and 2339, measured from the WR_LEN opening stamp. At those
+openings the RAM response takes 46, 61 and 63 clocks respectively.
+Both SP memories add three, three and two clocks at openings
+11 through 9 clocks before the first tag. They add five, three,
+three and two clocks starting at the first-tag opening. SP_STATUS
+and VI_V_INTR share the latter cluster and also add three clocks
+at each of the five preceding openings. MI_VERSION keeps its
+parked timing across these windows. The parked memory replies
+take 31 or 32 clocks through this dependent-use bracket.
+
+Separate first-word and last-word reads check publication and RAM
+return, including the previous canary. Another visit replaces the
+load with a CP0 Cause sample. The first sampled PI interrupt is at
+293, 2246 and 2385 CPU clocks for the three lengths. NOP visits
+provide the matched no-read control. Terminal PI cursors, tagged
+payload, guards, interrupt and ACK are checked independently of
+the CPU reply. These public observations leave the internal bus
+grant and arbitration interval unresolved.
+
+Default samples both reply clusters and the publication and
+interrupt edges. Parameters 1/2, 3/4 and 5/6 select the three
+lengths in reciprocal order, stepping one CPU clock per visit
+at the measured drain.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 smd1.z64 4137 5
+python3 -B tools/check_sp_memory_reply.py mailbox.bin --check
+```
+
 #### PRW1 idle cartridge ROM data loads
 
 **#2509** times a CPU `LW` at `0xb0000004` from a fixed cached RDRAM
