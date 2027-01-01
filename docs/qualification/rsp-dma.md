@@ -5685,6 +5685,39 @@ same-executable toggle comparisons.
 The addressed request SHA-256 is
 `d3ffd9f60abc5c90a5050700ee28b42718ffda71c46e34c25697a001d8744d20`.
 
+### Phase-matched word delivery cuts
+
+Two 864-visit scouts bracketed the edges in reciprocal orders,
+far before and far after the refresh crossing. The DPC-referenced
+opening covered all six CPU/RCP phases for both BANK directions.
+Every phase gave the same adjacent old and new slots.
+
+| Length | Byte 0 | Byte 64 | Byte 120 | Byte 128 | Byte 192 | Byte 248 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 128 bytes | 15→16 | 23→24 | 29→30 | | | |
+| 256 bytes | 15→16 | 23→24 | 29→30 | 34→35 | 42→43 | 48→49 |
+
+The 184-visit compact profile and both 1,164-visit extended
+profiles passed on the original console. The compact profile
+scores the byte-120, byte-128 and byte-248 cuts and the independent
+head and tail observations at slot 42. Both extended profiles
+also score the first and middle beats. Unselected compact Default
+passed in 195.527 ms from USB dispatch to test end. Both warm
+compact runs passed in 170.288–170.720 ms, with the BANK, SOP1
+and earlier SP DMA holdouts passing in the same boot.
+The far controls record
+the DPC origin and their verified release phase. The crossing
+visits retain the previous fixed checks and record uncertain
+edges for diagnosis. These are local DMEM visibility slots.
+
+Replaying the ROM scorer on altered hardware packets rejected
+20 visits with the m1079 word timing, 24 with m1087, and eight
+with a1082 in each profile. Terminal fields remained valid.
+All profiles reject a common release slot for bytes 128 and 248.
+The extended profiles also reject holding the earlier beats
+until their packet tail is visible. The request SHA-256 is
+`09f538a38990fe80acc507cbd96755cb9e9ca055ae1574c3491905bafbaf4cfe`.
+
 ## SWS1 CPU word service at the 4 MiB crossing
 
 The two ROM-direct NTSC SummerCart64 Expansion Pak scopes for
