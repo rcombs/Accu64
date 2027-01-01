@@ -3,10 +3,11 @@
 /* CPU-fetched IMEM caller and leaf with a halted RSP. Keep the caller,
    leaf and payload addresses fixed while changing only the named slots. */
 enum {
-    PSR_FORWARD = 0x1a, PSR_REVERSE, PSR_MAGIC = 0x50535231,
+    PSR_FORWARD = 0x1a, PSR_REVERSE, PSR_PREFIX_FORWARD, PSR_PREFIX_REVERSE,
+    PSR_MAGIC = 0x50535231,
     PSR_ALU = 1, PSR_HI_PRE = 2, PSR_LO_PRE = 4, PSR_SHAM = 8,
     PSR_JUMP = 16, PSR_GAP = 32, PSR_RELOAD1 = 64, PSR_RELOAD2 = 128,
-    PSR_EARLY = 256, PSR_DELAY = 512,
+    PSR_EARLY = 256, PSR_DELAY = 512, PSR_NO_HI = 1024, PSR_NO_LO = 2048,
     PSR_COMPACT_FORMS = 4,
     PSR_WORDS = PSR_IMAGE_BYTES / 4,
     PSR_BANK_LIMIT = 2400, PSR_OPEN_SLACK = 80, PSR_EDGE_MAX = 128,
@@ -18,7 +19,17 @@ static const unsigned psr_forms[] = {
     PSR_JUMP, PSR_JUMP | PSR_HI_PRE | PSR_LO_PRE,
     PSR_GAP, PSR_RELOAD1, PSR_RELOAD2, PSR_EARLY, PSR_DELAY,
 };
-enum { PSR_FORMS = sizeof psr_forms / sizeof *psr_forms, PSR_ROWS = PSR_FORMS * 2 * PHASES };
+static const unsigned psr_prefix_forms[] = {
+    0, PSR_ALU | PSR_SHAM, PSR_GAP, PSR_DELAY,
+    PSR_NO_LO, PSR_NO_HI, PSR_NO_HI | PSR_NO_LO,
+};
+enum {
+    PSR_FORMS = sizeof psr_forms / sizeof *psr_forms,
+    PSR_PREFIX_FORMS = sizeof psr_prefix_forms / sizeof *psr_prefix_forms,
+    PSR_PREFIXES = 4,
+    PSR_ROWS = PSR_FORMS * 2 * PHASES,
+};
+_Static_assert(PSR_PREFIX_FORMS * PSR_PREFIXES <= PSR_FORMS * 2, "PSR1 packet capacity");
 
 struct psr_timing {
     uint32_t stamp[6], lo, hi, product_hi, product_lo, link, returned, mismatch, done;
@@ -50,7 +61,7 @@ struct psr_packet {
 #define PSR_STATE (*(struct psr_live *)(accu_scratch + PSR_LIVE_OFFSET))
 extern const uint32_t psr_runner[], psr_image[], psr_leaf[], psr_reload[], psr_reload1[], psr_reload2[];
 extern const uint32_t psr_alu[], psr_hi_pre[], psr_lo_pre[], psr_no_store[], psr_jump[], psr_gap[];
-extern const uint32_t psr_early[], psr_delay[];
+extern const uint32_t psr_early[], psr_delay[], psr_independent[];
 _Static_assert(sizeof PSR_STATE == PSR_LIVE_BYTES &&
     offsetof(struct psr_live, timing) == PSR_OPEN && offsetof(struct psr_live, timing.done) == PSR_DONE &&
     offsetof(struct psr_live, bank) == PSR_BANK && offsetof(struct psr_live, ri_stamp) == PSR_RI_STAMP &&
@@ -135,6 +146,10 @@ static void psr_install(unsigned form)
         leaf[4] = *psr_lo_pre;
     if (form & PSR_SHAM)
         leaf[2] = leaf[4] = *psr_no_store;
+    if (form & PSR_NO_HI)
+        leaf[2] = *psr_independent;
+    if (form & PSR_NO_LO)
+        leaf[4] = *psr_independent;
     if (form & PSR_JUMP)
         leaf[5] = *psr_jump;
     if (form & PSR_GAP)
@@ -154,8 +169,8 @@ static void psr_install(unsigned form)
 static void psr_visit(struct psr_packet *p, struct psr_row *r)
 {
     psr_data[-1] = GUARD;
-    psr_data[0] = r->form & PSR_SHAM ? PSR_HI : 0x2cbfa162;
-    psr_data[1] = r->form & PSR_SHAM ? PSR_LO : 0x843c94f0;
+    psr_data[0] = r->form & (PSR_SHAM | PSR_NO_HI) ? PSR_HI : 0x2cbfa162;
+    psr_data[1] = r->form & (PSR_SHAM | PSR_NO_LO) ? PSR_LO : 0x843c94f0;
     psr_data[2] = ~GUARD;
     dma_barrier();
     PSR_STATE.origin = p->origin;
@@ -203,13 +218,14 @@ static void psr_visit(struct psr_packet *p, struct psr_row *r)
 
 static void psr_grade(struct psr_packet *p)
 {
-    /* Exact CPU clocks for the original NTSC fixture, with the guarded
-       DPC origin at stamp[2]. Each three-clock RCP slot gives three
-       distinct opening delays. Two stores add 18 clocks per call.
-       Spacing the second store and JR adds one 30-clock IMEM fetch. */
+    /* Exact CPU clocks, projected onto the original guarded DPC phase.
+       Independent one- through four-call visits show nine clocks per
+       store at both slots, including the first call. The extra
+       instruction before JR adds one 30-clock IMEM fetch per call. */
     for (unsigned i = 0; i < p->count; ++i) {
         struct psr_row *const r = &p->rows[i];
-        const unsigned per_call = r->form & PSR_SHAM ? 894 : r->form & PSR_GAP ? 942 : 912;
+        const unsigned omitted = !!(r->form & PSR_NO_HI) + !!(r->form & PSR_NO_LO);
+        const unsigned per_call = r->form & PSR_SHAM ? 894 : r->form & PSR_GAP ? 942 : 912 - 9 * omitted;
         if (!r->flags && r->clocks != 65 - r->phase % 3 + r->calls * per_call)
             r->flags |= BAD_TIMING;
         p->flags |= r->flags;
@@ -219,15 +235,18 @@ static void psr_grade(struct psr_packet *p)
 static void psr_run(struct psr_packet *p, unsigned profile)
 {
     const bool compact = !profile;
-    const unsigned forms = compact ? PSR_COMPACT_FORMS : PSR_FORMS;
-    const unsigned repetitions = compact ? 1 : 2;
+    const bool prefix = profile >= PSR_PREFIX_FORWARD;
+    const bool reverse = profile == PSR_REVERSE || profile == PSR_PREFIX_REVERSE;
+    const unsigned *const form_list = prefix ? psr_prefix_forms : psr_forms;
+    const unsigned forms = prefix ? PSR_PREFIX_FORMS : compact ? PSR_COMPACT_FORMS : PSR_FORMS;
+    const unsigned lengths = prefix ? PSR_PREFIXES : compact ? 1 : 2;
     accu_probe_clear_buffers(p, offsetof(struct psr_packet, rows) +
-                            forms * repetitions * PHASES * sizeof *p->rows);
+                            forms * lengths * PHASES * sizeof *p->rows);
     p->magic = PSR_MAGIC;
     p->version = 1;
     p->profile = profile;
     p->stride = sizeof *p->rows;
-    p->expected = forms * repetitions * PHASES;
+    p->expected = forms * lengths * PHASES;
     p->elapsed = TICKS_READ();
     p->runner = PSR_RUNNER;
     p->caller = PSR_TARGET;
@@ -250,13 +269,14 @@ static void psr_run(struct psr_packet *p, unsigned profile)
     if (!p->flags) {
         accu_install_code((void *)PSR_RUNNER, psr_runner, SCT_RUNNER_BYTES);
         for (unsigned i = 0; i < p->expected; ++i) {
-            const unsigned k = profile == PSR_REVERSE ? p->expected - 1 - i : i;
-            const unsigned form = k / (repetitions * PHASES);
-            if (i % (repetitions * PHASES) == 0)
-                psr_install(psr_forms[form]);
+            const unsigned k = reverse ? p->expected - 1 - i : i;
+            const unsigned form = form_list[k / (lengths * PHASES)];
+            const unsigned length = k / PHASES % lengths;
+            if (i % (lengths * PHASES) == 0)
+                psr_install(form);
             struct psr_row *const r = &p->rows[p->count++];
-            r->form = psr_forms[form];
-            r->calls = (k / PHASES) % repetitions ? 4 : 1;
+            r->form = form;
+            r->calls = prefix ? length + 1 : length ? 4 : 1;
             r->phase = k % PHASES;
             psr_visit(p, r);
         }

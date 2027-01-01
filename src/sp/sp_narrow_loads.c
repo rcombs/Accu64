@@ -284,7 +284,8 @@ static void test(struct accu_result *result)
         return;
     }
     const unsigned profile = accu_test_argument();
-    const bool product_store = !profile || profile == PSR_FORWARD || profile == PSR_REVERSE;
+    const bool psr_scope = profile >= PSR_FORWARD && profile <= PSR_PREFIX_REVERSE;
+    const bool product_store = !profile || psr_scope;
     const uint32_t status = product_store ? sp[4] : 0;
     const uint32_t mask = product_store ? mi[1] : 0;
     if (!accu_probe_claim_sp_video(result))
@@ -292,7 +293,7 @@ static void test(struct accu_result *result)
     if (product_store)
         psr_save(status, mask);
 
-    if (profile == PSR_FORWARD || profile == PSR_REVERSE) {
+    if (psr_scope) {
         psr_run((void *)ACCU_SCRATCH(probe_packet), profile);
         return;
     }
@@ -401,6 +402,7 @@ static const struct accu_parameter_range ranges[] = {
     {SRM_FORWARD, SRM_REVERSE, 1, "SP redirect and multiply overlap in forward or reverse order"},
     {SMX_FORWARD, SMX_REVERSE, 1, "Cold sustained IMEM groups in forward or reverse order"},
     {PSR_FORWARD, PSR_REVERSE, 1, "IMEM product stores and return in forward or reverse order"},
+    {PSR_PREFIX_FORWARD, PSR_PREFIX_REVERSE, 1, "One to four IMEM store-and-return calls in forward or reverse order"},
 };
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4008 = {.parameters = &parameters};

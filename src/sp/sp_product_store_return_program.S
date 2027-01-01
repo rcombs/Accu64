@@ -229,3 +229,9 @@ psr_early:
     early_product 0
 psr_delay:
     early_product 1
+
+    /* The caller overwrites a3 at its first data check. The replacement
+       reads operands established before the timed interval. */
+    .globl psr_independent
+psr_independent:
+    addu  $a3,$t4,$t5

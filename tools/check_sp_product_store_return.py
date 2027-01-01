@@ -14,6 +14,8 @@ from scope_mailbox import decode as decode_mailbox
 HEADER = Struct(">4s29I")
 ROW = Struct(">30I")
 FORMS = (0, 6, 1, 7, 2, 4, 9, 16, 22, 32, 64, 128, 256, 512)
+PREFIX_FORMS = (0, 9, 32, 512, 2048, 1024, 3072)
+ORDERS = ((0x1A, 0x1B), (0x1C, 0x1D))
 HI, LO, LINK, GUARD = 0x097B7918, 0x74001CBF, 0xA4001108, 0x647E2A51
 RI = 0x007F3634
 CONTRASTS = {
@@ -29,6 +31,14 @@ CONTRASTS = {
     "reload-plus-one": ((64, 1), (0, -1)),
     "reload-plus-two": ((128, 1), (0, -1)),
     "delay-slot-store": ((512, 1), (256, -1)),
+    "both-minus-register-sham": ((0, 1), (9, -1)),
+    "gap-minus-register-sham": ((32, 1), (9, -1)),
+    "delay-minus-register-sham": ((512, 1), (9, -1)),
+    "multiply-sham-minus-register-sham": ((3072, 1), (9, -1)),
+    "first-store-only-minus-multiply-sham": ((2048, 1), (3072, -1)),
+    "last-store-only-minus-multiply-sham": ((1024, 1), (3072, -1)),
+    "last-store-with-predecessor": ((0, 1), (2048, -1)),
+    "two-store-interaction": ((0, 1), (2048, -1), (1024, -1), (3072, 1)),
 }
 
 
@@ -41,10 +51,13 @@ def decode(data):
     if len(data) < HEADER.size:
         raise ValueError("Truncated PSR1 header")
     magic, version, profile, stride, expected, count, flags, origin, elapsed, *setup = HEADER.unpack_from(data)
-    schedule = list(product(FORMS if profile else FORMS[:4], (1, 4) if profile else (1,), range(6)))
-    if profile == 0x1B:
+    prefix = profile in ORDERS[1]
+    forms = PREFIX_FORMS if prefix else FORMS if profile else FORMS[:4]
+    lengths = (1, 2, 3, 4) if prefix else (1, 4) if profile else (1,)
+    schedule = list(product(forms, lengths, range(6)))
+    if profile in (0x1B, 0x1D):
         schedule.reverse()
-    if (magic != b"PSR1" or version != 1 or profile not in (0, 0x1A, 0x1B) or stride != ROW.size
+    if (magic != b"PSR1" or version != 1 or profile not in (0, 0x1A, 0x1B, 0x1C, 0x1D) or stride != ROW.size
             or expected != len(schedule) or count > expected or len(data) != HEADER.size + count * ROW.size
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("Incorrect PSR1 layout or selector")
@@ -70,7 +83,7 @@ def decode(data):
 
     clocks = {(r["form"], r["calls"], r["phase"]): r["clocks"] for r in rows if r["valid"]}
     signed = []
-    for calls, phase in product((1, 4) if profile else (1,), range(6)):
+    for calls, phase in product(lengths, range(6)):
         cuts = {}
         for name, factors in CONTRASTS.items():
             if all((form, calls, phase) in clocks for form, _ in factors):
@@ -78,14 +91,20 @@ def decode(data):
         signed.append(dict(calls=calls, phase=phase, clocks=cuts))
     extra_calls = [
         dict(form=form, phase=phase, clocks=clocks[form, 4, phase] - clocks[form, 1, phase])
-        for form, phase in product(FORMS, range(6))
+        for form, phase in product(forms, range(6))
         if (form, 4, phase) in clocks and (form, 1, phase) in clocks
+    ]
+    consecutive = [
+        dict(form=form, calls=calls, phase=phase,
+             clocks=clocks[form, calls, phase] - clocks[form, calls - 1, phase])
+        for form, calls, phase in product(forms, lengths[1:], range(6))
+        if (form, calls, phase) in clocks and (form, calls - 1, phase) in clocks
     ]
     runner, caller, leaf, output, h_sync, leap, restored = setup[:7]
     return dict(profile=profile, count=count, expected=expected, flags=flags, origin=origin,
                 elapsed=elapsed, runner=runner, caller=caller, leaf=leaf, output=output,
                 h_sync=h_sync, leap=leap, restored=restored, before=setup[7:14], after=setup[14:],
-                mailbox=mailbox, rows=rows, signed=signed, extra_calls=extra_calls)
+                mailbox=mailbox, rows=rows, signed=signed, extra_calls=extra_calls, consecutive=consecutive)
 
 
 def check(report):
@@ -115,7 +134,7 @@ def main():
         if not args.observe:
             check(report)
     if len(reports) == 2 and not args.observe:
-        if {r["profile"] for r in reports} != {0x1A, 0x1B}:
+        if not any({r["profile"] for r in reports} == set(pair) for pair in ORDERS):
             raise ValueError("Expected one forward and one reverse scope")
         def outcomes(report):
             return {(r["form"], r["calls"], r["phase"]): r["clocks"] for r in report["rows"]}
