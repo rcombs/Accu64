@@ -16,6 +16,7 @@ from scope_mailbox import decode
 OFFSETS = (152, 248, 24, 280, 320)
 RECEIVERS = ("SP_STATUS", "MI_INTR", "VI_V_INTR")
 NO_DMA = 65535
+STT_SETTLED = 65534
 MASK = 0xffffffff
 GRT_KEYS = ROW_KEYS + ("prime_low", "prime_high", "prime_word", "compare")
 GLB_ROW = Struct(GRT_ROW.format + "I")
@@ -31,7 +32,6 @@ STT_GEOMETRIES = {
     (6, 0): (64, 96, 120, 128), (24, 0): (192, 224, 248, 256),
     (48, 0): range(264, 385, 8),
     (48, 8): (264, 312, 320, 344, 376), (48, 64): (256, 264, 288, 320),
-    (224, 0): (384,),
 }
 
 
@@ -53,7 +53,7 @@ def parse(data):
         format_row, keys, row_keys = STT_ROW, HEADER_KEYS, STT_KEYS
     else:
         raise ValueError("unsupported gap follow-up ID or profile")
-    if version != 1 or stride != format_row.size:
+    if (version != 1 and (magic != b"STT1" or version != 2)) or stride != format_row.size:
         raise ValueError("unsupported gap follow-up wire layout")
     header = dict(zip(keys, HEADER.unpack_from(data), strict=True))
     if len(data) != HEADER.size + header["count"] * stride:
@@ -79,18 +79,22 @@ def parse(data):
             row["destination"] = record[len(row_keys) + 1:]
             row["sampled_word"] = row["destination"][2 + offset // 4] if offset < 320 else None
         else:
+            control_leads = (NO_DMA, 224)
+            if magic == b"STT1" and version == 2:
+                control_leads = (NO_DMA, STT_SETTLED)
             if index >= 2 or row["form"] >= len(RECEIVERS) or (
-                row["lead"] not in (NO_DMA, 224) and row["lead"] > 60
+                row["lead"] not in control_leads and row["lead"] > 60
             ):
                 raise ValueError("invalid third-slot visit identity")
             if magic == b"GLB1" and (
                 row["form"] == 0 or row["length"] not in GLB_GEOMETRIES.get(row["lead"], ())
             ):
                 raise ValueError("invalid queued-successor visit identity")
-            if magic == b"STT1" and (
-                row["form"] == 0 or row["length"] not in STT_GEOMETRIES.get((row["lead"], row["offset"]), ())
-            ):
-                raise ValueError("invalid short-packet visit identity")
+            if magic == b"STT1":
+                key = (row["lead"], row["offset"])
+                lengths = (384,) if key == (control_leads[1], 0) else STT_GEOMETRIES.get(key, ())
+                if row["form"] == 0 or row["length"] not in lengths:
+                    raise ValueError("invalid short-packet visit identity")
             row["placement"] = index
             row["receiver"] = RECEIVERS[row["form"]]
         row["opening_after_offer"] = (row["open_high"] - row["offer_high"]) & MASK

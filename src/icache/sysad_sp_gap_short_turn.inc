@@ -1,6 +1,7 @@
 /* Keep GLB1's third-slot read and vary descriptor length independently
  * of its end. Source and destination guards use the prepared byte span. */
 enum { STT_ID = 4117, STT_MAGIC = 0x53545431, STT_CAPACITY = 448 };
+enum { STT_SETTLED = SDP_NO_DMA - 1 };
 static const struct stt_geometry {
     uint16_t lead, length, offset;
 } stt_geometries[] = {
@@ -13,7 +14,7 @@ static const struct stt_geometry {
     {48, 360, 0}, {48, 368, 0}, {48, 376, 0}, {48, 384, 0},
     {48, 264, 8}, {48, 312, 8}, {48, 320, 8}, {48, 344, 8}, {48, 376, 8},
     {48, 256, 64}, {48, 264, 64}, {48, 288, 64}, {48, 320, 64},
-    {SIP_LEAD, 384, 0},
+    {STT_SETTLED, 384, 0},
 };
 enum { STT_GEOMETRIES = sizeof stt_geometries / sizeof stt_geometries[0],
        STT_ROWS = STT_GEOMETRIES * 2 * 2 * PHASES };
@@ -41,14 +42,14 @@ static bool stt_selected(const struct stt_geometry *g, bool compact)
         return true;
     if (g->offset)
         return false;
-    return g->lead == SDP_NO_DMA || g->lead == SIP_LEAD ||
+    return g->lead == SDP_NO_DMA || g->lead == STT_SETTLED ||
            (g->lead == 6 && (g->length == 64 || g->length == 128)) ||
            (g->lead == 24 && (g->length == 192 || g->length == 256)) ||
            (g->lead == 48 && (g->length == 264 || g->length == 320 ||
                              g->length == 352 || g->length == 376 || g->length == 384));
 }
 
-static void stt_visit(struct stt_packet *p, const struct stt_geometry *g, unsigned placement,
+static bool stt_visit(struct stt_packet *p, const struct stt_geometry *g, unsigned placement,
                       unsigned receiver, unsigned phase)
 {
     const enum sig_peer peer = placement ? SIG_CONFLICT : SIG_SAME;
@@ -56,10 +57,31 @@ static void stt_visit(struct stt_packet *p, const struct stt_geometry *g, unsign
                                         (DMA_SOURCE & PHYS_MASK) + g->offset, g->length};
     struct stt_row *const r = &p->rows[p->count++];
     sig_prepare_span_at(STT_CAPACITY, fixture.source);
-    sig_acquire(&r->sig, &fixture, g->lead, receiver, phase, peer);
+    const bool settled = g->lead == STT_SETTLED;
+    if (settled) {
+        /* The quiet control needs a primer after the transfer. Complete
+           the DMA before the copied sampler warms and finds its BANK edge. */
+        sp[2] = fixture.length - 1;
+        __asm__ volatile("sync" ::: "memory");
+        const uint32_t start = TICKS_READ();
+        while ((sp[4] & DMA_FLAGS) && TICKS_READ() - start < TICKS_FROM_MS(2)) {}
+        const uint32_t status = sp[4], mem = sp[0], dram = sp[1];
+        if (status != fixture.halted || mem != DMA_DEST + fixture.length ||
+            dram != fixture.source + fixture.length) {
+            *r = (struct stt_row){
+                .sig.post.sample = {.lead = g->lead, .form = receiver, .requested_phase = phase,
+                    .accepted = placement, .flags = BAD_DMA,
+                    .end_status = status, .end_mem = mem, .end_dram = dram},
+                .length = g->length, .offset = g->offset,
+            };
+            return false;
+        }
+    }
+    sig_acquire(&r->sig, &fixture, settled ? SDP_NO_DMA : g->lead, receiver, phase, peer);
     r->length = g->length;
     r->offset = g->offset;
     struct sdp_sample *const s = &r->sig.post.sample;
+    s->lead = g->lead;
     s->accepted = placement;
     if (!(s->end_status & DMA_FLAGS)) {
         sig_readback_peers(&r->sig, peer);
@@ -67,14 +89,15 @@ static void stt_visit(struct stt_packet *p, const struct stt_geometry *g, unsign
                               STT_CAPACITY, g->offset))
             s->flags |= BAD_DMA;
     }
+    return !(s->end_status & DMA_FLAGS);
 }
 
 /* BEGIN STT1 SCORE */
 static int stt_clock(const struct stt_row *r)
 {
     const struct sdp_sample *const s = &r->sig.post.sample;
-    if (s->lead == SDP_NO_DMA || s->lead == SIP_LEAD)
-        return grt_clock(s, s->accepted);
+    if (s->lead == SDP_NO_DMA || s->lead == STT_SETTLED)
+        return grt_clocks[s->accepted][s->form == GRT_MI].quiet[s->phase % 3];
 
     /* A compact description of the qualified terminal cases. Work
        in half CPU clocks until projecting the measured opening phase. */
@@ -126,7 +149,7 @@ static void test_sp_gap_short_turn(struct accu_result *result)
     struct stt_packet *const p = &STT_PACKET;
     memset(p, 0, offsetof(struct stt_packet, rows));
     p->magic = STT_MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->stride = sizeof p->rows[0];
     p->id = STT_ID;
     p->profile = profile;
@@ -155,13 +178,11 @@ static void test_sp_gap_short_turn(struct accu_result *result)
                 continue;
             for (unsigned f = 0; f < 2; ++f) {
                 const unsigned receiver = GRT_MI + ordered(f, 2, reverse);
-                grt_install(g->lead != SDP_NO_DMA, receiver, bytes);
+                grt_install(g->lead != SDP_NO_DMA && g->lead != STT_SETTLED, receiver, bytes);
                 p->expected += PHASES;
-                for (unsigned k = 0; k < PHASES; ++k) {
-                    stt_visit(p, g, placement, receiver, ordered(k, PHASES, reverse));
-                    if (p->rows[p->count - 1].sig.post.sample.end_status & DMA_FLAGS)
+                for (unsigned k = 0; k < PHASES; ++k)
+                    if (!stt_visit(p, g, placement, receiver, ordered(k, PHASES, reverse)))
                         goto settled;
-                }
             }
         }
     }
