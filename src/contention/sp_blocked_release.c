@@ -254,13 +254,42 @@ static unsigned timing_flags(const struct row *r)
     return expected && cycles != expected ? BAD_TIMING : 0;
 }
 
+static unsigned release_slot(unsigned length)
+{
+    return length == 1 ? 96 : 110;
+}
+
+static unsigned quiet_progress_slot(unsigned phase)
+{
+    return phase == 1 ? 72 : 71;
+}
+
+static unsigned single_probe_extra(const struct visit *v)
+{
+    const unsigned slot = v->slot;
+    if (!v->length) {
+        const unsigned first = quiet_progress_slot(v->phase);
+        return v->target == DMEM && (slot == first || slot == first + 2);
+    }
+
+    const unsigned release = release_slot(v->length);
+    /* The sham itself gains one clock at these command slots. The
+       alternating run changes parity at the later part of the wait. */
+    const bool sham_delay = slot == 54 || slot == 58 ||
+                            (slot >= 73 && slot <= 89 && (slot & 1)) ||
+                            (slot >= 92 && slot < release && !(slot & 1));
+    /* Both targets must match their absolute value at this phase and
+       slot, which also fixes the signed DMEM-minus-sham difference. */
+    return sham_delay + (v->target == DMEM && slot == release);
+}
+
 static unsigned progress_flags(const struct row *r)
 {
     const struct visit *const v = &r->visit;
     if (v->target == DPC || v->target == COMMAND)
         return 0;
     unsigned expected = SBR_TAIL - SBR_CLOCK_SLOT;
-    const unsigned release_cut = v->length == 1 ? 96 : 110;
+    const unsigned release_cut = release_slot(v->length);
     if (v->probe == NO_PROBE) {
         if (v->advance != LOAD_AGE - INTERIOR_AGE)
             return 0;
@@ -271,6 +300,10 @@ static unsigned progress_flags(const struct row *r)
         /* A read-only peer reproduces the narrow displacement at the
            same cut without publishing END or changing the DPC cursor. */
         expected += v->target == DMEM;
+    } else if ((v->probe == PUBLISH || v->probe == SIGNAL) && !v->tap_slot &&
+               v->target <= DMEM && v->phase < 3 && v->advance == LOAD_AGE - INTERIOR_AGE &&
+               v->slot >= 48 && v->slot <= 140 && v->slot != SBR_DMA_SLOT) {
+        expected += single_probe_extra(v);
     } else if ((v->probe == PUBLISH || v->probe == SIGNAL) && v->tap_slot && v->length) {
         const bool before = v->tap_slot < v->slot;
         if (v->slot == release_cut) {
@@ -439,7 +472,7 @@ static bool take_compact_probes(struct packet *p, struct visit v, struct rsp_pat
 {
     if (!v.length)
         return true;
-    const unsigned release_cut = v.length == 1 ? 96 : 110;
+    const unsigned release_cut = release_slot(v.length);
     const unsigned slots[] = {80, release_cut};
     for (unsigned t = SHAM; t <= DMEM; ++t) {
         v.target = t;
@@ -465,6 +498,18 @@ static bool take_compact_probes(struct packet *p, struct visit v, struct rsp_pat
     return true;
 }
 
+static bool take_compact_progress(struct packet *p, struct visit v, struct rsp_patches *previous)
+{
+    v.probe = PUBLISH;
+    const unsigned center = v.length ? release_slot(v.length) : quiet_progress_slot(v.phase);
+    /* Include the preceding alternating sham delay for each active DMA. */
+    for (v.slot = center - (v.length ? 2 : 1); v.slot <= center + 1; ++v.slot)
+        for (v.target = SHAM; v.target <= DMEM; ++v.target)
+            if (!take(p, v, previous))
+                return false;
+    return true;
+}
+
 static void compact(struct packet *p)
 {
     struct rsp_patches previous = {0};
@@ -475,6 +520,8 @@ static void compact(struct packet *p)
                 if (!take(p, v, &previous))
                     return;
             if (!take_compact_edges(p, v, &previous) || !take_compact_probes(p, v, &previous))
+                return;
+            if (ph < 3 && !take_compact_progress(p, v, &previous))
                 return;
         }
     }
@@ -684,7 +731,7 @@ static void test_sp_blocked_release(struct accu_result *result)
     p->elapsed = TICKS_READ();
     p->profile = accu_test_argument();
     static const uint16_t visits[] = {
-        306, 1818, 1818, 1692, 1692, 1656, 1656, 756, 756, 1566, 1566, 1728, 1728, 1728, 1728, 1728, 1728,
+        372, 1818, 1818, 1692, 1692, 1656, 1656, 756, 756, 1566, 1566, 1728, 1728, 1728, 1728, 1728, 1728,
     };
     p->expected = visits[p->profile];
     p->source = DMA_SOURCE;
