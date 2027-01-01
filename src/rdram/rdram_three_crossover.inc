@@ -88,9 +88,13 @@ static void tc_add(struct tc_packet *p, unsigned cohort, unsigned swap, unsigned
         p->flags |= BAD_SETUP;
         return;
     }
-    p->rows[p->planned++].key = (struct tc_cell){
-        .pi_age = pi_age, .dp_age = dp_age, .tap_age = tap_age, .slots = slot, .mask = clients,
-        .observer = observer, .target = target, .swap = swap, .cohort = cohort,
+    /* Both fixtures reuse the raw packet scratch after other tests.
+       Validation appends flags, so each planned visit starts clean. */
+    p->rows[p->planned++] = (struct tc_row){
+        .key = {
+            .pi_age = pi_age, .dp_age = dp_age, .tap_age = tap_age, .slots = slot, .mask = clients,
+            .observer = observer, .target = target, .swap = swap, .cohort = cohort,
+        },
     };
 }
 
@@ -477,7 +481,7 @@ static void tc_scope(struct accu_result *result, unsigned profile, bool joint)
     struct tc_packet *const p = &TC_PACKET;
     memset(p, 0, offsetof(struct tc_packet, rows));
     p->magic = joint ? JT_MAGIC : TC_MAGIC;
-    p->version = 1;
+    p->version = joint ? 2 : 1;
     p->stride = sizeof *p->rows;
     p->profile = profile;
     const uint32_t state = C0_STATUS(), start = TICKS_READ();
@@ -494,6 +498,11 @@ static void tc_scope(struct accu_result *result, unsigned profile, bool joint)
     if (!joint) {
         p->asset = dfs_rom_addr("/payload.bin") & 0x1fffffffu;
         p->cart = (p->asset + 511u) & ~511u;
+    } else {
+        /* RTJ1 v2 describes the two Count deadlines in the fields that
+           RTX1 uses for its inactive cartridge descriptor. */
+        p->cart = JT_PRIME_AGE;
+        p->asset = JT_OPEN_DELAY;
     }
     if ((!joint && (p->cart < 0x10000000u || p->cart + TC_LENGTH > p->asset + TC_ROM_BYTES)) ||
         !accu_probe_claim_rdp_sp_video(result)) {

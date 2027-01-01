@@ -30,11 +30,15 @@ def decode(data):
         raise ValueError("truncated RTJ1 header")
     head = HEADER.unpack_from(data)
     magic, version, stride, profile, planned, count, flags, origin = head[:8]
-    if (magic != b"RTJ1" or version != 1 or stride != STRIDE or profile > 8
+    if (magic != b"RTJ1" or version not in (1, 2) or stride != STRIDE or profile > 8
             or len(data) != HEADER.size + planned * stride or count > planned
             or mailbox and mailbox["parameter"] != profile):
         raise ValueError("invalid RTJ1 packet layout")
     reverse = profile and not profile % 2
+    # The first two prototypes share v1. Only v2 has an authoritative
+    # pre-shift deadline in the header, so infer the diagnostic v1
+    # prefix from its first captured visit.
+    open_delay = head[9] if version == 2 else None
     rows = []
     for index in range(planned - count if reverse else 0, planned if reverse else count):
         offset = HEADER.size + index * stride
@@ -42,6 +46,8 @@ def decode(data):
         w = WITNESS.unpack_from(data, offset + KEY.size)
         reference = (w[6], w[22], w[7])
         open_half = (w[4] - w[3] - 1) & MASK
+        if open_delay is None:
+            open_delay = (age(w[5], open_half, reference[2]) - shift) // 2 - 4
         halves = tuple((hi - lo - 1) & MASK for hi, lo in zip(w[29:32], (w[8], w[10], w[12])))
         probe_half = (2 - ((w[23] - w[18]) & MASK)) & MASK
         rows.append(dict(
@@ -53,14 +59,16 @@ def decode(data):
             row_word=w[25], ri_end=w[26], half_taps=w[29:32],
             local=w[32], sp_cursor=w[33], pi=(w[34], w[35], w[36]),
             pending=w[37], ack=w[38], flags=w[39],
-            observed_shift=age(w[5], open_half, reference[2]) - 136,
+            observed_shift=age(w[5], open_half, reference[2]) - 2 * (open_delay + 4),
             release_age=age(w[8], halves[0], w[5], open_half),
             dp_offer_age=age(w[10], halves[1], w[5], open_half),
             sample_age=age(w[12], halves[2], w[5], open_half),
             probe_age=age(w[23], probe_half, w[5], open_half),
             probe_ticks=(w[24] - w[23]) & MASK,
         ))
-    return dict(profile=profile, planned=planned, count=count, flags=flags, origin=origin,
+    return dict(profile=profile, version=version, open_delay=open_delay,
+                prime_delay=head[8] if version == 2 else None,
+                planned=planned, count=count, flags=flags, origin=origin,
                 launch_pcs=head[10:14], rsp_pcs=head[14:16], vi=head[16:19],
                 ri=head[19], elapsed=head[24], mailbox=mailbox, rows=rows)
 
