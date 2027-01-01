@@ -3772,6 +3772,58 @@ receipts, exact ROMs and DFS1 and CSS1 holdouts are retained in the
 validation archive under `sp-store-clock-progression-scoped`.
 [Fixture](../rdp.md#clock-and-count-after-an-independent-dmem-store)
 
+### Paired CLOCK recovery in halted IMEM
+
+Two independent direct SummerCart64 boots passed all 216 visits each,
+starting in opposite orders. Both used the same fixed IMEM body,
+guarded DPC origin and cached CLOCK reference pair as the original
+fixture. The realized six opening phases and both Count halves matched.
+The positive BANK stamp preceded the opening by 216–221 Count.
+Each pair matched BANK brackets with its no-load and two single-load
+controls.
+
+The first projection equals its single-load projection in every pair.
+The second-edge residual below subtracts the later single-load
+projection and the earlier single load's measured elapsed cost in the
+same prefix. All OR residuals are zero.
+
+| Slots after prefix | SW minus OR projections (half CPU clocks) | Second-edge residual after SW (half CPU clocks) | SW minus OR duration (CPU clocks) |
+| --- | ---: | ---: | ---: |
+| (1, 2) | +12 / +12 | −3 | +6 |
+| (1, 3) | +12 / +12 | 0 | +6 |
+| (2, 3) | +9 / +9 | +3 | +3 |
+| (3, 4) | +6 / +6 | 0 | +3 |
+
+The paired elapsed time adds the two single-load costs over the
+no-load sham in all 96 paired visits per boot. The paired separation
+is 34 DPC ticks for adjacent slots and 54 for (1, 3) under either
+prefix. The two opposite one-tick residuals require an effect on the
+later sample beyond the additive elapsed costs. The internal fetch
+and response boundaries remain unresolved.
+
+The guest checks both exact projections, total duration and contrasts
+with the matched controls. The scorer rejects either a shifted first
+edge or a common shift that preserves separation in all 96 paired
+visits per boot. It also rejects a one-clock return change throughout.
+For the additive second-edge model, all 24 visits with a one-tick
+residual reject that model. Default's single-order sweep exercises
+48 pair visits, including 12 with a nonzero residual, and preserves
+the original 672 visits. The expanded 780-visit Default dispatch
+took 167.782 ms from USB RUN to test end and 151.263 ms after the
+warm expanded SPC1 and DFS1 holdouts. All normalized legacy timing
+tuples matched the previous SPC1 and DFS1 receipts.
+
+The selected ares and Mupen builds pass the functional guards on the
+exact forward ROM and fail the timing grade. For (1, 2) and (1, 3), ares
+projects a store shift of +63 and +6 half CPU clocks at the two edges,
+and Mupen projects +66 and +9. Ares gives zero for both adjacent
+second-edge residuals. Mupen gives zero for (1, 2) and −2 half clocks
+for (2, 3).
+
+The ROMs, reciprocal captures, preflight, pinned replay packets and
+scorer evidence are in the validation archive under
+`sp-store-clock-pair-recovery-13cce3708fa5-scoped`.
+
 ## ERA1 idle END and RAM returns
 
 The result in each cell gives the independent and immediate-use
