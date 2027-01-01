@@ -3015,3 +3015,33 @@ witnesses.
 python3 -B tools/scope_mailbox.py select accu64.z64 drt-forward.z64 4134 1
 python3 -B tools/decode_cbus_ri_ready.py mailbox.bin --check
 ```
+
+### CPU reads during a clipped DPC return
+
+DLK1 (#4135) keeps the DRT1 command row, enabled refresh and
+stopped-video origin. The RSP executes its resident sham with
+RD_LEN annulled in every arm. Each CPU visit issues a NOP or one
+dependent read of an untouched, guarded SP DMEM word, VI_V_INTR
+or MI_VERSION. The dry RSP observation waits until after the CPU
+window. Separate visits sample CURRENT and the RSP Cause marker.
+
+Against the parked DPC control, the full train adds 2–6 CPU clocks
+to the DMEM close at selected issue clocks. The 78-clock repetition
+also appears in the VI response, with different leading cuts and
+shared later cuts. MI_VERSION retains its parked timing. END 140
+removes the delay in both read paths in the clipped sweep. END
+141, 149 and 150 give identical DMEM delays at clocks 2737–2739
+and 2748–2751. Further delay in the full stream appears after
+those clips have settled. The ROM checks each dependent close at
+its actual phase, including every quiet arm.
+
+Independent CURRENT visits distinguish quiet CPU timing from a
+quiet device history. For example, the DMEM read at 2747 can delay
+visible CURRENT while its own response stays on the parked floor.
+The four delayed DMEM issues at 2748–2751 preserve the measured
+CURRENT witnesses. Moving the RSP sham release 48 Count moves its
+launch marker by the same amount and preserves the CPU return
+windows. These observations establish a non-RI read-response effect
+with SP DMA annulled. They bound the public response sequence and
+leave internal link allocation and recovery timing unresolved.
+[Original-console qualification](qualification/contention.md#dlk1-cpu-reads-during-a-clipped-dpc-return)

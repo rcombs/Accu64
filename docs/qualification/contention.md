@@ -5338,3 +5338,41 @@ one-slot error in word publication or BUSY clear fails 14 visits
 per dense order and four compact visits in either direction.
 The exact CURRENT and sampled Cause brackets separately check
 the opening and sham witnesses.
+
+## DLK1 CPU reads during a clipped DPC return
+
+The [#4135 fixture](../contention.md#cpu-reads-during-a-clipped-dpc-return)
+ran on the original NTSC Expansion Pak console with direct
+SummerCart64 boot. The 258-visit Default passed in 134.028 ms.
+Reciprocal scopes cover the full and parked sweep, clipped END
+widths, independently tapped CURRENT, a delayed SP launch and
+the sampled response edges. The original DRT1 /01 and CGR1 /0f
+holdouts cover 1,216 and 960 visits respectively.
+
+With SP DMA annulled, DMEM reads at CPU issue clocks 2737–2739
+and 2748–2751 close later for each of END 141, 149 and 150. END
+140 has no extra DMEM or VI close time over the same sweep. In
+the latter positive cluster, the DMEM delay is 4/2/2/2 clocks
+in issue order and measured CURRENT matches the NOP controls.
+Earlier DMEM probes can advance or delay CURRENT even when the
+CPU read duration itself stays at the parked floor. These changed
+histories are measured and graded separately from the response
+estimate. The long train also retains later delay windows and
+repeats the sequence 78 CPU clocks later across the sampled grid.
+
+Shifting the sham SP release by 48 Count shifts the independent
+Cause bracket from `[1382,1389]` to `[1430,1437]`. All 936
+matched dry CPU close brackets agree with the original launch.
+MI_VERSION keeps its phase-specific reference in both. A response
+window survives with no SP DMA, and its width does not grow
+across the tested nonempty clipped tails. The scope resolves public
+CPU and CURRENT observations. Private occupancy and recovery
+intervals remain unobserved.
+
+Scorer replay rejects removing the DMEM delay in 14 compact and
+28 full-train visits per order and extending the delay with a
+longer clipped tail in all eight expanded mutations per order.
+The exact candidate Default ROM completed on the two pinned
+reference emulators and failed CPU timing, phase and CURRENT
+checks. The archived a1053 and m1053 comparison covers the
+earlier CGR1 and DRT1 fixtures separately.
