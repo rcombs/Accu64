@@ -1509,6 +1509,44 @@ destination words and guards, and the independently bracketed pre-offer
 marker. The original MRQ4 scope retains the separate visit history that
 exposed the slip.
 
+#### SP read queue release at the last parcel
+
+#4142 (MRQ6) keeps the MRQ3 offer and observation PCs while placing
+the first 72- or 200-byte source 16, 32 or 48 bytes before the RDRAM
+page seam. The second source, destination and length stay fixed in each
+sweep. A same-page arm and a 72/80-byte pair with the same final parcel
+start separate page placement and final parcel length. The stopped-VI
+MRQ5 gate releases SP 128 Count after the observed rising BANK bracket.
+
+For the split 72-byte predecessor, slot 11 accepts the third length with
+both old addresses. Slot 12 uses the new DRAM source with the old DMEM
+target. Slot 13 uses both new addresses. For 200 bytes the corresponding
+slots are 28, 29 and 30. The first transition to the new source and target
+stays at the same slots across all three split placements. A same-page
+200-byte predecessor moves the corresponding cuts to slots 11–13. The
+same-page 72-byte arm reaches the new target with the new source at its
+first sampled slot, 9. Slots 9 and 10 use the two-NOP-shorter route to the
+same RSP sampling PCs.
+
+With the length write fixed, moving only MEM_ADDR into the spare −6 slot
+keeps the old DMEM target through slot 18 or 35 for the two split lengths.
+Moving only DRAM_ADDR into that slot produces the reverse mixture, with
+32 bytes from the old RDRAM source in the new DMEM target. The ROM scores
+both address mixtures from the terminal cursors and the tagged words. It
+also checks no-third and address-only controls. Separate first-word and
+last-word visits at the decisive cuts show that the third transfer can
+receive both new addresses while the predecessor's final parcel still has
+its old tags in DMEM. The Count marker includes RSP execution and register
+read stalls. The observations leave the precise command and first-return
+grant times unresolved.
+
+Default covers representative cuts, both strobe changes, the first-word
+check and the original slot-36 control. Select `4142/1` through `4142/8`
+for the short and long sweeps, strobe offsets and first-word observers in
+both orders. Decode the retained packet with
+`tools/check_sp_medium_last_packet.py MAILBOX --check`.
+[RSP Programmer’s Guide, chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=82)
+
 ### Command fetch and raster work under the same SP DMA
 
 ID 1157 pairs #1156's in-page 320-byte RDRAM-to-DMEM loop
