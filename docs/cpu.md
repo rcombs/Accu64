@@ -3301,6 +3301,47 @@ python3 -B tools/scope_mailbox.py select accu64.z64 grr1.z64 4115 1
 python3 -B tools/decode_sp_gap_row_release.py forward/mailbox.bin
 ```
 
+### Staging a dependent read after the SP and RAM stores
+
+SRT1 (#4114) uses GRT1's A and RAM stores and separately reads MI_INTR
+and stopped VI_V_INTR. Their load and dependent use move through warm
+NOP slots between the same opening and closing Count taps. Every added
+slot before the load removes one slot after the dependent use. The ROM
+keeps the full fixed-cut measurement. The decoder also subtracts the
+scheduled post-use slots to show the approach to the receiver's
+ordinary per-instruction rate.
+
+The 320-byte same-page controls use DMA runways 6, 24 and 48. At lead 6
+the MI and VI plateaus begin to depart at spacings 45–46. MI has
+rejoined its quiet curve by spacing 45, and VI incurs a separate
+three-to-five-clock delay beginning at spacing 53–54. VI stays on its
+quiet curve from spacing 62–63. Extending the transfer to 352 bytes
+preserves that entire early curve, including the extra VI delay. At
+lead 48, the same length change moves both initial return plateaus and
+their release six CPU clocks later. The observations separate a
+transfer-length-dependent delay and a later VI-only interval at lead
+6. The cuts leave individual packet grants and read preparation times
+unresolved.
+
+At lead 24, replacing A with a neutral slot changes the no-DMA
+plateaus and preserves both active return curves. The conflicting
+2 KiB page uses the same pre-offer primer and moves MI's active
+plateau one to two clocks later and VI's one to two clocks earlier. Quiet controls
+match the spacing, receiver, store treatment and realized opening
+phase. The score checks the complete return curves, returned register
+words, A and RAM publication, DMA payload and guards.
+
+Selector pairs 1/2, 3/4 and 5/6 run the three main leads in reciprocal
+orders. Pairs 7/8, 9/10 and 11/12 use the longer lead-48 transfer,
+the conflicting page, and the neutral A slot, respectively. Pair
+13/14 uses the 352-byte lead-6 control. See the
+[qualification record](qualification/cpu.md#srt1-staged-mi-and-vi-returns).
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srt1.z64 4114 1
+python3 -B tools/decode_sp_staged_return.py mailbox.bin
+```
+
 ### Which SP write survives a DMA overlap
 
 **SDP1 #4103** uses SIP1's cached offer and 320-byte DMA into
