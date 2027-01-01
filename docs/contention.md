@@ -2579,3 +2579,47 @@ unlimited fairness remain open beyond the demonstrated train.
 python3 -B tools/scope_mailbox.py select accu64.z64 rtc-parcels.z64 4036 4
 python3 -B tools/check_rdram_three_parcel.py raw.bin --check --json rtc-parcels.json
 ~~~
+
+## External register reads during a waiting SP request
+
+CRB1 (#4124) uses the RTC1 RSP launcher and the RTX1 warmed,
+phase-aligned CPU caller. At a fixed CPU instruction the parked
+control offers an empty END. The active arms offer 1,120 or 1,536
+bytes of mapped NOPs from the same `0x1d1080` START. A fresh RI
+BANK bracket and the guarded DPC origin set the opening. VI crosses a
+blank field before scanout stops. No PI, SI or AI transfer is active
+during the measurements. The RSP offers an eight-byte read from
+`0x1d02c0` into DMEM `0xd00`, or reaches the same instruction slot
+without issuing the request.
+
+The CPU uses a fixed slot to read VI_V_INTR, read MI_VERSION, write
+VI_V_INTR or execute a NOP. Parameters 1 and 2 sweep the VI read at
+successive CPU clocks in reciprocal order and retain all four
+instructions at representative cuts. The Count pair resolves the
+issue half. The dependent close retains one CPU clock of absolute
+uncertainty. Same-arm SP-on minus SP-off contrasts use the actual
+opening and retain both endpoints. Compare the two owner lengths at
+the same coordinate before attributing a delay to the SP request.
+
+Independent RSP visits mark the slot after the offer, read the local
+DMA word, read SP STATUS or read DPC CURRENT. The CPU samples the masked
+sticky SP marker from CP0 Cause. A marker bounds the preceding RSP
+instruction from above. Poll delivery and the RSP launch delay limit
+the absolute lower bound. A subsequent FullSync on a distinct range
+audits command completion without adding raster work to the measured
+window. The parked positive collision, data witnesses, terminal state,
+posted write echo and prompt response controls also run under Default.
+
+The dependent read measures the whole CPU-visible response. The posted
+write measures CPU retirement and an eventual register echo. Neither
+measurement identifies the time at which an internal request was
+accepted. An external read can also change when the RSP data becomes
+visible, so the decoder retains the local sample in that same visit.
+[VR4300 User’s Manual §§4.6.5 and 6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+[SGI RSP Programmer’s Guide, Chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=100)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 crb-forward.z64 4124 1
+python3 -B tools/scope_mailbox.py select accu64.z64 crb-reverse.z64 4124 2
+python3 -B tools/decode_cbus_ri_ready.py mailbox.bin --check
+```
