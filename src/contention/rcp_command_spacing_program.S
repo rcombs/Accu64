@@ -216,3 +216,43 @@ rcs_current:
 rcs_end:
     mfc0    $10,$9
     .set pop
+
+#include "cbus_late_contender_layout.h"
+    .set push
+    .set noreorder
+    .set noat
+    .section .rodata.cbus_late_contender_images,"a",@progbits
+    .balign 8
+    .globl lcc_rsp, lcc_rsp_break, lcc_rsp_end, lcc_ops
+lcc_rsp:
+    sw      $8,LCC_RSP_SAVE($zero)
+    sw      $9,LCC_RSP_SAVE+4($zero)
+    sw      $10,LCC_RSP_SAVE+8($zero)
+    sw      $11,LCC_RSP_SAVE+12($zero)
+    sw      $12,LCC_RSP_SAVE+16($zero)
+    lw      $8,LCC_RSP_OWNER_LEN($zero)
+    lw      $9,LCC_RSP_NEXT_LEN($zero)
+    ori     $10,$zero,LCC_RSP_NEXT
+    li      $11,LCC_SOURCE
+    ori     $12,$zero,LCC_UNTAPPED
+    .org lcc_rsp+4*LCC_END_SLOT
+    sw      $12,LCC_RSP_RESULT($zero)
+    lw      $8,LCC_RSP_SAVE($zero)
+    lw      $9,LCC_RSP_SAVE+4($zero)
+    lw      $10,LCC_RSP_SAVE+8($zero)
+    lw      $11,LCC_RSP_SAVE+12($zero)
+    lw      $12,LCC_RSP_SAVE+16($zero)
+lcc_rsp_break:
+    break
+     nop
+lcc_rsp_end:
+lcc_ops:
+    mtc0    $8,$2               /* Incumbent SP_RD_LEN. */
+    mtc0    $10,$0              /* Follower SP_MEM_ADDR. */
+    mtc0    $11,$1              /* Follower SP_DRAM_ADDR. */
+    mtc0    $9,$2               /* Follower SP_RD_LEN. */
+    lw      $12,LCC_RSP_OWNER($zero)
+    lw      $12,LCC_RSP_NEXT($zero)
+    mfc0    $12,$5              /* SP_DMA_FULL. */
+    mfc0    $12,$6              /* SP_DMA_BUSY. */
+    .set pop

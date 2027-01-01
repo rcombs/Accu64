@@ -1789,7 +1789,7 @@ ID | Test | Run | Registration
 2686 | memory.rdram-selector-census | [`test`](../src/rdram/rdram_selector_census.c#L99) | [`rdram_selector_census.c`](../src/rdram/rdram_selector_census.c#L167)
 2687 | cpu.icache-refill-sp-signal (CPU clocks) | [`isw_test`](../src/icache/icache_refill_signal.inc#L401) | [`icache_victim_prime.c`](../src/icache/icache_victim_prime.c#L326)
 2688 | bus.sp-register-sample (CPU clocks) | [`psm_test`](../src/contention/mmio_sp_sample.inc#L304) | [`mmio_bus.c`](../src/contention/mmio_bus.c#L933)
-2689 | rcp.sp-dp-command-spacing (CPU clocks) | [`test`](../src/contention/rcp_command_spacing.c#L719) | [`rcp_command_spacing.c`](../src/contention/rcp_command_spacing.c#L793)
+2689 | rcp.sp-dp-command-spacing (CPU clocks) | [`test`](../src/contention/rcp_command_spacing.c#L720) | [`rcp_command_spacing.c`](../src/contention/rcp_command_spacing.c#L796)
 2690 | rsp.reciprocal-latches (CPU clocks) | [`rsl_test`](../src/rsp/rsp_reciprocal_latches.inc#L233) | [`rsp_posted_signal.c`](../src/rsp/rsp_posted_signal.c#L350)
 
 ## 2700–2799
@@ -2005,6 +2005,7 @@ ID | Test | Run | Registration
 4123 | rsp.dma-length-local-acceptance | [`sp_length_acceptance`](../src/sp/sp_return_refresh_intersection.inc#L695) → [`sri_run`](../src/sp/sp_return_refresh_intersection.inc#L554) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L393)
 4124 | rcp.register-during-ri-wait (CPU clocks) | [`cbus_ready`](../src/rdram/rdram_cbus_ready.inc#L302) | [`rdram_three.c`](../src/rdram/rdram_three.c#L590)
 4125 | rcp.sp-blocked-load-release (CPU clocks) | [`test_sp_blocked_release`](../src/contention/sp_blocked_release.c#L669) | [`sp_blocked_release.c`](../src/contention/sp_blocked_release.c#L745)
+4126 | sp.late-cpu-dma-contender | [`lcc_test`](../src/contention/cbus_late_contender.inc#L436) | [`rcp_command_spacing.c`](../src/contention/rcp_command_spacing.c#L798)
 
 ## 65500–65599
 

@@ -1,4 +1,5 @@
 #include "cpu/count_phase.h"
+#include "fault.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
 #include "rcp_command_spacing_layout.h"
@@ -789,8 +790,12 @@ static const struct accu_parameter_range ranges[] = {
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_2689 = {.parameters = &parameters};
 
+#include "cbus_late_contender.inc"
+
 ACCU_TEST_TABLE(accu_rcp_command_spacing_tests) = {
     {ID, "rcp.sp-dp-command-spacing (CPU clocks)", test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2689},
+    {LCC_ID, "sp.late-cpu-dma-contender", lcc_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4126},
     {0},
 };
