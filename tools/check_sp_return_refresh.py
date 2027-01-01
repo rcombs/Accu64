@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode SRI1, SPS1, SRL1 and SRP1 BANK projections, SP markers and taps."""
+"""Decode SRI1, SPS1, SRL1, SRP1 and SRA1 BANK projections and SP taps."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -17,6 +17,7 @@ except ImportError:
     from scope_mailbox import MAILBOX_MAGIC, decode as decode_mailbox
 
 ID = 2856
+ACCEPT_ID = 4123
 # Submitted receipts used 7 and 8 before SRI1 moved after the SMF1 profiles.
 REVERSE_BY_PROFILE = {7: False, 8: True, 11: False, 12: True}
 STROBES = 120
@@ -46,6 +47,19 @@ PREFIX_FLANK = ("guards", "target", "len2", "len2-target")
 PREFIX_CASES = (*((22, arm) for arm in PREFIX_ARMS),
                 *((slot, arm) for slot in (21, 23) for arm in PREFIX_FLANK))
 PREFIX_VISITS = 8 * len(PHASES) * len(PREFIX_CASES)
+ACCEPT_PROFILES = {0: False, **{p: (p - 0x31) % 2 == 1 for p in range(0x31, 0x39)}}
+ACCEPT_OFFSETS = (-120, -24, -12, 16)
+ACCEPT_NAMES = ("nop", "length", "one", "one-length", "two", "two-length", "dram", "busy", "word")
+ACCEPT_DRY = ("dry-length", "dry-one", "dry-two", "dry-dram", "dry-busy", "dry-word")
+ACCEPT_COMPACT = (
+    (0, "nop"), *((slot, "length") for slot in (18, 21, 24, 26)),
+    *((21, name) for name in ("one", "one-length", "two", "two-length")),
+    (22, "dram"), (18, "busy"), (18, "word"), (24, "busy"), (24, "word"),
+    (22, "dry-length"), (22, "dry-two"),
+)
+ACCEPT_MAIN = ((0, "nop"), *((slot, name) for slot in range(18, 27) for name in ACCEPT_NAMES[1:]))
+ACCEPT_EARLY = tuple((slot, name) for slot in (12, 14, 16) for name in ("length", "dram", "busy", "word"))
+ACCEPT_TAIL = tuple((22, name) for name in ACCEPT_DRY)
 
 
 def plan(cell):
@@ -118,6 +132,30 @@ def prefix_reads(row, values, sample_pc):
     return reads
 
 
+def accept_plan(cell, profile, cases):
+    cohort, index = divmod(cell - STROBES // 2, len(cases))
+    slot, name = cases[index]
+    arm = ACCEPT_NAMES.index(name) if name in ACCEPT_NAMES else len(ARMS) + ACCEPT_DRY.index(name)
+    offset = ACCEPT_OFFSETS[(profile - 0x31) // 2 if profile else 0]
+    return arm, (cohort ^ index) & 1, offset, 0, PHASES[cohort // 2], slot, name
+
+
+def accept_reads(row, values, sample_pc):
+    name, slot = row["arm"], row["slot"]
+    taps = []
+    if name.startswith(("one", "two")) or name in ("dry-one", "dry-two"):
+        taps.append((1, slot - 2, "length"))
+    if name.startswith("two") or name == "dry-two":
+        taps.append((2, slot - 1, "length"))
+    if name not in ("nop", "one", "two"):
+        kind = name.removeprefix("dry-")
+        taps.append((3, slot, kind if kind in ("dram", "busy", "word") else "length"))
+    reads = length_reads(row, [tap for _, tap, _ in taps], [values[i] for i, _, _ in taps], sample_pc)
+    for read, (index, _, kind) in zip(reads, taps, strict=True):
+        read.update(nominal_slot=read["slot"], register=kind, target=index == 3)
+    return reads
+
+
 def length_reads(row, slots, values, sample_pc):
     if not slots or "marker_from_issue_qcount" not in row or row["cutoff_open"] is None or row["missed_bank"]:
         return [dict(slot=slot, value=value) for slot, value in zip(slots, values)]
@@ -137,8 +175,8 @@ def decode(raw):
     mailbox = None
     if raw.startswith(MAILBOX_MAGIC):
         mailbox, raw = decode_mailbox(raw)
-        if ((mailbox["id"], mailbox["status"]) != (ID, 0) or
-                mailbox["raw_magic"] not in ("SRI1", "SPS1", "SRL1", "SRP1")):
+        if (mailbox["status"] != 0 or
+                mailbox["raw_magic"] not in ("SRI1", "SPS1", "SRL1", "SRP1", "SRA1")):
             raise ValueError("expected a #2856 refresh mailbox")
     if len(raw) < HEADER.size + FOOTER[1].size:
         raise ValueError("truncated SRI1 packet")
@@ -147,15 +185,23 @@ def decode(raw):
     service = magic == b"SPS1"
     length = magic == b"SRL1"
     prefix = magic == b"SRP1"
-    profiles = ({17: False, 18: True} if prefix else {15: False, 16: True} if length else
+    acceptance = magic == b"SRA1"
+    # Version 1 SRA1 packets are archived from the #2856 scout.
+    if mailbox and mailbox["id"] != (ACCEPT_ID if acceptance and version == 2 else ID):
+        raise ValueError("unexpected refresh mailbox test ID")
+    profiles = (ACCEPT_PROFILES if acceptance else {17: False, 18: True} if prefix else {15: False, 16: True} if length else
                 {13: False, 14: True} if service else REVERSE_BY_PROFILE)
-    visits = PREFIX_VISITS if prefix else LENGTH_VISITS if length else VISITS
+    accept_cases = (ACCEPT_COMPACT if not profile else
+                    ACCEPT_MAIN + (ACCEPT_EARLY if version == 2 else ()) + ACCEPT_TAIL)
+    visits = (2 * len(PHASES) * len(accept_cases) if acceptance else
+              PREFIX_VISITS if prefix else LENGTH_VISITS if length else VISITS)
     fixed_slot = SERVICE_FIXED_SLOT if service else MARKER_SLOT
-    layout = 2 if length or prefix else version
+    length_family = length or prefix or acceptance
+    layout = 2 if length_family else version
     lattice, footer = LATTICE.get(layout), FOOTER.get(layout)
-    spill_bytes = LENGTH_SPILLS.size if length or prefix else 0
-    if (not lattice or not footer or magic not in (b"SRI1", b"SPS1", b"SRL1", b"SRP1") or
-            version not in ((1,) if length or prefix else (2, 3) if service else (1, 2)) or
+    spill_bytes = LENGTH_SPILLS.size if length_family else 0
+    if (not lattice or not footer or magic not in (b"SRI1", b"SPS1", b"SRL1", b"SRP1", b"SRA1") or
+            version not in ((1, 2) if acceptance else (1,) if length_family else (2, 3) if service else (1, 2)) or
             (stride, expected) != (CLOCK_OFFSET + lattice.size, STROBES + visits) or
             profile not in profiles or count > expected or (mailbox and mailbox["parameter"] != profile) or
             len(raw) != HEADER.size + count * (stride + spill_bytes) + footer.size):
@@ -186,6 +232,8 @@ def decode(raw):
             arm, bank, offset, phase, expected_slot, device = service_plan(cell, version)
             selected_source += 0x200000 * device
             expected_pad, name = 0, SERVICE_ARMS[arm]
+        elif acceptance and not strobe:
+            arm, bank, offset, expected_pad, phase, expected_slot, name = accept_plan(cell, profile, accept_cases)
         elif (length or prefix) and not strobe:
             profile_plan = prefix_plan if prefix else length_plan
             arm, bank, offset, expected_pad, phase, expected_slot, device = profile_plan(cell)
@@ -203,9 +251,9 @@ def decode(raw):
                    cutoff_open=[cut_lo, cut_hi] if cut_models else None)
         release = precise_clocks(row, proof)
         row.update(release)
-        if prefix:
+        if prefix or acceptance:
             row.pop("probe_from_edge_qcount", None)
-        if service or length or prefix:
+        if service or length_family:
             row["source"] = selected_source
         retirement = service and name in ("retired", "retired-dry")
         if strobe or retirement:
@@ -234,16 +282,18 @@ def decode(raw):
             if cut_models:
                 first, last = row["marker_from_issue_qcount"]
                 row["offer_cutoff_master"] = [cut_lo + first - marker + offer, cut_hi + last - marker + offer]
-            if slot and not prefix:
+            if slot and not (prefix or acceptance):
                 tap = 3 * (sample_pc // 4 + slot + pad)
                 row["tap_age_master"] = [lo + tap, tail + tap]
                 if cut_models:
                     row["tap_cutoff_master"] = [cut_lo + first - marker + tap, cut_hi + last - marker + tap]
-        if (length or prefix) and not strobe:
-            if prefix or name in ("dense", "even", "odd"):
+        if length_family and not strobe:
+            if acceptance or prefix or name in ("dense", "even", "odd"):
                 values = LENGTH_SPILLS.unpack_from(raw, HEADER.size + count * stride + index * spill_bytes)
                 row["spills"] = values
-                if prefix:
+                if acceptance:
+                    row["reads"] = accept_reads(row, values, sample_pc)
+                elif prefix:
                     row["reads"] = prefix_reads(row, values, sample_pc)
                 else:
                     nominal = LENGTH_TRAINS[arm - 2 - len(LENGTH_SINGLES)]

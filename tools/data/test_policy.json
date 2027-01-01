@@ -1842,6 +1842,7 @@
     {"id": 4119, "name": "cpu.sp-gap-continuation-read-window (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4120, "name": "cpu.sp-gap-successor-restart (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4122, "name": "sp.cpu-input-latch-release", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4123, "name": "rsp.dma-length-local-acceptance", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

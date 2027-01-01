@@ -390,5 +390,7 @@ ACCU_TEST_TABLE(accu_sp_bank_eligibility_tests) = {
                         .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2844),
     { SOP_ID, "rsp.dma-length-offer-phase (quarter Count)", sp_word_offer_phase,
       .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_2856 },
+    { SRA_ID, "rsp.dma-length-local-acceptance", sp_length_acceptance,
+      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4123 },
     {0},
 };

@@ -73,7 +73,7 @@ static bool srp_patch(const struct sop_row *r, uint32_t source)
 {
     uint8_t slots[SRL_TAPS] = {0};
     srp_slots(r, slots);
-    return srl_install(r, source, srp_dry(r->tap.arm), 0, slots, srp_status(r->tap.arm));
+    return srl_install(r, source, srp_dry(r->tap.arm), 0, slots, srp_status(r->tap.arm), 0);
 }
 
 static unsigned srp_collect(const struct sop_row *r, struct srl_reads *reads)

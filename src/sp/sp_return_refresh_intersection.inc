@@ -44,7 +44,8 @@ _Static_assert(sizeof(struct sri_row) == 348 && sizeof(struct sri_fit) == 48 &&
 
 static unsigned sri_order(unsigned profile, unsigned index, unsigned count)
 {
-    return profile == SRI_REVERSE || profile == SPS_REVERSE || profile == SRL_REVERSE || profile == SRP_REVERSE ?
+    return profile == SRI_REVERSE || profile == SPS_REVERSE || profile == SRL_REVERSE || profile == SRP_REVERSE ||
+           (profile >= SRA_FIRST && (profile - SRA_FIRST) % 2) ?
            count - 1 - index : index;
 }
 
@@ -124,6 +125,7 @@ static void sri_plan(struct sri_row *, unsigned);
 #include "sp_strobe_payload_service.inc"
 #include "sp_return_length_bracket.inc"
 #include "sp_length_prefix.inc"
+#include "sp_length_acceptance.inc"
 
 static unsigned sri_sample(struct sop_precise_row *r, const struct sbe_packet *p, const struct sri_fit *fit,
                            uint32_t source, struct srl_reads *reads)
@@ -132,6 +134,7 @@ static unsigned sri_sample(struct sop_precise_row *r, const struct sbe_packet *p
     const bool calibration = tap->arm == SRI_BANK_READ;
     const bool service = p->magic == SPS_MAGIC;
     const bool prefix = p->magic == SRP_MAGIC;
+    const bool acceptance = p->magic == SRA_MAGIC;
     if (reads)
         *reads = (struct srl_reads){0};
     if (!calibration) {
@@ -140,7 +143,7 @@ static unsigned sri_sample(struct sop_precise_row *r, const struct sbe_packet *p
         if (service)
             sps_patch(&r->base, source);
         else if (reads) {
-            if (!(prefix ? srp_patch(&r->base, source) : srl_patch(&r->base, source)))
+            if (!(acceptance ? sra_patch(&r->base) : prefix ? srp_patch(&r->base, source) : srl_patch(&r->base, source)))
                 return BAD_SETUP;
         } else if (!sri_patch(&r->base))
             return BAD_SETUP;
@@ -164,13 +167,14 @@ static unsigned sri_sample(struct sop_precise_row *r, const struct sbe_packet *p
     }
     if (!(service && sps_retirement(tap->arm)) && !sop2_marker(r, true))
         errors |= SOP_BAD_TRAIN;
-    const bool dry = tap->arm == SRI_DRY || (service && tap->arm == SPS_RETIRE_DRY) ||
+    const bool dry = acceptance ? sra_dry(tap->arm) :
+                     tap->arm == SRI_DRY || (service && tap->arm == SPS_RETIRE_DRY) ||
                      (prefix && srp_dry(tap->arm));
     errors |= terminal_common(tap, p->end_pc, source, dry, true);
     if (tap->raw != (fit->idle_mi | SWR_MI_SP) || tap->acked != fit->idle_mi)
         errors |= SWR_BAD_MI;
     if (reads)
-        return errors | (prefix ? srp_collect(&r->base, reads) : srl_collect(&r->base, reads));
+        return errors | (acceptance ? sra_collect(&r->base, reads) : prefix ? srp_collect(&r->base, reads) : srl_collect(&r->base, reads));
     if (service) {
         if (tap->arm == SPS_LENGTH)
             return errors | (tap->sample == 0xff8 ? 0 : BAD_SAMPLE_LEN);
@@ -446,17 +450,18 @@ static void sri_score(struct sbe_packet *p, struct sri_row *rows)
         p->errors |= SRI_BAD_CUTOFF;
 }
 
-static void sri_scope(struct accu_result *result, unsigned profile)
+static void sri_run(struct accu_result *result, unsigned profile, bool acceptance)
 {
     if (get_tv_type() != TV_NTSC) {
         accu_skip(result, ACCU_SKIP_TV_REGION);
         return;
     }
     const bool service = profile == SPS_FORWARD || profile == SPS_REVERSE;
-    const bool bracket = profile >= SRL_FORWARD;
-    const bool prefix = profile >= SRP_FORWARD;
-    volatile uint32_t *const alt = service || bracket ? accu_expansion_workspace(SWB_ALT_SOURCE, 8) : NULL;
-    if ((service || bracket) && !alt) {
+    const bool bracket = acceptance || profile >= SRL_FORWARD;
+    const bool prefix = profile == SRP_FORWARD || profile == SRP_REVERSE;
+    const bool needs_alt = !acceptance && (service || bracket);
+    volatile uint32_t *const alt = needs_alt ? accu_expansion_workspace(SWB_ALT_SOURCE, 8) : NULL;
+    if (needs_alt && !alt) {
         accu_skip(result, ACCU_SKIP_EXPANSION);
         return;
     }
@@ -469,12 +474,14 @@ static void sri_scope(struct accu_result *result, unsigned profile)
 
     struct sbe_packet *const p = UncachedAddr(&PACKET);
     struct sri_row *const rows = (void *)p->rows;
-    struct srl_reads *const reads = (void *)(rows + (prefix ? SRP_ROWS : SRL_ROWS));
+    const unsigned count = acceptance ? SRI_STROBES + SRA_COHORTS * sra_cases(profile) :
+                           prefix ? SRP_ROWS : bracket ? SRL_ROWS : SRI_ROWS;
+    struct srl_reads *const reads = (void *)(rows + count);
     struct sri_fit fit = {0};
     *p = (struct sbe_packet){
-        .magic = prefix ? SRP_MAGIC : bracket ? SRL_MAGIC : service ? SPS_MAGIC : SRI_MAGIC,
-        .version = bracket ? 1 : service ? 3 : 2, .profile = profile,
-        .expected = prefix ? SRP_ROWS : bracket ? SRL_ROWS : SRI_ROWS,
+        .magic = acceptance ? SRA_MAGIC : prefix ? SRP_MAGIC : bracket ? SRL_MAGIC : service ? SPS_MAGIC : SRI_MAGIC,
+        .version = acceptance ? 2 : bracket ? 1 : service ? 3 : 2, .profile = profile,
+        .expected = count,
         .stride = sizeof(*rows), .period = SBE_REFRESH_PERIOD, .source = SOURCE,
         .destination = RESPONSE_DESTINATION, .offer_pc = 4 * (sbe_rsp_offer - sbe_rsp),
         .sample_pc = 4 * (sbe_rsp_slots - sbe_rsp), .end_pc = 4 * (sbe_rsp_end - sbe_rsp - 1),
@@ -516,6 +523,8 @@ static void sri_scope(struct accu_result *result, unsigned profile)
         uint32_t source = SOURCE;
         if (service)
             source = sps_plan(row, cell);
+        else if (acceptance)
+            sra_plan(row, cell, profile);
         else if (prefix)
             source = srp_plan(row, cell);
         else if (bracket)
@@ -555,6 +564,8 @@ finish:
     if (!p->errors) {
         if (service)
             sps_score(p, rows);
+        else if (acceptance)
+            sra_score(p, rows, reads);
         else if (prefix)
             srp_score(p, rows);
         else if (bracket)
@@ -572,5 +583,21 @@ finish:
         accu_exact_scored(result, p->errors, SWR_BAD_MARKER | SOP_BAD_CUT | BAD_SAMPLE_LEN);
     else
         accu_exact(result, p->errors, 0);
-    accu_probe_capture(SOP_ID, p, bytes + sizeof fit);
+    accu_probe_capture(acceptance ? SRA_ID : SOP_ID, p, bytes + sizeof fit);
 }
+
+static void sri_scope(struct accu_result *result, unsigned profile)
+{
+    sri_run(result, profile, false);
+}
+
+static void sp_length_acceptance(struct accu_result *result)
+{
+    sri_run(result, accu_test_argument(), true);
+}
+
+static const struct accu_parameter_range sra_ranges[] = {
+    {SRA_FIRST, SRA_LAST, 1, "Isolated SP length edge, far and across BANK, forward/reverse"},
+};
+static const struct accu_parameters sra_parameters = {.ranges = sra_ranges, .range_count = 1};
+const struct accu_test_meta accu_meta_4123 = {.parameters = &sra_parameters};

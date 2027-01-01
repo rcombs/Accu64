@@ -47,7 +47,7 @@ static uint32_t srl_plan(struct sri_row *row, unsigned cell)
 }
 
 static bool srl_install(const struct sop_row *r, uint32_t source, bool dry, unsigned single,
-                        const uint8_t *train, bool status_prefix)
+                        const uint8_t *train, bool status_prefix, uint32_t target)
 {
     const unsigned slots = sbe_rsp_slots - sbe_rsp;
     const unsigned stop = sbe_rsp_end - sbe_rsp - 2;
@@ -68,8 +68,9 @@ static bool srl_install(const struct sop_row *r, uint32_t source, bool dry, unsi
         if (train && train[i]) {
             const unsigned at = train[i] - r->pad;
             /* SP_STATUS is COP0 register 4 in the RSP view. */
-            imem[slots + at] = status_prefix && (i == 1 || i == 2) ?
-                               0x40002000u | ((i + 1) << 16) : swr_read(SWB_LEN, i + 1);
+            const uint32_t read = status_prefix && (i == 1 || i == 2) ?
+                                  0x40002000u | ((i + 1) << 16) : swr_read(SWB_LEN, i + 1);
+            imem[slots + at] = i == 3 && target ? target : read;
             imem[stop + i] = 0xac000000u | ((i + 1) << 16) | byte;
         }
     }
@@ -85,7 +86,7 @@ static bool srl_patch(const struct sop_row *r, uint32_t source)
 {
     const unsigned arm = r->tap.arm;
     return srl_install(r, source, arm == SRL_DRY, r->slot,
-                       arm >= SRL_DENSE ? srl_trains[arm - SRL_DENSE] : NULL, false);
+                       arm >= SRL_DENSE ? srl_trains[arm - SRL_DENSE] : NULL, false, 0);
 }
 
 static unsigned srl_collect(const struct sop_row *r, struct srl_reads *reads)

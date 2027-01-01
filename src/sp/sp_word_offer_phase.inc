@@ -9,6 +9,7 @@ enum {
     SRP_FORWARD, SRP_REVERSE,
 };
 enum { SOP_FIXED_FORWARD = 0x1a, SOP_FIXED_REVERSE, SOP_COMPACT_REVERSE };
+enum { SRA_ID = 4123, SRA_FIRST = 0x31, SRA_LAST = SRA_FIRST + 7 };
 static void sri_scope(struct accu_result *, unsigned);
 enum {
     SOP_MARKER, SOP_DRY, SOP_LEN_8, SOP_LEN_20, SOP_LEN_24, SOP_LEN_32,
