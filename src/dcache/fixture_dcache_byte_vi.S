@@ -1,4 +1,5 @@
 #include "../../tests/dcache_byte_vi/layout.h"
+#include "cache_fill_step.inc"
 
     .set noreorder
     .text
@@ -99,10 +100,7 @@ stream_measure:
     .rept   \gap
     nop
     .endr
-    addiu   $a0,$a0,\stride
-    sltu    $t0,$a0,$a2
-    bnez    $t0,.Lstore\@
-     \store $zero,-\stride($a0)
+    accu_cache_fill_step \stride,\store,$a0,$a2,$t0,.Lstore\@
     bne     $a0,$a1,.Lhalf\@
      nop
     mfc0    $t7,$9
