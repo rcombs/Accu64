@@ -5309,3 +5309,32 @@ substitution fails all 38 expanded visits where it predicts a
 different observed SP side. Erasing the sham marker shift fails seven
 low-step phase observations in each order. The isolated observations
 bound the public return sequence and leave private grants unresolved.
+
+### DRT1 tail length by SP offer phase
+
+The follow-up ROM SHA-256 is
+`bdea39c7026ecb62aed4509e5f54dedb53ee1e6902d7f1bc47829767aa3de99b`.
+Its raw packets, decoder and scorer replay are archived in
+`Accu64Validation/runs/dp-tail-phase-cross-bdea39c7026e-scoped/`.
+The 630-visit /0xb and /0xc cold runs agree at every matched tap,
+with intersecting RI BANK brackets. The guarded DPC origin and
+the original unshifted release hold CPU END at clock 2185.
+
+At SP step 1, END 141 and 145 bracket the first new DMEM word
+and first clear BUSY between slots 22 and 23. END 150 and the full
+512-qword train bracket both between 23 and 24. The full train at
+step 7 puts both between 17 and 18. The retained step-3 and step-0
+controls give first new and first clear at 22 and 12 respectively.
+The offer-relative floor of 21 misses the two short step-1 arms and
+the step-7 arm. The DP-relative floor predicts each of these edges.
+At step 7 the first CURRENT tap sees qword 143 in the active arm
+and 142 in the sham. The first qword 141 slot is projected from
+the matched progression.
+
+Default retains the previous 364 visits and adds 32 matched
+witnesses. The production final report rejects the offer-relative
+model in 14 visits per dense order and four compact visits. A
+one-slot error in word publication or BUSY clear fails 14 visits
+per dense order and four compact visits in either direction.
+The exact CURRENT and sampled Cause brackets separately check
+the opening and sham witnesses.
