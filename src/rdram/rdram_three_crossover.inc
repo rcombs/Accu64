@@ -26,12 +26,16 @@ struct tc_trace {
     struct span row;
     uint32_t row_word, ri_end, prime_word, half_tap[4];
 };
-struct tc_live { struct tc_plan plan; struct tc_trace trace; };
+struct tc_live {
+    struct tc_plan plan;
+    struct tc_trace trace;
+    uint32_t shift, bank_delay, reserved[2];
+};
 struct tc_cell {
     uint16_t pi_age, dp_age, tap_age, slots;
     uint8_t mask, observer, target, swap, cohort;
     int8_t dp_half;
-    uint8_t padding[2];
+    uint8_t shift, anchor;
 };
 struct tc_row {
     struct tc_cell key;
@@ -53,10 +57,12 @@ _Static_assert(sizeof TC_PACKET <= ACCU_probe_packet_BYTES && sizeof TC_LIVE <= 
                offsetof(struct tc_trace, cpu_word) == TC_CPU_WORD && offsetof(struct tc_trace, retire) == TC_RETIRE &&
                offsetof(struct tc_trace, row_word) == TC_ROW_WORD, "RTX1 live storage and packet layout");
 _Static_assert(TC_PI_DEST % 128 == 0 && TC_PI_DEST + TC_LENGTH + 4 < OWNER_PAGE + 0x800 &&
-               sizeof(struct tc_live) % 16 == 0, "RTX1 single PI buffer and live alignment");
+               sizeof(struct tc_live) % 16 == 0 && offsetof(struct tc_live, shift) == JT_SHIFT &&
+               offsetof(struct tc_live, bank_delay) == JT_BANK_DELAY, "RTX1 and RTJ1 live alignment");
 
 extern const uint32_t accu_tc_cpu[], accu_tc_cpu_end[];
 extern const uint32_t accu_tc_pi[], accu_tc_owner[], accu_tc_sp[], accu_tc_dp[], accu_tc_read[];
+extern const uint32_t accu_jt_cpu[], accu_jt_cpu_end[], accu_jt_sp[], accu_jt_dp[];
 static volatile uint32_t *const tc_pi = (void *)0xa4600000u;
 static const uint32_t tc_domain[] = {0x40, 0x12, 7, 3};
 static uint32_t tc_pi_saved[6];
@@ -87,6 +93,8 @@ static void tc_add(struct tc_packet *p, unsigned cohort, unsigned swap, unsigned
         .observer = observer, .target = target, .swap = swap, .cohort = cohort,
     };
 }
+
+#include "rdram_joint_translation.inc"
 
 static void tc_probe_pages(struct tc_packet *p, unsigned cohort, unsigned swap, unsigned clients,
                            unsigned pi_age, unsigned dp_age)
@@ -295,7 +303,10 @@ static void tc_validate(struct tc_packet *p, struct tc_row *r, unsigned source, 
     const unsigned origin = t->open[2];
     const bool spi = k->mask & SP, pii = k->mask & TC_PI_CLIENT;
     const unsigned half = t->open[1] - t->open[0] - 1;
-    if (half || t->open[2] - t->open[0] != 4 || (origin - p->origin) % 3 ||
+    const bool joint = p->magic == JT_MAGIC;
+    if (joint) {
+        r->flags |= jt_phase_flags(p, r);
+    } else if (half || t->open[2] - t->open[0] != 4 || (origin - p->origin) % 3 ||
         t->bank[1] - t->bank[0] > 128 || origin - t->bank[1] < TC_BANK_AGE ||
         origin - t->bank[1] > TC_BANK_AGE + 128 ||
         (t->bank[2] & (RI_ENABLE | RI_BANK)) != (RI_ENABLE | RI_BANK) ||
@@ -309,18 +320,20 @@ static void tc_validate(struct tc_packet *p, struct tc_row *r, unsigned source, 
         t->prime_word != PRIME_TAG)
         r->flags |= BAD_PHASE;
     const bool straight = k->tap_age - k->dp_age < 26;
-    if (straight ? (t->cpu.lo - t->dp.hi > 16 || t->cpu.lo - t->dp.lo > 24) :
-                   t->cpu.lo - origin != k->tap_age)
+    if (!joint && (straight ? (t->cpu.lo - t->dp.hi > 16 || t->cpu.lo - t->dp.lo > 24) :
+                   t->cpu.lo - origin != k->tap_age))
         r->flags |= BAD_PHASE;
     if (!t->marker.hi || t->marker.hi - t->sp.hi > TC_RETIRE_AGE - TC_SP_RELEASE ||
         ((t->state[0] & 15) != 3) || (spi && r->sp_cursor != source + 8))
         r->flags |= BAD_SP;
     if (t->state[1] != end || t->state[2] & TLS_IDLE || !(r->pending & MI_SP) || (r->pending & MI_DP))
         r->flags |= BAD_DP;
-    if (t->state[3] != (pii ? 8u : 0) || r->pi_status != t->state[3] ||
-        (r->pending & TC_PI_IRQ) != (pii ? TC_PI_IRQ : 0) ||
+    const bool unexpected_pi_irq = (r->pending & TC_PI_IRQ) != (pii ? TC_PI_IRQ : 0);
+    const bool bad_pi_state = joint ? (r->pi_status & 15u) != 0 :
+        t->state[3] != (pii ? 8u : 0) || r->pi_status != t->state[3] ||
         r->pi_dram != TC_PI_DEST + (pii ? TC_LENGTH : 0) ||
-        r->pi_cart != p->cart + (pii ? TC_LENGTH : 0))
+        r->pi_cart != p->cart + (pii ? TC_LENGTH : 0);
+    if (unexpected_pi_irq || bad_pi_state)
         r->flags |= BAD_SETUP;
 
     const unsigned want_sp = spi ? SP_HIGH ^ k->swap : GUARD;
@@ -329,12 +342,13 @@ static void tc_validate(struct tc_packet *p, struct tc_row *r, unsigned source, 
         dmem[PGO_SP_OWNER_DEST / 4 + 1] != (spi ? SP_LOW ^ k->swap : GUARD) ||
         ram(source)[-1] != GUARD || ram(source)[2] != GUARD ||
         ram(list)[-1] != GUARD || ram(list)[0] || ram(list)[1] || ram(list)[2] != GUARD ||
-        ram(TC_PI_DEST)[-1] != TC_GUARD || ram(TC_PI_DEST)[TC_LENGTH / 4] != TC_GUARD ||
+        (!joint && (ram(TC_PI_DEST)[-1] != TC_GUARD || ram(TC_PI_DEST)[TC_LENGTH / 4] != TC_GUARD)) ||
         t->row_word != tag(probe))
         r->flags |= BAD_WORD;
-    for (unsigned i = 0; i < TC_LENGTH / 4; ++i)
-        if (ram(TC_PI_DEST)[i] != (pii ? tc_data(p, i * 4) : TC_GUARD))
-            r->flags |= BAD_WORD;
+    if (!joint)
+        for (unsigned i = 0; i < TC_LENGTH / 4; ++i)
+            if (ram(TC_PI_DEST)[i] != (pii ? tc_data(p, i * 4) : TC_GUARD))
+                r->flags |= BAD_WORD;
 
     const bool pi_observer = k->observer == TC_PI_WORD || k->observer == TC_PI_TAIL;
     const unsigned offset = k->observer == TC_PI_TAIL ? TC_LENGTH - 4 : 0;
@@ -347,7 +361,7 @@ static void tc_validate(struct tc_packet *p, struct tc_row *r, unsigned source, 
         (k->observer == TC_DP_STATUS && (r->local & ~0x7ffu)) ||
         ((k->observer == TC_DRY || pi_observer) && r->local) ||
         (pi_observer && t->cpu_word != TC_GUARD && t->cpu_word != (pii ? tc_data(p, offset) : TC_GUARD)) ||
-        (!pi_observer && t->cpu_word))
+        (!joint && !pi_observer && t->cpu_word))
         r->flags |= BAD_WORD;
     /* Wide PI-only and separated-order controls have deterministic
        payloads. Keep the transition, and any observer effects, in RAW. */
@@ -387,6 +401,7 @@ static void tc_visit(struct tc_packet *p, struct tc_row *r)
     const uint32_t source = pages[k->swap] + SP_WORD, list = pages[!k->swap] + DPC_WORD;
     const uint32_t end = list + (k->mask & DP ? 8 : 0), probe = pages[page] + CPU_WORD;
     const bool occupied = k->cohort == TC_OWNER;
+    const bool joint = p->magic == JT_MAGIC;
     if (!tc_idle()) {
         r->flags |= BAD_SETUP;
         return;
@@ -404,22 +419,27 @@ static void tc_visit(struct tc_packet *p, struct tc_row *r)
         dp[0] = TC_OCCUPIED;
         dma_barrier();
     }
-    for (int i = -1; i <= TC_LENGTH / 4; ++i)
-        ram(TC_PI_DEST)[i] = TC_GUARD;
-    tc_pi[0] = TC_PI_DEST;
-    tc_pi[1] = p->cart;
+    if (!joint) {
+        for (int i = -1; i <= TC_LENGTH / 4; ++i)
+            ram(TC_PI_DEST)[i] = TC_GUARD;
+        tc_pi[0] = TC_PI_DEST;
+        tc_pi[1] = p->cart;
+    }
 
     TC_LIVE = (struct tc_live){.plan = {
         .origin = p->origin, .prime = (uintptr_t)ram(PRIME), .probe = (uintptr_t)ram(probe),
         .observe = (uintptr_t)ram(TC_PI_DEST + (k->observer == TC_PI_TAIL ? TC_LENGTH - 4 : 0)),
         .pi_age = k->pi_age, .sp_age = TC_SP_RELEASE,
         .dp_age = k->dp_age, .tap_age = k->tap_age, .start = list, .end = end, .owner_end = TC_OCCUPIED + TC_OWNER_BYTES, .dp_half = k->dp_half,
-    }};
-    tc_code(accu_tc_pi, k->mask & TC_PI_CLIENT);
-    tc_code(accu_tc_read, k->observer == TC_PI_WORD || k->observer == TC_PI_TAIL);
-    tc_code(accu_tc_owner, occupied);
+    }, .shift = k->shift, .bank_delay = TC_BANK_AGE + k->anchor};
+    if (!joint) {
+        tc_code(accu_tc_pi, k->mask & TC_PI_CLIENT);
+        tc_code(accu_tc_read, k->observer == TC_PI_WORD || k->observer == TC_PI_TAIL);
+        tc_code(accu_tc_owner, occupied);
+    }
     dma_barrier();
-    inst_cache_hit_invalidate(CODE, (accu_tc_cpu_end - accu_tc_cpu) * 4);
+    if (!joint)
+        inst_cache_hit_invalidate(CODE, (accu_tc_cpu_end - accu_tc_cpu) * 4);
     typedef void (*worker)(const struct tc_plan *, struct tc_trace *, const void *);
     ((worker)(uintptr_t)CODE)(&TC_LIVE.plan, &TC_LIVE.trace, CODE);
 
@@ -443,7 +463,8 @@ static void tc_visit(struct tc_packet *p, struct tc_row *r)
             r->flags |= BAD_DP;
     }
     sp[4] = SP_WSTATUS_CLEAR_INTR | SP_WSTATUS_CLEAR_BROKE;
-    tc_pi[4] = 2;
+    if (!joint)
+        tc_pi[4] = 2;
     *mode = 0x800;
     dma_barrier();
     r->ack = *mi;
@@ -451,26 +472,30 @@ static void tc_visit(struct tc_packet *p, struct tc_row *r)
         r->flags |= BAD_SETUP;
 }
 
-static void tc_scope(struct accu_result *result, unsigned profile)
+static void tc_scope(struct accu_result *result, unsigned profile, bool joint)
 {
     struct tc_packet *const p = &TC_PACKET;
     memset(p, 0, offsetof(struct tc_packet, rows));
-    p->magic = TC_MAGIC;
+    p->magic = joint ? JT_MAGIC : TC_MAGIC;
     p->version = 1;
     p->stride = sizeof *p->rows;
     p->profile = profile;
     const uint32_t state = C0_STATUS(), start = TICKS_READ();
-    const size_t bytes = (accu_tc_cpu_end - accu_tc_cpu) * 4;
+    const uint32_t *const image = joint ? accu_jt_cpu : accu_tc_cpu;
+    const uint32_t *const image_end = joint ? accu_jt_cpu_end : accu_tc_cpu_end;
+    const size_t bytes = (image_end - image) * 4;
     /* DragonFS is the existing generated PI test asset. No SDK or cached
        ROM lookup runs inside the measured worker. */
-    if (dfs_init(DFS_DEFAULT_LOCATION) != DFS_ESUCCESS || dfs_rom_size("/payload.bin") != TC_ROM_BYTES ||
+    if ((!joint && (dfs_init(DFS_DEFAULT_LOCATION) != DFS_ESUCCESS || dfs_rom_size("/payload.bin") != TC_ROM_BYTES)) ||
         !accu_guard_rcp_origin(&p->origin) || bytes > ACCU_grant_inc_code_BYTES || !tc_idle()) {
         p->flags |= BAD_SETUP;
         goto capture;
     }
-    p->asset = dfs_rom_addr("/payload.bin") & 0x1fffffffu;
-    p->cart = (p->asset + 511u) & ~511u;
-    if (p->cart < 0x10000000u || p->cart + TC_LENGTH > p->asset + TC_ROM_BYTES ||
+    if (!joint) {
+        p->asset = dfs_rom_addr("/payload.bin") & 0x1fffffffu;
+        p->cart = (p->asset + 511u) & ~511u;
+    }
+    if ((!joint && (p->cart < 0x10000000u || p->cart + TC_LENGTH > p->asset + TC_ROM_BYTES)) ||
         !accu_probe_claim_rdp_sp_video(result)) {
         p->flags |= BAD_SETUP;
         goto capture;
@@ -478,16 +503,18 @@ static void tc_scope(struct accu_result *result, unsigned profile)
     C0_WRITE_STATUS(state & ~1u);
     *mask = 0x554;
     *mask = 2;
-    tc_pi_saved[0] = tc_pi[0];
-    tc_pi_saved[1] = tc_pi[1];
-    for (unsigned i = 0; i < COUNT(tc_domain); ++i)
-        tc_pi_saved[2 + i] = tc_pi[5 + i];
-    accu_on_cleanup(tc_restore);
-    for (unsigned i = 0; i < COUNT(tc_domain); ++i) {
-        tc_pi[5 + i] = tc_domain[i];
-        p->domain[i] = tc_pi[5 + i];
-        if (p->domain[i] != tc_domain[i])
-            p->flags |= BAD_SETUP;
+    if (!joint) {
+        tc_pi_saved[0] = tc_pi[0];
+        tc_pi_saved[1] = tc_pi[1];
+        for (unsigned i = 0; i < COUNT(tc_domain); ++i)
+            tc_pi_saved[2 + i] = tc_pi[5 + i];
+        accu_on_cleanup(tc_restore);
+        for (unsigned i = 0; i < COUNT(tc_domain); ++i) {
+            tc_pi[5 + i] = tc_domain[i];
+            p->domain[i] = tc_pi[5 + i];
+            if (p->domain[i] != tc_domain[i])
+                p->flags |= BAD_SETUP;
+        }
     }
     if (!accu_probe_quiet_ntsc_video() || !(*ri & RI_ENABLE) ||
         *ram(0x04500004) || (*ram(0x0450000c) & 0xc0000000u) || (*ram(0x04800018) & 3u)) {
@@ -501,23 +528,30 @@ static void tc_scope(struct accu_result *result, unsigned profile)
     dp[3] = 0x15;
     prepare_pages();
     *ram(OWNER_PAGE + CPU_WORD) = tag(OWNER_PAGE + CPU_WORD);
-    data_cache_hit_writeback_invalidate((void *)(0x80000000u | (TC_PI_DEST - 16)), TC_LENGTH + 32);
-    data_cache_hit_writeback_invalidate((void *)(0x80000000u | TC_OCCUPIED), TC_OWNER_BYTES);
-    for (unsigned i = 0; i < TC_OWNER_BYTES / 4; ++i)
-        ram(TC_OCCUPIED)[i] = 0;
+    if (!joint) {
+        data_cache_hit_writeback_invalidate((void *)(0x80000000u | (TC_PI_DEST - 16)), TC_LENGTH + 32);
+        data_cache_hit_writeback_invalidate((void *)(0x80000000u | TC_OCCUPIED), TC_OWNER_BYTES);
+        for (unsigned i = 0; i < TC_OWNER_BYTES / 4; ++i)
+            ram(TC_OCCUPIED)[i] = 0;
+    }
     for (unsigned i = 0; i < (unsigned)(accu_rtc_rsp_end - accu_rtc_rsp); ++i)
         imem[i] = accu_rtc_rsp[i];
     dma_barrier();
-    accu_install_code(CODE, accu_tc_cpu, bytes);
+    accu_install_code(CODE, image, bytes);
     p->code = (uintptr_t)CODE;
-    p->launch[0] = p->code + 4 * (accu_tc_pi - accu_tc_cpu);
-    p->launch[1] = p->code + 4 * (accu_tc_sp - accu_tc_cpu);
-    p->launch[2] = p->code + 4 * (accu_tc_dp - accu_tc_cpu);
+    p->launch[0] = joint ? 0 : p->code + 4 * (accu_tc_pi - image);
+    p->launch[1] = p->code + 4 * ((joint ? accu_jt_sp : accu_tc_sp) - image);
+    p->launch[2] = p->code + 4 * ((joint ? accu_jt_dp : accu_tc_dp) - image);
     p->rsp_offer = 4 * (accu_rtc_rsp_offer - accu_rtc_rsp);
     p->rsp_tap = 4 * (accu_rtc_rsp_read - accu_rtc_rsp);
-    tc_schedule(p);
+    if (joint)
+        jt_schedule(p);
+    else
+        tc_schedule(p);
+    const bool reverse = joint ? profile && !(profile & 1) :
+                         profile == TC_REVERSE || profile == TC_INSERT_REVERSE;
     for (unsigned j = 0; j < p->planned && !(p->flags & (BAD_SETUP | BAD_DP | BAD_SP)); ++j) {
-        const unsigned i = order(j, p->planned, profile == TC_REVERSE || profile == TC_INSERT_REVERSE);
+        const unsigned i = order(j, p->planned, reverse);
         tc_visit(p, &p->rows[i]);
         p->flags |= p->rows[i].flags;
         ++p->count;
@@ -526,6 +560,8 @@ static void tc_scope(struct accu_result *result, unsigned profile)
         p->flags |= BAD_PHASE;
     if (!p->planned || p->count != p->planned)
         p->flags |= BAD_SETUP;
+    if (joint && !p->flags)
+        jt_grade(p);
 capture:
     p->elapsed = TICKS_READ() - start;
     C0_WRITE_STATUS(state);
@@ -533,5 +569,5 @@ capture:
         accu_exact(result, p->flags, 0);
     const size_t size = offsetof(struct tc_packet, rows) + p->planned * sizeof *p->rows;
     data_cache_hit_writeback(p, size);
-    accu_probe_capture(ID, p, size);
+    accu_probe_capture(joint ? JT_ID : ID, p, size);
 }

@@ -35,4 +35,9 @@
 #define TC_RETIRE_AGE 1680
 #define TC_BANK_AGE 256
 
+#define JT_SHIFT (48+TC_TRACE_BYTES)
+#define JT_BANK_DELAY (JT_SHIFT+4)
+#define JT_PRIME_AGE 32
+#define JT_OPEN_DELAY 96
+
 #endif

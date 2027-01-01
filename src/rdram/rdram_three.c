@@ -496,7 +496,7 @@ static void three_clients(struct accu_result *result)
     }
     const unsigned profile = accu_test_argument();
     if (profile >= TC_FORWARD && profile <= TC_INSERT_REVERSE) {
-        tc_scope(result, profile);
+        tc_scope(result, profile, false);
         return;
     }
     if (!accu_probe_claim_rdp_sp_video(result))
@@ -586,6 +586,24 @@ const struct accu_test_meta accu_meta_4036 = {.parameters = &rtc_parameters};
 
 #include "rdram_two_reader_versions.inc"
 
+static void joint_translation(struct accu_result *result)
+{
+    if (get_tv_type() != TV_NTSC || get_memory_size() != 0x800000) {
+        accu_skip(result, ACCU_SKIP_TARGETED);
+        return;
+    }
+    tc_scope(result, accu_test_argument(), true);
+}
+
+static const struct accu_parameter_range jt_ranges[] = {
+    {1, 2, 1, "Two-RCP-clock translation grid in reciprocal order"},
+    {3, 4, 1, "Reciprocal grid with the opening advanced by two CPU clocks"},
+    {5, 6, 1, "Reciprocal translation from a second BANK-relative origin"},
+    {7, 8, 1, "Two-CPU-clock offset from the second BANK-relative origin"},
+};
+static const struct accu_parameters jt_parameters = {.ranges = jt_ranges, .range_count = COUNT(jt_ranges)};
+const struct accu_test_meta accu_meta_4128 = {.parameters = &jt_parameters};
+
 ACCU_TEST_TABLE(accu_rdram_three_tests) = {
     {RVO_ID, "rdram.two-readers-around-pi-publication", two_reader_versions, .expansion = true,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4130},
@@ -593,5 +611,7 @@ ACCU_TEST_TABLE(accu_rdram_three_tests) = {
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4036},
     {CRB_ID, "rcp.register-during-ri-wait (CPU clocks)", cbus_ready, .expansion = true,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4124},
+    {JT_ID, "rdram.sp-dpc-joint-phase-translation", joint_translation, .expansion = true,
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4128},
     {0},
 };
