@@ -2044,6 +2044,62 @@ python3 -B tools/scope_mailbox.py select accu64.z64 cbus-order.z64 4022 3
 python3 -B tools/check_cbus_command_order.py raw.bin --check --json cbus-order.json
 ~~~
 
+### SP memory loads across DMA release
+
+**#4125 SBR1** runs one uncached, dependent CPU LW during a resident
+RSP program. The RSP launches a 136- or 256-byte same-page transfer
+from RDRAM to DMEM at IMEM slot 56. The quiet control executes a NOP
+there. The CPU word in DMEM is outside the transfer. The comparison
+uses a word outside the IMEM program, SP_STATUS, MI_VERSION, and an
+annulled LW sham. The source, both SP banks, and the empty DPC ranges
+have checked guards. The DMA prefix and untouched suffix are verified
+word by word after retirement.
+
+The installed #2689 sampler warms its complete code image, brackets a
+rising RI BANK transition, primes the DMA source and gates RSP release
+against the guarded DPC Count origin. Moving entry into its NOP runway
+moves the LW issue without moving its PC. Its closing Count triplet
+follows the dependent use. Default compares all ports at +111 CPU
+clocks relative to the last pre-release Count tap, then checks both
+memory ports at +84, +153 and +180. These cuts cover issue before the
+wait, while only the long descriptor still delays the reply, and
+after both releases. The expanded sweep moves the issue through both
+closing edges with the same addresses and RSP program. VI crosses an
+empty field and is then stopped. Refresh stays enabled, with no RI
+access during the measured interval.
+
+The RSP probes are programmed in separate visits. One taps DMA_BUSY.
+Another supplies an END equal to a pending START under FREEZE, so
+publication can change DPC registers without creating fetch work.
+A third clears an SP status signal. The visibility selectors place a
+single observer on either side of a programmed offer. Two RSP reads
+of the free-running 24-bit DPC_CLOCK bracket the path through the
+probe. The RSP holds their values in registers until after the latest
+transfer. The CPU independently observes the terminal BREAK through
+internal Cause once the LW has returned. An IMEM load to a word
+outside the program adds one RSP clock. The corresponding DMEM
+load has the same CPU return timing and leaves the RSP clock interval
+unchanged. The collision control exchanges the LW for a CPU SIG2 set
+at the same instruction PC while the RSP clears SIG2. Both initial
+signal states distinguish retained state from ordinary last-writer order.
+
+The compact probe visits check matched interior and release cuts
+for both lengths. At the release cuts the CPU DMEM read adds two
+RSP clocks when the observer precedes the END offer and one when
+it follows. Both local observers retain the expected old or new
+register value. Adding 120 bytes moves the matched cuts 14 RSP slots
+later. The expanded read-only peer reproduces the one-clock effect
+while leaving END parked. Moving CPU issue among +102, +111 and
++126 retains the matched release cut. The observed displacement
+tracks the return window. The precise arbitration stage and route
+topology remain unresolved.
+
+Count and DPC_CLOCK resolve dependent CPU return and RSP progress
+respectively. The RSP tap identifies a register value at its programmed
+slot. The manuals describe the uncached transfer and the RSP's
+local register interfaces. [VR4300 User's Manual §§12.5.4, 12.6](https://hack64.net/docs/VR43XX.pdf#page=305)
+[SGI RSP Programmer's Guide, chapter 4](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=85)
+
 ## Arbitration history and sustained request controls
 
 [SRC1](rdp.md#src1-fixed-device-clean-row-crossover) has the
