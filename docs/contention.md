@@ -318,6 +318,45 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rvo-reverse.z64 4130 2
 python3 -B tools/decode_rdp_pi_versions.py mailbox.bin --check
 ```
 
+### Pairwise readers around PI publication
+
+RVP1 (#4131) uses the same versioned command, aligned PI buffer,
+SP release at +1160 Count, warmed page, and separate raster audit
+as RVO1. The packet preserves the rising RI BANK interval, Count
+origin, three offer brackets and half observations, and final backing.
+SP can annul its fixed RD_LEN instruction. DPC can close an empty
+range at the scheduled END or substitute a NOP at that store PC.
+The NOP arm retains the timed START and checks that START_VALID
+remains set through retirement. Its empty range closes before the
+untimed audit. The two shams distinguish a DPC register transaction
+from a DPC fetch. [VR4300 User's Manual §§4.6.5 and 6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+
+Selectors 1 and 2 test every CPU issue clock 2730–2741 at PI ages
++200, +213, and +214 Count. They reverse the same visit set across
+both command addresses and palettes. They include PI-off controls
+with the identical reader launches. Selectors 3 and 4 sweep every PI
+age from +190 to +222 with each isolated reader at four DPC phases.
+Selectors 5 and 6 repeat the isolated SP sweep with DPC END annulled.
+Default retains representative one-clock DPC and one-Count PI
+transitions, the empty-END contrast, late controls and setup audits.
+
+At PI +200, DPC alone changes between clocks 2733 and 2734. With
+SP present, DPC changes between 2731 and 2732, while SP changes
+from new to old. SP alone samples the old word at PI +200 across
+the grid with END annulled. The empty END write makes it sample the
+new word at clocks 2738–2740 without a DPC fetch. The two-reader
+pair is new/new there and returns to SP-old/DPC-new at 2741.
+The grade checks the version at each scheduled phase and both
+PI-only word taps. These are sampled publication outcomes. Equal
+versions leave relative reader order open, and the observations
+leave private grants unresolved.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 rvp-forward.z64 4131 1
+python3 -B tools/scope_mailbox.py select accu64.z64 rvp-reverse.z64 4131 2
+python3 -B tools/decode_rdp_pi_versions.py mailbox.bin --check
+```
+
 ### Post-grant RDRAM page witness
 
 `RUN 1507 00000050` calibrates one dependent KSEG1 word load after

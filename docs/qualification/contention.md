@@ -1454,6 +1454,41 @@ and functional guard and fail the ROM's version-word check.
 The replay also changes PI age by one Count, substitutes either
 equal version pair and transposes the mixed versions.
 
+## RVP1 isolated and paired PI publication
+
+The [#4131 fixture](../contention.md#pairwise-readers-around-pi-publication)
+qualified on original NTSC hardware with Expansion Pak using direct
+SummerCart64 cold boots. Default passed all 256 visits and its menu
+dispatch took 135.105 ms. Both traversals passed 800 dense-grid,
+1,088 isolated-age and 560 annulled-END visits each. The #4130/1
+holdout passed with its original 986 version and CPU-word observations.
+
+The standalone SP age split is new through PI +199 and old from +200
+at all four tested DPC phases with END annulled. The empty-END arm
+extends the new side through +200 at issue clock 2740. On the finer
++200 grid that difference appears at clocks 2738–2740. For DPC alone,
+the last new PI ages at clocks 2731, 2732, 2737, and 2740 are +198,
++199, +201, and +203. At PI +200, adding SP moves DPC's one-clock
+transition from 2733/2734 to 2731/2732. Adding DPC advances the SP
+sample from old to new at clocks 2730 and 2731. At PI +213, only
+the paired DPC sees the new version, at clock 2740 in this grid.
+All PI-off arms see the initial command.
+
+All four matched configurations retain equal normalized offer
+brackets and half stamps across 144 dense-grid cohorts. The ROM
+checks each retained version independently, including both PI-only
+load taps. Production scorer replay rejects the opposite mixed
+order at all eight +200 flanks in both Default and the dense grid.
+The late m1050 DPC substitutions fail in all 20 expanded visits and
+all 16 included in Default. Substituting the empty-END result in
+the annulled-END visit fails 12 expanded and eight Default visits.
+
+The pinned a264 and m263 builds complete the exact compact ROM with
+the version-mismatch flag. At +200/2732 both retain SP-new/DPC-old.
+These checks identify sampled versions around PI publication.
+An equal pair gives no relative reader order, and the public Count
+and retirement brackets leave internal grants unresolved.
+
 ## Command fetch during a 176-byte SP write
 
 CWW1 (`RUN 1507 000000A0`) passed all 832 visits on each of two
