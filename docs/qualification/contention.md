@@ -4857,3 +4857,33 @@ samples bound the guest-visible transitions and leave the exact
 internal fractional deadlines and additional launch phases open.
 
 [Scoped captures and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/pi-dma-across-count-change-bb99a5f7dcfc-scoped/README.md>)
+
+## CRB1 external register service during a waiting SP request
+
+Both [#4124 paths](../contention.md#external-register-reads-during-a-waiting-sp-request)
+passed on the original NTSC Expansion Pak console. The independent direct
+SummerCart64 boots returned 1,032 visits per expanded traversal. Default's
+390 visits passed, and the unselected ROM's ordinary dispatch took
+119.761 ms. All 1,444 #4036/06 holdout visits matched their archived
+checked witnesses. The fixture restores SP, DPC, VI and the MI mask
+through the shared probe cleanup.
+
+At the matched launch the first sampled SP word and BUSY clear move
+from RSP slot 12 to 21 when the DPC range grows from 1,120 to 1,536
+bytes. The first positive VI read-response cluster starts 12 CPU clocks
+later. Its four-clock peak moves from opening 2752 to 2764. The
+same long range also shows later shifts of −2, +4 and −4 CPU clocks
+and returns to zero after the DPC list drains. All 432 signed contrasts
+agree across the two boots. The MI read and posted VI write keep
+their matched return intervals. The posted echo verifies the value
+after settlement. The exact acceptance and return-grant times remain
+observational.
+
+Default and both expanded paths reject the early-only, whole-gap
+blocking and no-late-change timing mutations through the ROM timing
+result. The old/new DMEM word and BUSY controls independently reject
+an unchanged SP publication time or premature retirement.
+The request revision is
+`38693d7f6cb19c8832084862a05ec7f4a42e881f0a19c941047ba25ec9490ced`.
+Exact ROMs, raw captures and scorer replay are in
+`Accu64Validation/runs/cbus-ri-ready-bypass-5a57dac68bb6-scoped/`.
