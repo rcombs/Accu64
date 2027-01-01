@@ -6,7 +6,7 @@
     .set noat
     .section .rodata.rcp_command_spacing_images,"a",@progbits
     .balign 32
-    .globl rcs_cpu, rcs_cpu_end, rcs_cpu_load, rcs_cpu_release
+    .globl rcs_cpu, rcs_cpu_end, rcs_cpu_load, rcs_cpu_release, rcs_cpu_seed
 rcs_cpu:
     sd      $s0,RCS_SAVE($a0)
     sd      $s1,RCS_SAVE+8($a0)
@@ -96,6 +96,7 @@ rcs_cpu_release:
     addiu   $a1,$a1,.Lrunway-rcs_cpu
     addu    $a1,$a1,$s7
     jr      $a1
+rcs_cpu_seed:
      move   $v1,$zero
 .Lrunway:
     .rept RCS_PAD

@@ -50,14 +50,6 @@ static const struct geometry geometries[] = {
     {OUT128, SAME,  24, 18, {{24, 40}, {24, 40}}, {{40, 18}, {40, 15}}},
 };
 
-struct clock {
-    uint32_t edge[2], ri[2], prime[3], release[3], released, access[6], value, irq[2];
-};
-struct live {
-    struct clock clock;
-    uint32_t origin, advance;
-    _Alignas(16) uint64_t save[8];
-};
 struct route {
     uint8_t shape, placement, gap, order, clients, tap;
     int8_t slot;
@@ -66,7 +58,7 @@ struct route {
 struct row {
     struct route route;
     uint16_t flags;
-    struct clock clock;
+    struct rcs_clock clock;
     uint32_t observed, sp_status, dp_status, current, final_ri, sp_before, sp_after;
 };
 struct packet {
@@ -83,23 +75,21 @@ ACCU_SCRATCH_CHECK(rcs_cpu, 0x800, 32);
 ACCU_SCRATCH_BEFORE(rcs_cpu, cop1_zero_live);
 
 #define PACKET (*(struct packet *)ACCU_SCRATCH(probe_packet))
-#define LIVE (*(struct live *)ACCU_SCRATCH(cop1_zero_live))
+#define LIVE (*(struct rcs_live *)ACCU_SCRATCH(cop1_zero_live))
 static volatile uint32_t *const regs = (void *)0xa4040000u, *const pc = (void *)0xa4080000u;
 static volatile uint32_t *const imem = (void *)(0xa4001000u + RCS_IMEM), *const dmem = (void *)0xa4000000u;
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const mask = (void *)0xa430000cu;
 static volatile const uint32_t *const ri = (void *)0xa4700010u;
 
-extern const uint32_t rcs_cpu[], rcs_cpu_end[], rcs_cpu_load[], rcs_cpu_release[];
 extern const uint32_t rcs_rsp[], rcs_rsp_break[], rcs_rsp_end[];
 extern const uint32_t rcs_dma_read[], rcs_dma_write[], rcs_dp_end[], rcs_head[], rcs_busy[], rcs_current[], rcs_end[];
-typedef unsigned runner(struct live *, uintptr_t, uintptr_t, unsigned);
 
-_Static_assert(offsetof(struct clock, ri) == RCS_RI && offsetof(struct clock, prime) == RCS_PRIME &&
-               offsetof(struct clock, release) == RCS_RELEASE && offsetof(struct clock, released) == RCS_RELEASED &&
-               offsetof(struct clock, access) == RCS_ACCESS && offsetof(struct clock, value) == RCS_VALUE &&
-               offsetof(struct clock, irq) == RCS_IRQ && offsetof(struct live, origin) == RCS_ORIGIN &&
-               offsetof(struct live, advance) == RCS_ADVANCE && offsetof(struct live, save) == RCS_SAVE &&
-               sizeof(struct live) <= ACCU_cop1_zero_live_BYTES && sizeof(struct row) == 120 &&
+_Static_assert(offsetof(struct rcs_clock, ri) == RCS_RI && offsetof(struct rcs_clock, prime) == RCS_PRIME &&
+               offsetof(struct rcs_clock, release) == RCS_RELEASE && offsetof(struct rcs_clock, released) == RCS_RELEASED &&
+               offsetof(struct rcs_clock, access) == RCS_ACCESS && offsetof(struct rcs_clock, value) == RCS_VALUE &&
+               offsetof(struct rcs_clock, irq) == RCS_IRQ && offsetof(struct rcs_live, origin) == RCS_ORIGIN &&
+               offsetof(struct rcs_live, advance) == RCS_ADVANCE && offsetof(struct rcs_live, save) == RCS_SAVE &&
+               sizeof(struct rcs_live) <= ACCU_cop1_zero_live_BYTES && sizeof(struct row) == 120 &&
                offsetof(struct packet, rows) == 64 && sizeof(struct packet) <= ACCU_probe_packet_BYTES,
                "RGC1 runner and wire layout");
 _Static_assert(ACCU_SCRATCH_BASE + ACCU_rcs_cpu_OFFSET == RCS_CPU &&
@@ -199,7 +189,7 @@ static bool stage(const struct route *route, struct patch *prior)
 static unsigned inspect(struct row *r)
 {
     const struct route *t = &r->route;
-    const struct clock *s = &r->clock;
+    const struct rcs_clock *s = &r->clock;
     const unsigned bytes = transfer_bytes(t);
     const unsigned dp = addresses[t->placement], dp_end = dp + ((t->clients & DP) ? 8 : 0);
     const bool outgoing = t->shape >= OUT8;
@@ -286,7 +276,7 @@ static void take(struct packet *p, struct patch *prior, struct route route, bool
     LIVE.origin = p->origin;
     LIVE.advance = route.advance;
     const uintptr_t port = route.probe ? (uintptr_t)sp_status : 0;
-    const unsigned failed = ((runner *)RCS_CPU)(&LIVE, (uintptr_t)UncachedAddr(cached(SP_ADDRESS)), port, route.phase);
+    const unsigned failed = ((rcs_runner *)RCS_CPU)(&LIVE, (uintptr_t)UncachedAddr(cached(SP_ADDRESS)), port, route.phase);
     if (failed) {
         p->flags |= r->flags = SETUP | ANCHOR;
         return;
@@ -656,7 +646,7 @@ static bool same_cohort(const struct route *a, const struct route *b)
 
 static bool matched(const struct row *a, const struct row *b)
 {
-    const struct clock *x = &a->clock, *y = &b->clock;
+    const struct rcs_clock *x = &a->clock, *y = &b->clock;
     const uint32_t xage = x->release[2] - x->edge[1], yage = y->release[2] - y->edge[1];
     return x->ri[1] == y->ri[1] &&
         x->released - x->release[2] == y->released - y->release[2] &&
@@ -678,7 +668,7 @@ static void grade(struct accu_result *result, struct packet *p, unsigned first, 
         for (unsigned i = first; i < end; ++i) {
             struct row *r = &p->rows[i];
             const struct route *t = &r->route;
-            const struct clock *s = &r->clock;
+            const struct rcs_clock *s = &r->clock;
             const unsigned phase = 2 * ((s->release[2] - p->origin) % 3) + s->release[1] - s->release[0] - 1;
             if (!control[t->clients] || !control[NONE] || !matched(r, control[t->clients]) ||
                 !matched(r, control[NONE]) || phase != t->phase)
