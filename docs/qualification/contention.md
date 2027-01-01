@@ -5243,3 +5243,33 @@ flag word instead matched the bytes at that offset in CRB1's
 preceding scratch packet. Clearing each planned RTX1 row
 repairs the same sequence. The qualified CGR1 compact runs
 took 98.126 and 72.020 ms before and after those holdouts.
+
+### CGR1 phase-matched VI displacement
+
+The follow-up ROM displays `b1ca84a01` and has SHA-256
+`e0967c90528f41c03835490d0dcba6af8cbace956fed76add5bcebc736fc3ad0`.
+Exact ROMs, raw packets and grader replays are in
+`Accu64Validation/runs/cgr1-vi-displacement-e0967c90528f-scoped/`.
+Compact Default passed in 145.420 ms. Both stock history orders
+passed on independent original-console boots and in a reordered
+warm run with the legacy holdouts.
+
+Both SP masks use the same guarded DPC Count origin, enabled
+refresh aperture, +1090 Count DPC offer and +1160 Count SP release.
+At CPU clock 2742, the dependent VI read leaves the new SP word
+and clear BUSY in all three local slots 15–17. NOP and MI_VERSION
+leave the old word and BUSY set in the same active arms. Independent
+cursor taps see `0x1d14e0` for active VI and `0x1d1530` for
+active NOP and MI. The sham VI cursor at slot 15 is `0x1d1528`;
+its slot 16 and 17 readings agree with NOP and MI at `0x1d1530`.
+Both CPU-clock flanks retain the old word and set BUSY when SP
+is active. These are guest-visible effects of the qualified
+command and launch phase.
+
+The ROM grades 54 independent taps in Default and 162 in each
+stock history order. Transplanting only the NOP cursor into the
+active VI arm fails the cursor grade. Transplanting its old word
+and set BUSY together fails the two SP witnesses with the captured
+CPU close intact. The two archived emulator transplants also fail
+the new local grade. Other cuts in the history sweep remain
+diagnostic.

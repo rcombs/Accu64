@@ -2954,6 +2954,13 @@ changed SP publication after a VI read. The compact selection
 scores representative positive and quiet cuts and both sides of
 the local publication edge.
 
+At CPU clock 2742 in the stock mapped range, CGR1 grades a
+matched VI_V_INTR, MI_VERSION and NOP group with both SP masks.
+Each group samples word, BUSY and DPC CURRENT independently at
+RSP slots 15–17. The surrounding CPU clocks 2741 and 2743 are
+graded in both stock history orders. These cuts check the
+localized VI displacement under the guarded launch phase.
+
 For a separate external command, the CPU posts SP_STATUS SET_SIG2
 while the RSP samples SIG2 at selected slots. The RSP template's
 own SIG2 write is suppressed. The local flag bounds when the CPU
