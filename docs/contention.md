@@ -2934,3 +2934,28 @@ python3 -B tools/scope_mailbox.py select accu64.z64 crb-forward.z64 4124 1
 python3 -B tools/scope_mailbox.py select accu64.z64 crb-reverse.z64 4124 2
 python3 -B tools/decode_cbus_ri_ready.py mailbox.bin --check
 ```
+
+### Matched CPU commands across delayed SP service
+
+CGR1 (#4132) uses the CRB1 CPU caller and moves its single RSP
+RD_LEN offer through eight one-slot steps. A jump inside the
+existing IMEM NOP runway holds the offer PC fixed. Moving DPC END
+and extending the mapped NOP range are independent of this RSP
+schedule. The launch retains the guarded Count origin, enabled
+refresh, rising BANK bracket and tagged RDRAM primer. The separate
+RSP word, BUSY and DPC CURRENT visits cover the wait and release.
+
+The forward and reverse VI sweeps measure one dependent VI_V_INTR
+read per visit at each CPU clock. The comparison pairs every
+active visit with the identical DPC and dry-SP schedule. Matched
+NOP and MI_VERSION cuts control CPU timing. Additional visits use
+separate local witnesses to distinguish changed DPC progress from
+changed SP publication after a VI read. The compact selection
+scores representative positive and quiet cuts and both sides of
+the local publication edge.
+
+For a separate external command, the CPU posts SP_STATUS SET_SIG2
+while the RSP samples SIG2 at selected slots. The RSP template's
+own SIG2 write is suppressed. The local flag bounds when the CPU
+command became visible, and the final SP state verifies its
+eventual effect. See the [CGR1 qualification](qualification/contention.md#cgr1-cbus-reply-and-command-visibility).

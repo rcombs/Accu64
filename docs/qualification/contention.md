@@ -5198,3 +5198,48 @@ m1052 traces miss all six matched release cuts on each of the
 historical #4125/01 and /05 selections. The exact new Default ROM
 also fails on both pinned reference emulators with CPU timing and
 RSP progress flags.
+
+## CGR1 CBUS reply and command visibility
+
+The [#4132 fixture](../contention.md#matched-cpu-commands-across-delayed-sp-service)
+ran on the original NTSC Expansion Pak console, using direct
+SummerCart64 boot, a neutral receiver and an isolated EEPROM seed.
+The qualified ROM displays revision `d333b6542` and has SHA-256
+`bce6c18bcc6da4d3e23248e726bfc1d2c24576a15d1933e9c241deddc65a3ddd`.
+Its compact dispatch took 97.577 ms. Exact ROMs, packets, guarded
+launch witnesses and production scorer replays are in
+`Accu64Validation/runs/cbus-ready-gap-retry-bce6c18bcc6d-scoped/`.
+
+At the fixed RSP issue step 3, the parked arm changes from old
+word with BUSY to new word with BUSY clear at local slot 12.
+The 1,536- and 4,096-byte DPC ranges reach that transition at
+slot 22, and delaying DPC END 12 Count restores slot 12. The
+independent DPC launch sweep extends the wait to slot 23 for
+the +2 Count opening. Old word and BUSY are visible at every
+preceding tested local slot through 22.
+
+The first positive VI read-response displacement spans CPU
+clocks 2748–2754 with the parked or later DPC opening, and
+2761–2769 with the original long opening at the same SP issue.
+At the original long opening, steps 1–7 have the same
+2761–2769 cluster. Step 0 instead has its first cluster at
+2769–2777. Later responses have both signs. The live and sham
+cursor histories differ even when their sampled cursors agree
+at the word-publication boundary. A VI read at clock 2742 also
+changes the active local word, BUSY and cursor at some taps.
+These are bounds on observed command and response effects.
+The private retry cadence remains unresolved.
+
+A CPU SP_STATUS SET_SIG2 store at +1380 Count retires in the same
+CPU window with and without the mapped wait. On the second half
+of that Count the active long arm still shows clear SIG2 at RSP
+slot 8 and shows it set at slot 12. The parked and later-DPC arms
+already show it set at slot 8. The local SIG2 tap supplies an
+independent visibility witness.
+
+In the original warm CRB1–RTX1 order, the first RTX1 visit
+matched the cold offer brackets and 18-Count row probe. Its
+flag word instead matched the bytes at that offset in CRB1's
+preceding scratch packet. Clearing each planned RTX1 row
+repairs the same sequence. The qualified CGR1 compact runs
+took 98.126 and 72.020 ms before and after those holdouts.
