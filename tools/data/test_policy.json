@@ -1851,6 +1851,7 @@
     {"id": 4129, "name": "rdram.drained-cpu-command-history", "flags": 16400, "on_demand": false, "expansion": true, "observation": false},
     {"id": 4130, "name": "rdram.two-readers-around-pi-publication", "flags": 16400, "on_demand": false, "expansion": true, "observation": false},
     {"id": 4131, "name": "rdram.pairwise-pi-publication", "flags": 16400, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 4132, "name": "rcp.sp-wait-command-reply (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": true, "observation": false},
     {"id": 4133, "name": "rcp.sp-blocked-load-issue-residues", "flags": 16401, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]

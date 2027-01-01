@@ -607,6 +607,8 @@ const struct accu_test_meta accu_meta_4128 = {.parameters = &jt_parameters};
 
 #include "rdram_drained_history.inc"
 
+#include "rdram_cbus_retry.inc"
+
 ACCU_TEST_TABLE(accu_rdram_three_tests) = {
     {RVP_ID, "rdram.pairwise-pi-publication", pairwise_versions, .expansion = true,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4131},
@@ -620,5 +622,7 @@ ACCU_TEST_TABLE(accu_rdram_three_tests) = {
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4128},
     {DC_ID, "rdram.drained-cpu-command-history", dc_test, .expansion = true,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4129},
+    {CGR_ID, "rcp.sp-wait-command-reply (CPU clocks)", cbus_retry, .expansion = true,
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4132},
     {0},
 };
