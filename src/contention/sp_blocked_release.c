@@ -18,7 +18,9 @@
  * empty DPC range can publish without any command fetch from RDRAM. */
 enum {
     ID = 4125, MAGIC = 0x53425231, /* SBR1 */
+    SRS_ID = 4133, SRS_MAGIC = 0x53525331, /* SRS1 */
     MAX_ROWS = 1818, DMA_MAX = 256, DMA_SOURCE = 0x1b6300, DMA_DEST = 0x400,
+    SRS_DMA_SOURCE = 0x1b6100, SRS_DMA_MAX = 512,
     DP_OLD = 0x1b6470, DP_NEW = DP_OLD + 8, NO_READ = 0,
     DMEM_READ = 0xa00, IMEM_READ = 0xe00,
     GUARD = 0x31c27ad4, DMEM_WORD = 0x716b4e20, IMEM_WORD = 0x49c5f31d,
@@ -63,9 +65,8 @@ static volatile uint32_t *const sp = (void *)0xa4040000u, *const pc = (void *)0x
 static volatile uint32_t *const imem = (void *)0xa4001000u, *const dmem = (void *)0xa4000000u;
 static volatile uint32_t *const vi = (void *)0xa4400000u, *const mask = (void *)0xa430000cu;
 static volatile const uint32_t *const ri = (void *)0xa4700010u;
-static volatile uint32_t *const source = (void *)(0xa0000000u + DMA_SOURCE);
 static volatile uint32_t *const list = (void *)(0xa0000000u + DP_OLD);
-static const uint16_t lengths[] = {0, 136, DMA_MAX};
+static const uint16_t lengths[] = {0, 136, DMA_MAX, 448};
 static const uint32_t addresses[TARGETS] = {
     NO_READ, 0xa4000000u + DMEM_READ, 0xa4001000u + IMEM_READ, 0xa4040010u, 0xa4300004u, 0xa4100004u, 0xa4040010u,
 };
@@ -77,7 +78,8 @@ _Static_assert(sizeof(struct row) == 144 && offsetof(struct packet, rows) == 64 
                sizeof PACKET <= ACCU_probe_packet_BYTES && sizeof LIVE <= ACCU_cop1_zero_live_BYTES &&
                RCS_CPU == ACCU_SCRATCH_BASE + ACCU_refresh_field_code_OFFSET &&
                (DMA_SOURCE >> 11) == (DP_OLD >> 11) && DMA_SOURCE + DMA_MAX + 8 < DP_OLD &&
-               DMA_DEST + DMA_MAX + 8 < DMEM_READ && SBR_IMEM + (SBR_TAIL + 14) * 4 < IMEM_READ &&
+               (SRS_DMA_SOURCE >> 11) == (DP_OLD >> 11) && SRS_DMA_SOURCE + SRS_DMA_MAX + 8 < DP_OLD &&
+               DMA_DEST + SRS_DMA_MAX + 8 < DMEM_READ && SBR_IMEM + (SBR_TAIL + 14) * 4 < IMEM_READ &&
                DMEM_READ + 8 < SBR_LENGTH && SBR_SAVE + 20 < 4096 &&
                SBR_SET_SIG2 == SP_WSTATUS_SET_SIG2 && SBR_CLEAR_SIG2 == SP_WSTATUS_CLEAR_SIG2,
                "SBR1 private RSP image, DMA span and packet layout");
@@ -87,13 +89,14 @@ static uint32_t pattern(unsigned at)
     return 0x5d69f13bu ^ (0x0102040bu * at);
 }
 
-static void stage_words(void)
+static void stage_words(unsigned source_addr, unsigned capacity)
 {
-    data_cache_hit_writeback_invalidate((void *)(0x80000000u + DMA_SOURCE - 16), DMA_MAX + 32);
+    volatile uint32_t *const source = (void *)(uintptr_t)(0xa0000000u + source_addr);
+    data_cache_hit_writeback_invalidate((void *)(uintptr_t)(0x80000000u + source_addr - 16), capacity + 32);
     data_cache_hit_writeback_invalidate((void *)(0x80000000u + DP_OLD - 16), 48);
     source[-1] = GUARD;
-    source[DMA_MAX / 4] = ~GUARD;
-    for (unsigned i = 0; i < DMA_MAX / 4; ++i)
+    source[capacity / 4] = ~GUARD;
+    for (unsigned i = 0; i < capacity / 4; ++i)
         source[i] = pattern(i);
     list[-1] = GUARD;
     list[0] = list[1] = list[2] = list[3] = 0;
@@ -108,7 +111,7 @@ static void stage_words(void)
     dma_barrier();
 }
 
-static bool stage(const struct visit *v, struct rsp_patches *previous)
+static bool stage(const struct visit *v, struct rsp_patches *previous, unsigned source_addr, unsigned capacity)
 {
     if (accu_refresh_devices_busy() || vi[0] || vi[9] || (*mi_interrupt & (1 | MI_DP)))
         return false;
@@ -117,11 +120,11 @@ static bool stage(const struct visit *v, struct rsp_patches *previous)
     *pc = SBR_IMEM;
     volatile uint32_t *const local = dmem + DMA_DEST / 4;
     local[-1] = GUARD;
-    local[DMA_MAX / 4] = ~GUARD;
-    for (unsigned i = 0; i < DMA_MAX / 4; ++i)
+    local[capacity / 4] = ~GUARD;
+    for (unsigned i = 0; i < capacity / 4; ++i)
         local[i] = ~pattern(i);
     sp[0] = DMA_DEST;
-    sp[1] = DMA_SOURCE;
+    sp[1] = source_addr;
     dmem[SBR_LENGTH / 4] = v->length ? lengths[v->length] - 1 : 0;
     dmem[SBR_END / 4] = DP_NEW;
     dmem[SBR_TAP / 4] = ~GUARD;
@@ -167,17 +170,18 @@ static void park(void)
     dma_barrier();
 }
 
-static unsigned payload(unsigned bytes)
+static unsigned payload(unsigned bytes, unsigned source_addr, unsigned capacity)
 {
+    const volatile uint32_t *const source = (void *)(uintptr_t)(0xa0000000u + source_addr);
     const volatile uint32_t *const local = dmem + DMA_DEST / 4;
-    if (source[-1] != GUARD || source[DMA_MAX / 4] != ~GUARD ||
-        local[-1] != GUARD || local[DMA_MAX / 4] != ~GUARD ||
+    if (source[-1] != GUARD || source[capacity / 4] != ~GUARD ||
+        local[-1] != GUARD || local[capacity / 4] != ~GUARD ||
         list[-1] != GUARD || list[4] != ~GUARD || list[0] || list[1] || list[2] || list[3] ||
         dmem[DMEM_READ / 4] != DMEM_WORD || imem[IMEM_READ / 4] != IMEM_WORD ||
         dmem[DMEM_READ / 4 - 1] != GUARD || imem[IMEM_READ / 4 - 1] != GUARD ||
         dmem[DMEM_READ / 4 + 1] != ~GUARD || imem[IMEM_READ / 4 + 1] != ~GUARD)
         return BAD_PAYLOAD;
-    for (unsigned i = 0; i < DMA_MAX / 4; ++i)
+    for (unsigned i = 0; i < capacity / 4; ++i)
         if (source[i] != pattern(i) || local[i] != (i < bytes / 4 ? pattern(i) : ~pattern(i)))
             return BAD_PAYLOAD;
     return 0;
@@ -360,7 +364,7 @@ static unsigned visibility_flags(const struct row *r)
     return 0;
 }
 
-static unsigned grade(const struct row *r, uint32_t origin, bool command_control)
+static unsigned grade_fixture(const struct row *r, uint32_t origin, bool command_control, unsigned source_addr)
 {
     const struct visit *v = &r->visit;
     const struct rcs_clock *s = &r->clock;
@@ -385,7 +389,7 @@ static unsigned grade(const struct row *r, uint32_t origin, bool command_control
     if ((r->sp & 0x7f) != (SP_STATUS_HALTED | SP_STATUS_BROKE | 0x40) ||
         r->rsp_pc != SBR_IMEM + 4 * (sbr_break - sbr_rsp + 1) ||
         r->dp_clock == ~GUARD || r->dp_reference == ~GUARD || !valid_tap(r) ||
-        (v->length ? r->dram_after != DMA_SOURCE + lengths[v->length] ||
+        (v->length ? r->dram_after != source_addr + lengths[v->length] ||
                      r->local_after != DMA_DEST + lengths[v->length] : r->dram_after != r->dram_before))
         flags |= BAD_RSP;
     if (v->target != COMMAND || v->probe != SIGNAL) {
@@ -403,7 +407,7 @@ static unsigned grade(const struct row *r, uint32_t origin, bool command_control
     case MI: if (s->value != 0x02020102) flags |= BAD_READ; break;
     case DPC: if (s->value != DP_OLD && (v->probe != PUBLISH || s->value != DP_NEW)) flags |= BAD_READ; break;
     }
-    return flags | timing_flags(r) | progress_flags(r) | visibility_flags(r);
+    return flags | visibility_flags(r);
 }
 /* END SBR1 SCORE */
 
@@ -420,7 +424,9 @@ static bool take(struct packet *p, struct visit v, struct rsp_patches *previous)
     }
     struct row *const r = &p->rows[p->count++];
     *r = (struct row){.visit = v};
-    if (!stage(&v, previous)) {
+    const bool residues = p->magic == SRS_MAGIC;
+    const unsigned capacity = residues ? SRS_DMA_MAX : DMA_MAX;
+    if (!stage(&v, previous, p->source, capacity)) {
         p->flags |= r->flags = BAD_SETUP;
         return false;
     }
@@ -431,7 +437,7 @@ static bool take(struct packet *p, struct visit v, struct rsp_patches *previous)
     /* The resident RCS image primes the source after the BANK bracket,
        gates RSP release, then reaches one fixed CPU LW PC. From release
        through the RETURN and Cause tap it uses registers and warm code. */
-    const unsigned failed = ((rcs_runner *)RCS_CPU)(&LIVE, (uintptr_t)source, addresses[v.target], v.phase);
+    const unsigned failed = ((rcs_runner *)RCS_CPU)(&LIVE, 0xa0000000u + p->source, addresses[v.target], v.phase);
     r->clock = LIVE.clock;
     r->ri = *ri;
     r->sp = *sp_status;
@@ -445,7 +451,10 @@ static bool take(struct packet *p, struct visit v, struct rsp_patches *previous)
     r->dp_clock = dmem[SBR_CLOCK / 4];
     r->rsp_pc = *pc;
     r->dp_reference = dmem[SBR_REFERENCE / 4];
-    r->flags = failed ? BAD_SETUP : grade(r, p->origin, collision_profile(p->profile)) | payload(lengths[v.length]);
+    r->flags = failed ? BAD_SETUP : grade_fixture(r, p->origin, !residues && collision_profile(p->profile), p->source) |
+                                   payload(lengths[v.length], p->source, capacity);
+    if (!failed && !residues)
+        r->flags |= timing_flags(r) | progress_flags(r);
     if ((*mi_interrupt & (1 | MI_DP)) != 1 || vi[0] || vi[9])
         r->flags |= BAD_RSP;
     park();
@@ -749,7 +758,7 @@ static void test_sp_blocked_release(struct accu_result *result)
     } else {
         *mask = 0x5556; /* Route only SP BREAK to the polled CPU Cause bit. */
         *sp_status = STAGE_SP;
-        stage_words();
+        stage_words(p->source, DMA_MAX);
         uint32_t image[0x800 / 4];
         memcpy(image, rcs_cpu, bytes);
         const bool positive = collision_profile(p->profile);
@@ -788,7 +797,11 @@ static const struct accu_parameter_range ranges[] = {
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = sizeof ranges / sizeof *ranges};
 const struct accu_test_meta accu_meta_4125 = {.parameters = &parameters};
 
+#include "sp_blocked_residues.inc"
+
 ACCU_TEST_TABLE(accu_sp_blocked_release_tests) = {
+    {SRS_ID, "rcp.sp-blocked-load-issue-residues", test_sp_blocked_residues,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4133},
     {ID, "rcp.sp-blocked-load-release (CPU clocks)", test_sp_blocked_release,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4125},
     {0},

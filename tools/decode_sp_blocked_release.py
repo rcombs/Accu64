@@ -12,7 +12,7 @@ from raw_text import unwrap
 from scope_mailbox import decode
 
 HEADER = Struct(">4s15I")
-ROWS = {1: Struct(">8B33I"), 2: Struct(">8B34I"), 3: Struct(">8B34I")}
+ROWS = {1: Struct(">8B33I"), 2: Struct(">8B34I"), 3: Struct(">8B34I"), 4: Struct(">8B34I")}
 HEADER_KEYS = (
     "magic", "version", "stride", "count", "expected", "profile", "origin", "flags",
     "elapsed", "source", "dest", "release_pc", "load_pc", "imem", "dma_slot", "tail",
@@ -20,6 +20,7 @@ HEADER_KEYS = (
 TARGETS = ("sham", "dmem", "imem", "sp-status", "mi-version", "dpc-end", "sp-set-signal")
 PROBES = ("none", "publish", "busy", "sp-clear-signal", "read-end")
 LENGTHS = (0, 136, 256)
+SRS_LENGTHS = {3: (*LENGTHS, 512), 4: (*LENGTHS, 448)}
 COUNT_MASK = (1 << 32) - 1
 
 
@@ -32,19 +33,22 @@ def parse(data):
         raise ValueError("truncated SBR1 header")
     header = dict(zip(HEADER_KEYS, HEADER.unpack_from(data), strict=True))
     layout = ROWS.get(header["version"])
-    if header["magic"] != b"SBR1" or not layout or header["stride"] != layout.size:
+    residues = header["magic"] == b"SRS1"
+    if (header["magic"] not in (b"SBR1", b"SRS1") or not layout or header["stride"] != layout.size
+            or (residues and header["version"] not in SRS_LENGTHS) or (not residues and header["version"] == 4)):
         raise ValueError("unsupported SBR1 header")
     if len(data) != HEADER.size + header["count"] * layout.size:
         raise ValueError("incorrect SBR1 packet size")
-    if mailbox and (mailbox["id"], mailbox["parameter"]) != (4125, header["profile"]):
+    if mailbox and (mailbox["id"], mailbox["parameter"]) != (4133 if residues else 4125, header["profile"]):
         raise ValueError("SBR1 header disagrees with mailbox selection")
-    header["magic"] = "SBR1"
+    header["magic"] = header["magic"].decode("ascii")
+    lengths = SRS_LENGTHS[header["version"]] if residues else LENGTHS
     rows = []
     for row in layout.iter_unpack(data[HEADER.size:]):
         length, target, probe, slot, phase, advance, initial_signal, extra, flags = row[:9]
         tap_slot = extra if header["version"] >= 3 else 0
-        command_control = header["profile"] in (7, 8)
-        if (length >= len(LENGTHS) or target >= len(TARGETS) or probe >= len(PROBES)
+        command_control = not residues and header["profile"] in (7, 8)
+        if (length >= len(lengths) or target >= len(TARGETS) or probe >= len(PROBES)
                 or phase >= 6 or initial_signal > 1 or tap_slot >= header["tail"]):
             raise ValueError("invalid SBR1 visit identity")
         bank, ri, prime = row[9:11], row[11:13], row[13:16]
@@ -60,7 +64,7 @@ def parse(data):
         window = exact(start, 2, close)
         irq_window = [2 * ((stamp - release[2]) & COUNT_MASK) for stamp in irq]
         rows.append(dict(
-            length=LENGTHS[length], target=TARGETS[target], probe=PROBES[probe],
+            length=lengths[length], target=TARGETS[target], probe=PROBES[probe],
             slot=slot, advance=advance, phase=phase, initial_signal=initial_signal,
             command_control=command_control, tap_slot=tap_slot, flags=flags, bank=bank, ri=ri, prime=prime,
             release=release, released=released, start=start, close=close, irq=irq,
