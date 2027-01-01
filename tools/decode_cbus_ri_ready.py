@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode CRB1 and CGR1 register and SP/RDP progress witnesses."""
+"""Decode CRB1, CGR1 and DRT1 register and SP/RDP progress witnesses."""
 
 import argparse
 import json
@@ -39,7 +39,7 @@ def parse(raw):
     retry = h["magic"] in (b"CGR1", b"DRT1")
     tail = h["magic"] == b"DRT1"
     test_id = TAIL_ID if tail else RETRY_ID if retry else ID
-    last_profile = 10 if tail else 20 if retry else 2 if h["version"] >= 3 else 7
+    last_profile = 12 if tail else 20 if retry else 2 if h["version"] >= 3 else 7
     if (h["magic"] not in (b"CRB1", b"CGR1", b"DRT1") or h["version"] not in OWNER_LENGTHS or h["stride"] != ROW.size
             or retry and h["version"] != 3
             or h["count"] > h["expected"] or h["profile"] > last_profile
