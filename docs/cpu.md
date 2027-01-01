@@ -3437,6 +3437,39 @@ same page at spacings 0–34 and 35–70, respectively. Selectors 5/6 and
 second selector reverses the order. See the
 [qualification record](qualification/cpu.md#crw1-queued-continuation-read-window).
 
+### The SP local write latch after DMA release
+
+IFL1 (#4122) uses the lead-six CRW1 setup with a DMEM post, an IMEM
+post to a guarded unused word, or a NOP in the A slot. It scores
+`SP_STATUS.IO_FULL` and `DMA_BUSY` independently, using the guarded
+DPC origin and the observed rising RI BANK edge. [RCP status register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L236)
+
+With a 136-byte transfer, the DMEM post keeps IO_FULL set three
+CPU spacing slots beyond the BUSY fall. The IMEM post keeps it
+set seven to eight slots longer than BUSY. Neutral A keeps
+IO_FULL clear. The 128-byte terminal, no-DMA and settled
+controls have both bits clear at the sampled cuts.
+
+The 256-byte control compares a first SP_STATUS read with an
+omitted first read. A Count pair immediately before the second
+load identifies its actual issue age, including the stall from
+the first read. At matched ages a first read that returns
+IO_FULL set leaves it set for the second read.
+
+A separate arm replaces the status tap with B, a local write to
+the opposite bank and a distinct word. A begins to survive one
+spacing slot after the IO_FULL fall. Near the transition, B's
+data can appear at A's address, while some IMEM A cuts leave
+both seed words intact. The ROM checks both words and their
+guards. The observations resolve CPU-visible status and
+publication and leave the internal release event unresolved.
+
+Default samples single reads, matched-age second reads and the
+two-write transition. Selectors 1/2 sweep the single reads,
+3/4 cover the first-read control and 5/6 sweep the second write.
+The even selector reverses each order. See the
+[qualification record](qualification/cpu.md#ifl1-sp-input-latch-release).
+
 ### The quiet issue floor after a short SP DMA
 
 SIF1 (#4118) keeps STT1's 264-byte transfer from `0x246010` to
