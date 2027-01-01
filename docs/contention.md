@@ -2180,6 +2180,21 @@ while leaving END parked. Moving CPU issue among +102, +111 and
 tracks the return window. The precise arbitration stage and route
 topology remain unresolved.
 
+The single-probe Default sentinels and dense END and SIG2 sweeps
+check exact RSP elapsed clocks at the fixed +111 CPU-clock issue.
+The quiet sham takes 208 RSP clocks. The DMEM read adds one clock
+at slots 71 and 73 in phases 0 and 2, and 72 and 74 in phase 1.
+During DMA, both arms share a one-clock delay at slots 54 and 58,
+at odd slots 73 through 89, and at even slots 92 through two
+slots before the release cut. At release slot 96 or 110 for the
+136- or 256-byte descriptor, respectively, only the DMEM arm
+takes 209 clocks. All other matched single-probe visits take 208.
+The absolute checks enforce a zero signed difference outside
+the quiet and release edges, including the cuts immediately
+before and after each release. Default samples the first quiet
+edge, the release edges and their neighbors, and one alternating
+sham delay for each DMA length.
+
 Count and DPC_CLOCK resolve dependent CPU return and RSP progress
 respectively. The RSP tap identifies a register value at its programmed
 slot. The manuals describe the uncached transfer and the RSP's
