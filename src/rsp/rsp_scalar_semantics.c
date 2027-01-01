@@ -1,5 +1,6 @@
 #include "rsp_scalar_model.h"
 #include "rsp_semantic.h"
+#include "rsp_memory_layout.h"
 #include <string.h>
 
 enum { FIRST = 2380, ROWS = 10 };
@@ -104,7 +105,15 @@ end:
     semantic_finish(r, l);
 }
 
-static uint8_t image[4096], expected_memory[4096];
+/* Both images are temporary. Share the vector fixture's image slot
+ * during this row and leave its retained capture alone. */
+#define image ACCU_SCRATCH_ARRAY(rsp_memory_image, uint8_t)
+#define expected_memory ACCU_SCRATCH_ARRAY(rsp_scalar_expected, uint8_t)
+ACCU_SCRATCH_CHECK(rsp_memory_image, 4096, 16);
+ACCU_SCRATCH_CHECK(rsp_scalar_expected, 4096, 16);
+ACCU_SCRATCH_BEFORE(semantic_rsp_code, rsp_memory_image);
+ACCU_SCRATCH_BEFORE(rsp_memory_image, rsp_scalar_expected);
+ACCU_SCRATCH_BEFORE(rsp_scalar_expected, probe_packet);
 static void memory(struct accu_result *r, unsigned row)
 {
     struct semantic_log *l = &logs[row];
