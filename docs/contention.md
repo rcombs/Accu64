@@ -2015,12 +2015,24 @@ cover the full first-parcel set, 3/4 sweep the continuing cursor
 with SP shammed, and 5/6 and 7/8 cover local SP offers before and
 after the continuing cut. Each pair runs in reciprocal order.
 
+Parameters 9/a and b/c sweep SP offer slots 11–18 and 19–25,
+respectively, with SP only and mapped ten- and eleven-qword lists.
+For both mapped lengths, offers at 11 and 12 expose the new SP
+word and clear BUSY at slot 30. From offer 13 onward, both match
+the SP-only interval of 17 slots. With eleven qwords, CURRENT
+still reaches qword 11 at slot 42 through offer 14. Offer 15 moves
+it to slot 43, and each later offer moves it by a further slot.
+The early CURRENT samples also resolve a one-qword lead at
+offer +2 for active offers 13–22. The following sample rejoins
+the sham. Default grades the recovery and successor boundaries
+and includes the issue-24/25 comparison.
+
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 dlp1.z64 4136 5
 python3 -B tools/check_dp_local_parcel.py mailbox.bin --check
 ```
 
-[Console qualification](qualification/contention.md#psc1-single-cpu-mmio-probes-at-sp-launch)
+[Console qualification](qualification/contention.md#dlp1-local-sp-offers-across-dp-return)
 
 #### SP_STATUS sampling versus the CPU reply
 
