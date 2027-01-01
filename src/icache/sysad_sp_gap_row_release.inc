@@ -59,7 +59,7 @@ static void grr_install(bool dma, enum grr_mode mode, unsigned receiver, unsigne
     /* Start the longer prelude earlier to recover GRT1's RI offer age. */
     const unsigned ri_age_slot = accu_sip_ri_age - accu_sip_start;
     image[ri_age_slot] = (image[ri_age_slot] & 0xffff0000u) | GRR_RI_AGE;
-    sig_patch_prelude(image, accu_grr_prime, accu_grr_prime_end - accu_grr_prime, false);
+    sig_patch_prelude(image, SIG_HELPER_SLOT, accu_grr_prime, accu_grr_prime_end - accu_grr_prime, false);
     uint32_t *const slots = image + (accu_sip_first - accu_sip_start);
     uint32_t *const prime = slots + SIG_HELPER_SLOT;
     prime[0] = (prime[0] & 0xffff0000u) | (address >> 16);

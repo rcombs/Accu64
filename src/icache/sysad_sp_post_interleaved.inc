@@ -75,11 +75,11 @@ static void sig_init_image(uint32_t *image, bool dma, unsigned bytes)
     memcpy(setup, accu_spp_peer_load, 2 * sizeof *setup);
 }
 
-static void sig_patch_prelude(uint32_t *image, const uint32_t *prefix, unsigned prefix_words,
-                              bool append_prime)
+static void sig_patch_prelude(uint32_t *image, unsigned helper_slot, const uint32_t *prefix,
+                              unsigned prefix_words, bool append_prime)
 {
     uint32_t *const slots = image + (accu_sip_first - accu_sip_start);
-    uint32_t *const helper = slots + SIG_HELPER_SLOT;
+    uint32_t *const helper = slots + helper_slot;
     const unsigned prime_words = append_prime ? accu_sig_prime_end - accu_sig_prime : 0;
     if (prefix_words)
         memcpy(helper, prefix, 4 * prefix_words);
@@ -89,14 +89,14 @@ static void sig_patch_prelude(uint32_t *image, const uint32_t *prefix, unsigned 
     memcpy(helper + prefix_words + prime_words, gate, 4 * gate_words);
     helper[prefix_words + prime_words + gate_words] = sig_jump(pc(accu_sig_gate));
     helper[prefix_words + prime_words + gate_words + 1] = 0;
-    gate[0] = sig_jump(pc(accu_sip_first) + 4 * SIG_HELPER_SLOT);
+    gate[0] = sig_jump(pc(accu_sip_first) + 4 * helper_slot);
     for (unsigned i = 1; i < gate_words; ++i)
         gate[i] = 0;
 }
 
 static void sig_patch_prime(uint32_t *image, const uint32_t *prefix, unsigned prefix_words)
 {
-    sig_patch_prelude(image, prefix, prefix_words, true);
+    sig_patch_prelude(image, SIG_HELPER_SLOT, prefix, prefix_words, true);
 }
 
 static void sig_install_train(bool dma, bool reverse_banks, enum sig_peer peer,
