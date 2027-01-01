@@ -11530,3 +11530,40 @@ VI-only interval. Individual grants and read preparation times
 remain unresolved.
 
 [Scoped ROMs, console evidence and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-staged-return-1bc191109629-scoped/README.md>)
+
+## GLB1 queued SP DMA successor
+
+GLB1 #4116 passed Default in 144.651 ms on the original NTSC console
+with Expansion Pak and direct SummerCart64 boot. Default and both
+reciprocal selectors passed 264 visits each, with identical clocks
+at every matched geometry, RAM placement, receiver and opening phase.
+The unselected scoped ROM SHA-256 was
+`82c21a9bb4424bf29961526fdce9b4315d0b4203dd3f2ec348819de150679642`.
+
+| CPU lead | DMA lengths | Stopped VI conflict minus hit, terminal → continued | MI conflict minus hit |
+| ---: | --- | --- | --- |
+| 6 | 128 → 136, 256, 320 | +2/+2/+1 → −1/−1/−2 | +1/+1/+2 |
+| 24 | 256 → 264, 320 | +1/+1/+2 → −2/−2/−1 | +2/+2/+1 |
+| 48 | 384 → 392 | +2/+2/+1 → −1/−1/−2 | +1/+1/+2 |
+
+The entries use CPU clocks by realized opening residue 0/1/2.
+Adding eight bytes to each terminating length increases only the
+same-page VI cut, by three clocks in every phase. A full third packet
+shows the same effect as the earlier full packets. GRT1's 64-byte
+third packet shows a +3-clock conflict-minus-hit difference for both
+receivers after its late edge.
+
+The guarded DPC origin and RI BANK bracket identify the six opening
+phases. GLB1 uses GRT1's fixed sampler and scores the dependent read
+against a quiet cut at the matching phase, receiver and RAM placement.
+It also checks the quiet and settled clocks, the exact local post map,
+returned word, SP cursors, RAM guards and DMA copy. The cut gives the
+complete dependent-return time and leaves internal grant timing unresolved.
+
+Compiled scorer replay rejects an always-terminating prediction on
+18, 12 and 6 visits in the three packet cohorts per order. An
+always-continuing prediction fails six visits in each cohort. Substituting
+the archived negative MI conflict-minus-hit timing from either emulator
+fails all 54 active conflicting-page MI visits per order and in Default.
+
+[Scoped ROMs, receipts and compiled replay](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-gap-last-beat-82c21a9bb442-scoped/README.md>)
