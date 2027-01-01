@@ -6,7 +6,7 @@ enum {
     IFL_ID = 4122, IFL_MAGIC = 0x49464c31, /* IFL1 */
     IFL_FULL = 0x10, IFL_BUSY = 4, IFL_SAMPLE_MASK = IFL_FULL | IFL_BUSY,
     IFL_BAD_FULL = 0x400, IFL_BAD_BUSY = 0x800, IFL_BAD_AGE = 0x1000,
-    IFL_ROWS = 1590, IFL_SPILL_SLOT = 24, IFL_MAX_SPACING = 78,
+    IFL_ROWS = 1590, IFL_SPILL_SLOT = 24, IFL_MAX_SPACING = 78, IFL_LONG_SHIFT = 21,
 };
 enum ifl_post { IFL_NEUTRAL, IFL_DMEM, IFL_IMEM, IFL_POSTS };
 enum ifl_mode { IFL_SINGLE, IFL_SECOND_ONLY, IFL_DOUBLE, IFL_WRITE_B };
@@ -34,12 +34,12 @@ _Static_assert(sizeof IFL_PACKET + 64 <= ACCU_probe_packet_BYTES &&
 
 extern const uint32_t accu_ifl_taps[], accu_ifl_taps_end[], accu_ifl_save[], accu_ifl_save_end[];
 
-static void ifl_install(unsigned transfer, unsigned post, unsigned mode,
-                        unsigned spacing, unsigned bytes)
+static void ifl_install_at(unsigned transfer, unsigned post, unsigned mode,
+                           unsigned spacing, unsigned bytes, int primer_slot, unsigned close_slot)
 {
     uint32_t image[ACCU_grant_release_code_BYTES / 4];
     grt_init_image(image, transfer != IFL_QUIET, GRT_SP, bytes);
-    sig_patch_prelude(image, CRW_PRIME_SLOT, NULL, 0, true);
+    sig_patch_prelude(image, primer_slot, NULL, 0, true);
     uint32_t *const slots = image + (accu_sip_first - accu_sip_start);
     if (post == IFL_NEUTRAL)
         slots[0] = 0;
@@ -79,8 +79,14 @@ static void ifl_install(unsigned transfer, unsigned post, unsigned mode,
         slots[5 + spacing] = 0;
         accu_install_code((void *)SIP_CODE, image, bytes);
     } else {
-        install_cut(image, slots + CRW_CLOSE_SLOT, bytes);
+        install_cut(image, slots + close_slot, bytes);
     }
+}
+
+static void ifl_install(unsigned transfer, unsigned post, unsigned mode,
+                        unsigned spacing, unsigned bytes)
+{
+    ifl_install_at(transfer, post, mode, spacing, bytes, CRW_PRIME_SLOT, CRW_CLOSE_SLOT);
 }
 
 static void ifl_visit(struct ifl_packet *p, unsigned transfer, unsigned post,
@@ -131,7 +137,7 @@ static unsigned ifl_bits(unsigned transfer, unsigned placement, unsigned post,
         return 0;
     /* The 120 additional bytes move both sampled DMEM edges by
        21 CPU slots. The longer descriptor is used for the read pair. */
-    const unsigned delta = transfer == IFL_LONG ? 21 : 0;
+    const unsigned delta = transfer == IFL_LONG ? IFL_LONG_SHIFT : 0;
     return (spacing < ifl_busy_edge(placement, phase) + delta ? IFL_BUSY : 0) |
            (post && spacing < ifl_full_edge(placement, post, phase) + delta ? IFL_FULL : 0);
 }

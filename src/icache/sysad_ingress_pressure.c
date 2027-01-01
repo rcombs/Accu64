@@ -405,6 +405,7 @@ static void test_ram(struct accu_result *r) { run(r, accu_test_argument(), RAM);
 #include "sysad_sp_gap_restart.inc"
 #include "sysad_sp_issue_floor.inc"
 #include "sysad_sp_latch_release.inc"
+#include "sysad_sp_latch_reciprocal.inc"
 
 static const struct accu_parameter_range ranges[] = {
     {FORWARD, REVERSE, 1, "Full stalled ingress and reciprocal order"},
@@ -456,5 +457,7 @@ ACCU_TEST_TABLE(accu_sysad_ingress_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4118},
     {IFL_ID, "sp.cpu-input-latch-release", test_sp_latch_release,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4122},
+    {IFX_ID, "sp.cpu-input-latch-dma-bank", test_sp_latch_reciprocal,
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4127},
     {0},
 };
