@@ -4865,6 +4865,60 @@ python3 -B tools/scope_mailbox.py select accu64.z64 smd1.z64 4137 5
 python3 -B tools/check_sp_memory_reply.py mailbox.bin --check
 ```
 
+#### PSR1 CPU read recovery after a PI terminal write
+
+**#4138** uses SMD1's fixed Game Pak page, destination and dependent
+`LW` sampler. It transfers 8 through 64 bytes in steps of eight, plus
+a full 128-byte terminal buffer. Each visit uses one address or samples
+Cause in place of `LW`. The sampler warms the whole copied worker and its
+stack before the RI BANK bracket. It primes a base-RAM control page,
+then the destination page, and retains both returned canaries. The
+parked PI_STATUS calibration lands WR_LEN at two distinct residues
+relative to the CPU/RCP phase. The triplet around WR_LEN and the paired
+Count stamps around the load and its dependent use recover the CPU
+halves. Matched visits check timing at the same RI setting and a
+common BANK age bracket.
+
+Let `C = 268 + 138 * (bytes / 8 - 1)` CPU clocks from the WR_LEN stamp.
+The first and last words both change from a canary to their tags at
+opening `C + 1` for launch residue 0 and `C` for residue 2. The table
+lists independent dependent-use close floors and the first pending PI
+Cause at offsets from `C`. Residue 0 precedes residue 2 in each pair.
+
+| Bytes | Dependent-use close floor | First pending PI Cause |
+| ---: | --- | --- |
+| 8 | 47 / 47 | 25 / 24 |
+| 16 | 47 / 47 | 26 / 26 |
+| 24 | 47 / 47 | 28 / 27 |
+| 32 | 47 / 47 | 29 / 29 |
+| 40 | 47 / 47 | 31 / 30 |
+| 48 | 49 / 48 | 32 / 32 |
+| 56 | 50 / 50 | 34 / 33 |
+| 64 | 52 / 51 | 35 / 35 |
+| 128 | 64 / 63 | 47 / 47 |
+
+The same floor holds for the unrelated primed word on the destination
+page and the primed word on the base-RAM device. From the first tag
+onward, the duration is the later of the floor minus the opening
+offset and the phase-specific idle duration. VI_V_INTR has a separate
+length-invariant stretch at each launch residue. The paired primes
+control the read state on both RAM devices. The measurement resolves
+the CPU-visible return floor and leaves the point of internal RI
+acceptance open. The half-rate Count reference follows the
+[VR4300 User's Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164).
+
+Default checks publication, the stalled and idle returns, the VI
+marker and both sides of the Cause edge for every width and residue.
+The ROM also checks the terminal cursors, interrupt, ACK, payload and
+guards. Parameters `1` through `9` sweep each width at one-clock
+spacing. Add `10` hexadecimal to reverse all visits, or choose `10`
+hexadecimal to reverse Default.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 psr1.z64 4138 6
+python3 -B tools/check_pi_short_read_recovery.py mailbox.bin --check
+```
+
 #### PRW1 idle cartridge ROM data loads
 
 **#2509** times a CPU `LW` at `0xb0000004` from a fixed cached RDRAM
