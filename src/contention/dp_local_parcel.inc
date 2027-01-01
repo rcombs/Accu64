@@ -293,17 +293,17 @@ static bool dlp_stage(const struct dlp_key *k, struct dlp_patch *prior)
            *pc == RCS_IMEM && !regs[5] && !regs[6];
 }
 
-static unsigned dlp_inspect(const struct dlp_packet *p, const struct dlp_row *r)
+static unsigned dlp_inspect(uint32_t origin, const struct dlp_row *r, unsigned access_age)
 {
     const struct dlp_key *const k = &r->key;
     const struct rcs_clock *const t = &r->clock;
     const unsigned end = DP_SAME + 8 * k->words;
     unsigned flags = 0;
     uint32_t cycles;
-    if (!accu_count_phase_cycles(t->access, &cycles) || cycles != 5 || t->value ||
+    if (!accu_count_phase_cycles(t->access, &cycles) ||
         t->release[1] - t->release[0] != 1 || t->release[2] - t->release[0] != 4 ||
-        (t->release[2] - p->origin) % 3 || t->released - t->release[2] > 64 ||
-        t->access[2] - t->released > 128 || t->irq[1] - t->irq[0] > 32 ||
+        (t->release[2] - origin) % 3 || t->released - t->release[2] > 64 ||
+        t->access[2] - t->released > access_age || t->irq[1] - t->irq[0] > 32 ||
         t->irq[1] - t->release[2] > 512)
         flags |= CLOCK;
     if ((t->ri[0] ^ t->ri[1]) != RI_BANK || !(t->ri[1] & RI_ENABLE) ||
@@ -403,16 +403,17 @@ static void dlp_grade(struct accu_result *result, struct dlp_packet *p)
         accu_exact(result, p->flags, 0);
 }
 
-static void dlp_visit(struct dlp_packet *p, struct dlp_patch *prior, struct dlp_row *r)
+static void dlp_sample(struct dlp_patch *prior, struct dlp_row *r, uint32_t origin,
+                       unsigned advance, uintptr_t port, unsigned access_age)
 {
     if (!dlp_stage(&r->key, prior)) {
         r->flags = SETUP;
         return;
     }
     r->sp_before = regs[1];
-    LIVE.origin = p->origin;
-    LIVE.advance = 0;
-    const unsigned failed = ((rcs_runner *)RCS_CPU)(&LIVE, (uintptr_t)UncachedAddr(cached(SP_ADDRESS)), 0, 0);
+    LIVE.origin = origin;
+    LIVE.advance = advance;
+    const unsigned failed = ((rcs_runner *)RCS_CPU)(&LIVE, (uintptr_t)UncachedAddr(cached(SP_ADDRESS)), port, 0);
     if (failed) {
         r->flags = SETUP | ANCHOR;
         return;
@@ -424,9 +425,18 @@ static void dlp_visit(struct dlp_packet *p, struct dlp_patch *prior, struct dlp_
     r->current = dpc[DPC_CURRENT];
     r->final_ri = *ri;
     r->sp_after = regs[1];
-    r->flags = dlp_inspect(p, r);
+    r->flags = dlp_inspect(origin, r, access_age);
     *sp_status = SP_WSTATUS_CLEAR_INTR;
     dma_barrier();
+}
+
+static void dlp_visit(struct dlp_packet *p, struct dlp_patch *prior, struct dlp_row *r)
+{
+    dlp_sample(prior, r, p->origin, 0, 0, 128);
+    uint32_t cycles;
+    if (!(r->flags & (SETUP | CLOCK)) &&
+        (!accu_count_phase_cycles(r->clock.access, &cycles) || cycles != 5 || r->clock.value))
+        r->flags |= CLOCK;
 }
 
 static void dlp_capture(struct accu_result *result)

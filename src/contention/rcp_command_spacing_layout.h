@@ -3,6 +3,7 @@
 
 #define RCS_CPU             0x801a6000
 #define RCS_PAD             192
+#define RCS_LATE_PAD         96
 #define RCS_EDGE            0
 #define RCS_RI              8
 #define RCS_PRIME           16

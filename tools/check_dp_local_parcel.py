@@ -22,6 +22,20 @@ def delta(a, b):
     return (a - b) & 0xFFFFFFFF
 
 
+def decode_row(raw):
+    words, sp, tap, slot, sp_slot, *_ = raw[:8]
+    if words > 20 or sp > 1 or tap >= len(TAPS):
+        raise ValueError("Invalid local parcel coordinate")
+    t = raw[8:28]
+    return dict(
+        words=words, sp=sp, tap=TAPS[tap], slot=slot, sp_slot=sp_slot,
+        bank=t[:2], ri=t[2:4], prime=t[4:7], release=t[7:10], release_close=t[10],
+        cpu_nop=t[11:17], cpu_value=t[17], cause=t[18:20],
+        observed=raw[28], sp_status=raw[29], dp_status=raw[30], terminal_current=raw[31],
+        ri_end=raw[32], sp_before=raw[33], sp_after=raw[34], flags=raw[35],
+    )
+
+
 def parse(packet):
     mailbox = None
     if packet.startswith(MAILBOX_MAGIC):
@@ -41,17 +55,7 @@ def parse(packet):
         order = h["expected"] - 1 - i if reverse else i
         if order >= h["count"]:
             continue
-        words, sp, tap, slot, sp_slot, *_ = raw[:8]
-        if words > 20 or sp > 1 or tap >= len(TAPS):
-            raise ValueError(f"Invalid DLP1 coordinate at row {i}")
-        t = raw[8:28]
-        rows.append(dict(
-            words=words, sp=sp, tap=TAPS[tap], slot=slot, sp_slot=sp_slot,
-            bank=t[:2], ri=t[2:4], prime=t[4:7], release=t[7:10], release_close=t[10],
-            cpu_nop=t[11:17], cpu_value=t[17], cause=t[18:20],
-            observed=raw[28], sp_status=raw[29], dp_status=raw[30], terminal_current=raw[31],
-            ri_end=raw[32], sp_before=raw[33], sp_after=raw[34], flags=raw[35],
-        ))
+        rows.append(decode_row(raw))
     return dict(header=h, rows=rows, mailbox=mailbox)
 
 

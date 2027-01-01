@@ -7,6 +7,7 @@
     .section .rodata.rcp_command_spacing_images,"a",@progbits
     .balign 32
     .globl rcs_cpu, rcs_cpu_end, rcs_cpu_load, rcs_cpu_release, rcs_cpu_seed
+    .globl rcs_cpu_warm_end, rcs_cpu_runway_select, rcs_cpu_late, rcs_cpu_late_end
 rcs_cpu:
     sd      $s0,RCS_SAVE($a0)
     sd      $s1,RCS_SAVE+8($a0)
@@ -17,6 +18,7 @@ rcs_cpu:
     sd      $s6,RCS_SAVE+48($a0)
     sd      $s7,RCS_SAVE+56($a0)
     li      $t0,RCS_CPU
+rcs_cpu_warm_end:
     addiu   $t1,$t0,rcs_cpu_end-rcs_cpu
 1:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -92,6 +94,7 @@ rcs_cpu_release:
     sw      $t8,16($a1)
     sync
     mfc0    $v0,$9
+rcs_cpu_runway_select:
     li      $a1,RCS_CPU
     addiu   $a1,$a1,.Lrunway-rcs_cpu
     addu    $a1,$a1,$s7
@@ -181,6 +184,20 @@ rcs_cpu_load:
      nop
     .balign 32
 rcs_cpu_end:
+
+    /* The successor test appends this runway to the copied image. It
+       returns to the same access stamps and branch-likely load PC. */
+rcs_cpu_late:
+    .rept RCS_LATE_PAD
+    nop
+    .endr
+    li      $a1,RCS_CPU
+    addiu   $a1,$a1,.Lrunway-rcs_cpu
+    addu    $a1,$a1,$s7
+    jr      $a1
+     move   $v1,$zero
+    .balign 32
+rcs_cpu_late_end:
 
     .balign 32
     .globl rcs_rsp, rcs_rsp_break, rcs_rsp_end
