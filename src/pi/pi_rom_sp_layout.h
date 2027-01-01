@@ -35,5 +35,9 @@
 #define PRS_BUSY_LO       60
 #define PRS_BUSY_HI       64
 #define PRS_BUSY          68
+#define PRS_GATE_ORIGIN   72
+#define PRS_GATE_PHASE    76
+#define PRS_GATE_RELEASE  80
+#define PRS_GATE_LEAD     30
 
 #endif

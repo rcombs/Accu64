@@ -10,6 +10,7 @@ from scope_mailbox import decode as mailbox_decode
 
 HEADER = Struct(">92I")
 ROW = Struct(">51I")
+MOVE_ROW = {3: Struct(">58I"), 4: Struct(">59I")}
 DIRECTIONS = ("parked", "to-sp", "from-sp")
 ARMS = ("alu", "cart", "sp-only", "marker-alu", "marker-cart")
 PHASES = (384, 1024)
@@ -23,6 +24,7 @@ COMPACT_EDGE = (1, 3)
 POLL_LIMIT = 128
 IRQ_TAIL = 32
 RSP_PREFIX = 11
+MOVE_DELAYS = (439, 440, 441, 442, 448)
 
 
 def delta(later, earlier):
@@ -53,17 +55,12 @@ def decode(raw):
             "dma_bytes signature usb_status hardware_revision firmware_version firmware_revision").split()
     packet = dict(zip(keys, words[:len(keys)], strict=True))
     version = packet["version"]
-    if version not in EDGE_DELAYS:
+    moved = version in MOVE_ROW
+    if version not in EDGE_DELAYS and not moved:
         raise ValueError("Unexpected PRS1 version")
     profile = packet["profile"]
-    if profile not in (0, 1) or (mailbox and mailbox["parameter"] != profile):
+    if profile not in ((2, 3) if moved else (0, 1)) or (mailbox and mailbox["parameter"] != profile):
         raise ValueError("Unexpected PRS1 profile")
-    phases = PHASES if profile else PHASES[:1]
-    schedule = [(phase, opening, *cell) for phase in phases for opening in (0, 1) for cell in cells(profile, version)]
-    if ((packet["magic"], packet["expected"], packet["stride"]) !=
-            (0x50525331, len(schedule) * 2, ROW.size) or packet["count"] > packet["expected"]
-            or len(raw) != HEADER.size + packet["count"] * ROW.size):
-        raise ValueError("Unexpected PRS1 layout or length")
     for index, name in enumerate(("saved", "before", "after", "restored")):
         start = len(keys) + index * 18
         values = words[start:start + 18]
@@ -71,12 +68,35 @@ def decode(raw):
         packet[name] = dict(zip(state, values[:10], strict=True), domain=values[10:])
     if mailbox:
         packet["result"] = mailbox["result"]
+    if moved:
+        lat_base = packet["before"]["domain"][0]
+        move_cells = [(0, 0, 1, False)] + [(delay, 2, arm, completion)
+                     for delay in MOVE_DELAYS for completion in (False, True) for arm in (3, 4)]
+        move_schedule = [(lat, phase, *cell) for lat in range(lat_base, lat_base + 3)
+                         for phase in range(6) for cell in move_cells]
+        if profile == 3:
+            move_schedule.reverse()
+        expected, row_layout = len(move_schedule), MOVE_ROW[version]
+    else:
+        phases = PHASES if profile else PHASES[:1]
+        schedule = [(phase, opening, *cell) for phase in phases for opening in (0, 1) for cell in cells(profile, version)]
+        expected, row_layout = len(schedule) * 2, ROW
+    if ((packet["magic"], packet["expected"], packet["stride"]) !=
+            (0x50525331, expected, row_layout.size) or packet["count"] > expected
+            or len(raw) != HEADER.size + packet["count"] * row_layout.size):
+        raise ValueError("Unexpected PRS1 layout or length")
     rows = []
-    for index, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
-        visit, slot = divmod(index, len(schedule))
-        if visit:
-            slot = len(schedule) - 1 - slot
-        phase, opening, delay, direction, arm = schedule[slot]
+    for index, w in enumerate(row_layout.iter_unpack(raw[HEADER.size:])):
+        if moved:
+            lat, target_phase, delay, direction, arm, completion = move_schedule[index]
+            phase, opening, visit = 384, 0, int(profile == 3)
+            if (w[51], w[52], w[55]) != (target_phase, lat, completion):
+                raise ValueError(f"Unexpected PRS1 phase or LAT {index}")
+        else:
+            visit, slot = divmod(index, len(schedule))
+            if visit:
+                slot = len(schedule) - 1 - slot
+            phase, opening, delay, direction, arm = schedule[slot]
         if w[:5] != (visit, phase, delay, direction, arm) or w[32] != opening:
             raise ValueError(f"Unexpected PRS1 arm {index}")
         row = dict(visit=visit, phase=phase, delay=delay, direction=DIRECTIONS[direction], arm=ARMS[arm],
@@ -85,7 +105,7 @@ def decode(raw):
                    cart_before=w[29], cart_after=w[30], dma_bytes=w[31], opening_goal=w[32])
         stamps = ("edge_lo edge_hi ri_lo ri_hi release_lo release_hi access_lo access_hi value "
                   "cause_before cause_after irq_lo irq_hi pre_cause_lo post_cause_hi busy_lo busy_hi busy").split()
-        row.update(zip(stamps, w[33:], strict=True))
+        row.update(zip(stamps, w[33:51], strict=True))
         row["access_count"] = delta(row["access_hi"], row["access_lo"])
         row["opening_age"] = delta(row["access_lo"], row["release_lo"])
         open_half = 2 - delta(row["access_lo"], row["pre_cause_lo"])
@@ -95,15 +115,33 @@ def decode(raw):
             row["access_clocks"] = 2 * row["access_count"] + close_half - open_half
         row["edge_to_release"] = (delta(row["release_lo"], row["edge_hi"]),
                                   delta(row["release_lo"], row["edge_lo"]))
+        if moved:
+            row.update(lat=lat, target_phase=target_phase, completion=bool(completion), lat_before=w[53],
+                       lat_after=w[54], origin=w[56], release_half=w[57])
+            row["release_phase"] = 2 * (((row["release_lo"] - w[56]) & 0xffffffff) % 3) + w[57]
+            row["access_phase"] = 2 * (((row["access_lo"] - w[56]) & 0xffffffff) % 3) + open_half
+            if version >= 4:
+                row["release_sample"] = w[58]
         if arm >= 3:
-            row["offer_marker_bracket"] = (delta(row["irq_lo"], row["access_lo"]),
-                                           delta(row["irq_hi"], row["access_lo"]))
+            bracket = (delta(row["irq_lo"], row["access_lo"]), delta(row["irq_hi"], row["access_lo"]))
+            if moved and completion:
+                row["break_bracket"] = bracket
+                samples = POLL_LIMIT - row["rsp"][0]
+                # The marked path reaches its first counted poll at
+                # scalar slot 12 after the offer, then polls every seven
+                # slots while BUSY remains set.
+                if row["rsp"][2] == 0 and 2 <= samples <= POLL_LIMIT:
+                    minimum = RSP_PREFIX + delay + 12 + 7 * (samples - 2)
+                    row["completion_at_least"] = delta(row["release_lo"], row["access_lo"]) + minimum * 3 // 4
+                row["completion_at_most"] = bracket[1] - IRQ_TAIL * 3 // 4
+            else:
+                row["offer_marker_bracket"] = bracket
             row["busy_sample_bracket"] = (delta(row["busy_lo"], row["access_lo"]),
                                           delta(row["busy_hi"], row["access_lo"]))
             row["busy_after_return_with_marker"] = (
                 not row["cause_before"] & 0x400 and bool(row["cause_after"] & 0x400)
                 and 1 <= delta(row["post_cause_hi"], row["access_hi"]) <= 2
-                and delta(row["busy_lo"], row["access_hi"]) > 0 and row["busy"] == 1
+                and delta(row["busy_lo"], row["access_hi"]) > 0 and row["busy"] == 1 and not (moved and completion)
             )
         elif direction and 0 < row["rsp"][0] < POLL_LIMIT and row["rsp"][1:] == (1, 0):
             lower = delta(row["release_lo"], row["access_lo"])
@@ -158,6 +196,28 @@ def return_contrasts(rows):
     return pairs
 
 
+def move_contrasts(rows):
+    parked = {(r["lat"], r["access_phase"]): r for r in rows if r["direction"] == "parked"}
+    arms = {(r["lat"], r["target_phase"], r["delay"], r["completion"], r["arm"]): r
+            for r in rows if r["direction"] != "parked"}
+    pairs = []
+    for (lat, phase, delay, completion, arm), cart in arms.items():
+        if arm != "marker-cart" or "access_clocks" not in cart:
+            continue
+        idle = parked.get((lat, cart["access_phase"]))
+        alu = arms.get((lat, phase, delay, completion, "marker-alu"))
+        if idle is None or alu is None or "access_clocks" not in idle or "access_clocks" not in alu:
+            continue
+        pairs.append(dict(lat=lat, release_phase=phase, access_phase=cart["access_phase"], delay=delay,
+                          completion=completion, cart=cart["access_clocks"], parked=idle["access_clocks"],
+                          cart_minus_parked=cart["access_clocks"] - idle["access_clocks"],
+                          cart_minus_alu=cart["access_clocks"] - alu["access_clocks"],
+                          cart_busy=cart["busy"], alu_busy=alu["busy"],
+                          cart_noticed=cart.get("break_bracket", cart.get("offer_marker_bracket")),
+                          alu_noticed=alu.get("break_bracket", alu.get("offer_marker_bracket"))))
+    return pairs
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
@@ -167,8 +227,11 @@ def main():
         packet = decode(args.packet.read_bytes())
     except (ValueError, OSError) as error:
         parser.exit(1, f"{error}\n")
-    packet["contrasts"] = contrasts(packet["rows"])
-    packet["return_contrasts"] = return_contrasts(packet["rows"])
+    if packet["version"] in MOVE_ROW:
+        packet["move_contrasts"] = move_contrasts(packet["rows"])
+    else:
+        packet["contrasts"] = contrasts(packet["rows"])
+        packet["return_contrasts"] = return_contrasts(packet["rows"])
     print(json.dumps(packet, indent=2))
     return bool(args.check and (packet["flags"] or packet["count"] != packet["expected"]
                                 or any(r["flags"] for r in packet["rows"])))

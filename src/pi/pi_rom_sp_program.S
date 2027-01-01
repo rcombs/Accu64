@@ -1,12 +1,14 @@
 #include "pi_rom_sp_layout.h"
+#include "cpu/count_phase_gate.inc"
 
     .set push
     .set noreorder
     .set noat
     .section .rodata.pi_rom_sp_cpu,"a",@progbits
     .balign 32
-    .globl prs_image,prs_end,prs_access
-prs_image:
+    .globl prs_image,prs_end,prs_access,prs_phase_image,prs_phase_end,prs_phase_access
+    .macro prs_sampler name, gate=0
+\name\()_image:
     addiu   $sp,$sp,-64
     sd      $s0,0($sp)
     sd      $s1,8($sp)
@@ -16,7 +18,7 @@ prs_image:
     sd      $s5,40($sp)
     sd      $s6,48($sp)
     sd      $s7,56($sp)
-    addiu   $t0,$a1,prs_end-prs_image
+    addiu   $t0,$a1,\name\()_end-\name\()_image
 1:  cache   0x14,0($a1)
     addiu   $a1,$a1,32
     bne     $a1,$t0,1b
@@ -46,15 +48,23 @@ prs_image:
     lui     $t7,0xa404
     andi    $s7,$a2,9
     andi    $t8,$s7,1
-    addiu   $t9,$a1,.Lcpu_runway-prs_end
+    addiu   $t9,$a1,.Lcpu_runway\@-\name\()_end
     andi    $v1,$a2,16
     srl     $v1,$v1,1
     xori    $v1,$v1,8
     addu    $t9,$t9,$v1
+    .if \gate
+    b       .Lgate\@
+     addiu  $t1,$t1,-PRS_GATE_LEAD
+    nop
+    nop
+    .else
 4:  mfc0    $s4,$9
     subu    $t0,$s4,$t1
     bltz    $t0,4b
      nop
+    .endif
+.Lrelease\@:
     sw      $t8,16($t7)        /* Zero leaves the parked SP halted. */
     mfc0    $s5,$9
     andi    $t8,$a2,2
@@ -65,7 +75,7 @@ prs_image:
        The release-to-opening path has no Count polling loop. */
     jr      $t9
      nop
-.Lcpu_runway:
+.Lcpu_runway\@:
     .rept PRS_CPU_RUNWAY
     addu    $zero,$zero,$zero
     .endr
@@ -74,7 +84,7 @@ prs_image:
     nop
     mfc0    $t4,$9
     bnezl   $t8,8f
-prs_access:
+\name\()_access:
      lw     $v0,0($a1)
     bnez    $t7,8f
      nop
@@ -141,6 +151,9 @@ prs_access:
     sw      $t7,PRS_BUSY_LO($a0)
     sw      $t9,PRS_BUSY_HI($a0)
     sw      $t8,PRS_BUSY($a0)
+    .if \gate
+    sw      $v1,PRS_GATE_RELEASE($a0)
+    .endif
     ld      $s0,0($sp)
     ld      $s1,8($sp)
     ld      $s2,16($sp)
@@ -151,12 +164,49 @@ prs_access:
     ld      $s7,56($sp)
     jr      $ra
      addiu  $sp,$sp,64
+    .if \gate
+    /* Branch out of the old wait slots and return directly to the same
+       release store. The warmed CPU runway and the LW PC stay fixed. */
+.Lgate\@:
+    lw      $s4,PRS_GATE_ORIGIN($a0)
+    lw      $a3,PRS_GATE_PHASE($a0)
+    move    $s5,$t9
+    addiu   $t9,$a1,.Lgate_runway\@-\name\()_end+20
+4:  mfc0    $t0,$9
+    subu    $t0,$t0,$t1
+    bltz    $t0,4b
+     nop
+    accu_count_phase_jump $s4
+.Lgate_runway\@:
+    .space 20,0
+    b       .Lgate_open\@
+     nop
+.Lgate_open\@:
+    /* Retain the gate's staged Count path. The release-half pair is
+       read at the release itself, with the second stamp three slots
+       later in the branch delay slot immediately before the store. */
+    mfc0    $t0,$9
+    nop
+    nop
+    mfc0    $t1,$9
+    subu    $v1,$t1,$t0
+    lui     $t7,0xa404
+    nop
+    nop
+    mfc0    $s4,$9
+    move    $t9,$s5
+    b       .Lrelease\@
+     mfc0   $v1,$9
+    .endif
     .balign 32
-prs_end:
+\name\()_end:
+    .endm
+    prs_sampler prs
+    prs_sampler prs_phase,1
 
     .section .rodata.pi_rom_sp_rsp,"a",@progbits
     .balign 8
-    .globl prs_rsp,prs_length,prs_delay,prs_runway,prs_offer,prs_marker_jump,prs_marker,prs_rsp_end
+    .globl prs_rsp,prs_length,prs_delay,prs_runway,prs_offer,prs_marker_jump,prs_marker,prs_marker_irq,prs_rsp_end
 prs_rsp:
     .irp r,8,9,10,11,12
     sw      $\r,PRS_RSP_SAVE+4*(\r-8)($zero)
@@ -202,6 +252,7 @@ prs_marker:
     .rept PRS_MARKER_LEAD
     nop
     .endr
+prs_marker_irq:
     mtc0    $9,$4
     b       2b
      nop

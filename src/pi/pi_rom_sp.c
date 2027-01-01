@@ -12,7 +12,7 @@
 #include <rdk.h>
 #include <string.h>
 
-enum { ID = 2510, MAGIC = 0x50525331, FULL = 1, VISITS = 2, OPENINGS = 2 };
+enum { ID = 2510, MAGIC = 0x50525331, FULL = 1, MOVE_FORWARD, MOVE_REVERSE, VISITS = 2, OPENINGS = 2 };
 enum { PARKED, TO_SP, FROM_SP };
 enum { SHAM, CART, SP_ONLY, ARMS };
 enum { EDGE_ALU = ARMS, EDGE_CART, EDGE_ARMS = 2 };
@@ -28,6 +28,10 @@ static const uint8_t compact[] = {0, 5, 8, 11};
 enum { EDGE_STRETCH_DELAY = 441, EDGE_STRETCH_OPENING = 1 };
 static const uint16_t edge_delays[] = {432, EDGE_STRETCH_DELAY, 444, 448, 452, 456, 460, 464, 472};
 static const uint8_t compact_edge[] = {1, 3};
+enum { MOVE_PHASES = 6, MOVE_LATS = 3, MOVE_ARMS = 4, MOVE_AGE = 384 };
+static const uint16_t move_delays[] = {439, 440, 441, 442, 448};
+enum { MOVE_CELLS = 1 + COUNT(move_delays) * MOVE_ARMS,
+       MOVE_ROWS = MOVE_LATS * MOVE_PHASES * MOVE_CELLS };
 
 struct time {
     uint32_t edge_lo, edge_hi, ri_lo, ri_hi, release_lo, release_hi;
@@ -41,6 +45,14 @@ struct row {
     uint32_t ram_guards[4], local_guards[4];
     uint32_t cart_before, cart_after, dma_bytes, opening_goal;
     struct time time;
+};
+struct move_row {
+    struct row row;
+    uint32_t phase, lat, lat_before, lat_after, completion, origin, release_half, release_sample;
+};
+struct gated_time {
+    struct time time;
+    uint32_t origin, phase, release_sample;
 };
 struct state {
     uint32_t vi_control, vi_h_start, vi_v_start, mask, pending, ri, busy, pi_regs[3], domain[8];
@@ -66,8 +78,10 @@ static volatile const uint32_t *const vi = (void *)0xa4400000u;
 static volatile const uint32_t *const ri = (void *)0xa4700000u;
 
 extern const uint32_t prs_image[], prs_access[], prs_end[];
+extern const uint32_t prs_phase_image[], prs_phase_access[], prs_phase_end[];
 extern const uint32_t prs_rsp[], prs_length[], prs_delay[], prs_offer[];
 extern const uint32_t prs_marker_jump[], prs_marker[], prs_rsp_end[];
+extern const uint32_t prs_marker_irq[];
 typedef void sampler(struct time *, void *, uint32_t, uint32_t);
 
 _Static_assert(sizeof(struct time) == PRS_BUSY + 4 &&
@@ -75,6 +89,11 @@ _Static_assert(sizeof(struct time) == PRS_BUSY + 4 &&
                offsetof(struct time, irq_lo) == PRS_IRQ_LO &&
                sizeof(struct row) == 204 && offsetof(struct packet, rows) == 368,
                "PRS1 worker and wire layout");
+_Static_assert(offsetof(struct gated_time, origin) == PRS_GATE_ORIGIN &&
+               offsetof(struct gated_time, phase) == PRS_GATE_PHASE &&
+               offsetof(struct gated_time, release_sample) == PRS_GATE_RELEASE &&
+               sizeof(struct move_row) == 236 && sizeof(struct packet) + MOVE_ROWS * sizeof(struct move_row) <=
+                   ACCU_probe_packet_BYTES, "PRS1 phase sampler and packet capacity");
 _Static_assert(PRS_RSP_SAVE + 5 * 4 < PRS_RSP_RESULT && PRS_RSP_RESULT + 12 < PRS_RSP_DATA - 8 &&
                (ACCU_dcr_source_OFFSET + 8) % 8 == 0 && PRS_RSP_DATA % 8 == 0 &&
                PRS_EDGE_WRITE + 16 <= ACCU_dcr_source_BYTES &&
@@ -96,8 +115,11 @@ static struct state snapshot(void)
 
 static void restore(void)
 {
-    if (!(pi[4] & 3))
+    if (!(pi[4] & 3)) {
         pi[1] = PACKET.saved.pi_regs[1];
+        if (PACKET.profile >= MOVE_FORWARD)
+            pi[5] = PACKET.saved.domain[0];
+    }
     accu_probe_restore_sp_video();
     uint32_t mask = 0;
     for (unsigned i = 0; i < 6; ++i)
@@ -161,18 +183,34 @@ static unsigned inspect_payload(struct row *r)
     return errors;
 }
 
-static void trial(struct row *r)
+static void trial(struct row *r, struct move_row *move)
 {
     const bool active = r->direction != PARKED;
     const bool marker = r->arm >= EDGE_ALU;
     const bool lw = r->arm == CART || r->arm == EDGE_CART;
     stage(r);
+    if (move) {
+        /* The completion visitor retains the same post-offer scalar
+           path, with the early MI write replaced by NOP. */
+        imem[PRS_RSP_ENTRY / 4 + (prs_marker_irq - prs_rsp)] = move->completion ? 0 : *prs_marker_irq;
+        dma_barrier();
+        move->lat_before = pi[5];
+    }
     r->pi_before = pi[4];
     r->cart_before = pi[1];
     void *const code = CODE;
 
     const uint32_t mode = active | (lw ? 2 : r->arm == SP_ONLY ? 4 : 0) | (marker ? 8 : 0) | r->opening_goal * 16;
-    ((sampler *)code)(&r->time, code, mode, r->phase);
+    if (move) {
+        struct gated_time gated = {.origin = move->origin, .phase = move->phase};
+        ((sampler *)code)(&gated.time, code, mode, r->phase);
+        r->time = gated.time;
+        move->release_sample = gated.release_sample;
+        move->release_half = gated.release_sample - r->time.release_lo - 1;
+        move->lat_after = pi[5];
+    } else {
+        ((sampler *)code)(&r->time, code, mode, r->phase);
+    }
     const struct time *const t = &r->time;
     if (marker) {
         /* The CPU already recorded its BUSY sample. Let the worker
@@ -199,11 +237,16 @@ static void trial(struct row *r)
     if ((t->ri_lo ^ t->ri_hi) != BANK || !(t->ri_hi & BANK) ||
         ((t->ri_hi ^ PACKET.before.ri) & ~BANK) || ((r->ri_after ^ t->ri_hi) & ~BANK) ||
         !(t->edge_hi - t->edge_lo) || t->edge_hi - t->edge_lo > 112 ||
-        age < r->phase || age > r->phase + 4 || release > 16 ||
+        age < r->phase || age > r->phase + (move ? 12 : 4) || release > 16 ||
         opening != PRS_CPU_OPEN + r->opening_goal ||
         pre_cause < 1 || pre_cause > 2 || post_cause < 1 || post_cause > 2 ||
         t->access_hi - t->access_lo > 2048 ||
         (marker && (t->busy > 1 || t->busy_lo - t->access_hi > 12 || t->busy_hi - t->busy_lo > 80)))
+        r->flags |= BAD_PHASE;
+    if (move && (move->release_half > 1 ||
+        2 * ((t->release_lo - move->origin) % 3) + move->release_half != (move->phase + 1) % MOVE_PHASES ||
+        2 * ((t->access_lo - move->origin) % 3) + 2 - pre_cause != (move->phase + 3) % MOVE_PHASES ||
+        move->lat_before != move->lat || move->lat_after != move->lat))
         r->flags |= BAD_PHASE;
 
     if (r->pi_before != r->pi_after || (r->pi_before & 7) ||
@@ -326,6 +369,62 @@ static void score(struct accu_result *result, struct packet *p)
     }
 }
 
+static void score_move(struct accu_result *result, struct packet *p)
+{
+    /* The major coordinate is programmed LAT minus the parked 0x40
+       baseline. The minor phase comes from the actual LW opening.
+       Clock differences are relative to that cohort's parked word. */
+    static const uint8_t parked[MOVE_LATS][3] = {
+        {218, 218, 219}, {219, 220, 220}, {221, 221, 222},
+    };
+    static const uint8_t collision[MOVE_LATS][3][COUNT(move_delays)] = {
+        {{3, 0, 0, 0, 0}, {2, 3, 0, 0, 0}, {1, 3, 0, 0, 0}},
+        {{2, 3, 0, 0, 0}, {0, 1, 3, 0, 0}, {0, 2, 3, 0, 0}},
+        {{0, 1, 3, 0, 0}, {0, 0, 2, 3, 0}, {0, 0, 1, 3, 0}},
+    };
+    const bool known = qualified_cart(p);
+    const struct move_row *const rows = (const void *)p->rows;
+    for (unsigned i = 0; i < p->count; ++i) {
+        const struct move_row *const m = &rows[i];
+        const struct row *const r = &m->row;
+        const struct time *const t = &r->time;
+        const unsigned lat = m->lat - p->before.domain[0];
+        const unsigned phase = (t->access_lo - m->origin) % 3;
+        const unsigned half = 2 - (t->access_lo - t->pre_cause_lo);
+        const unsigned residue = (2 * phase + half) % 3;
+        const int32_t clocks = access_clocks(t);
+        if (r->direction == PARKED) {
+            if (known)
+                accu_timing_check(result, clocks, parked[lat][residue], parked[lat][residue]);
+            continue;
+        }
+        if (r->arm == EDGE_ALU) {
+            accu_timing_check(result, clocks, 219, 219);
+            accu_timing_check(result, t->busy, 1, 1);
+        } else if (known) {
+            const unsigned cell = i % MOVE_CELLS;
+            const unsigned index = p->profile == MOVE_REVERSE ? MOVE_CELLS - 1 - cell : cell;
+            const unsigned parked_cell = p->profile == MOVE_REVERSE ? MOVE_CELLS - 1 : 0;
+            const struct row *const idle = &rows[i - cell + parked_cell].row;
+            if (!phase_matched(t, &idle->time)) {
+                p->flags |= BAD_PHASE;
+                continue;
+            }
+            const int32_t want = collision[lat][residue][(index - 1) / MOVE_ARMS];
+            const unsigned busy = r->delay > move_delays[0] + lat + (residue != 0);
+            accu_timing_check(result, clocks - access_clocks(&idle->time), want, want);
+            accu_timing_check(result, t->busy, busy, busy);
+        } else {
+            continue;
+        }
+        accu_timing_check(result, (t->cause_before & IP2) != 0, 0, 0);
+        accu_timing_check(result, (t->cause_after & IP2) != 0, !m->completion, !m->completion);
+        accu_timing_check(result, PRS_POLL_LIMIT - r->rsp[0], 4, 4);
+        if (m->completion)
+            accu_timing_check(result, (int32_t)(t->irq_lo - t->busy_hi) >= 0, 1, 1);
+    }
+}
+
 static void capture(struct accu_result *result)
 {
     struct packet *const p = &PACKET;
@@ -341,7 +440,10 @@ static void capture(struct accu_result *result)
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->flags, 0);
         if (!p->flags) {
-            score(result, p);
+            if (p->profile >= MOVE_FORWARD)
+                score_move(result, p);
+            else
+                score(result, p);
             if (p->flags)
                 accu_exact(result, p->flags, 0);
             else if (accu_has_timing(result) && accu_outside(result))
@@ -349,7 +451,37 @@ static void capture(struct accu_result *result)
         }
     }
 
-    accu_probe_capture(ID, p, sizeof *p + p->count * sizeof(struct row));
+    accu_probe_capture(ID, p, sizeof *p + p->count * p->stride);
+}
+
+static void measure_move(struct packet *p, uint32_t origin)
+{
+    struct move_row *const rows = (void *)p->rows;
+    /* Each boot visits the same LAT/phase/cut cells in reciprocal order.
+       The cart-only arm, ALU marker, LW marker and independent BREAK
+       bracket all use the same physical opening and CPU runway. */
+    for (unsigned ordinal = 0; ordinal < MOVE_ROWS; ++ordinal) {
+        const unsigned i = p->profile == MOVE_REVERSE ? MOVE_ROWS - 1 - ordinal : ordinal;
+        const unsigned cell = i % MOVE_CELLS;
+        const unsigned phase = i / MOVE_CELLS % MOVE_PHASES;
+        const unsigned lat = p->before.domain[0] + i / (MOVE_CELLS * MOVE_PHASES);
+        const unsigned arm = cell ? (cell - 1) % MOVE_ARMS : 0;
+        if (ordinal % (MOVE_CELLS * MOVE_PHASES) == 0) {
+            pi[5] = lat;
+            dma_barrier();
+        }
+        struct move_row *const m = &rows[p->count++];
+        *m = (struct move_row){.phase = phase, .origin = origin, .lat = lat, .completion = cell && arm >= 2,
+            .row = {.visit = p->profile == MOVE_REVERSE, .phase = MOVE_AGE, .dma_bytes = PRS_EDGE_WRITE,
+                    .delay = cell ? move_delays[(cell - 1) / MOVE_ARMS] : 0,
+                    .direction = cell ? FROM_SP : PARKED,
+                    .arm = cell ? EDGE_ALU + arm % 2 : CART}};
+        trial(&m->row, m);
+        p->flags |= m->row.flags;
+        if ((m->row.sp_regs[5] | m->row.sp_regs[6]) || !(m->row.sp_regs[4] & SP_STATUS_HALTED))
+            return;
+    }
+    pi[5] = p->before.domain[0];
 }
 
 static void run(struct accu_result *result)
@@ -362,21 +494,27 @@ static void run(struct accu_result *result)
     if (!accu_probe_claim_sp_video(result))
         return;
 
-    const bool full = accu_test_argument() == FULL;
+    const unsigned profile = accu_test_argument();
+    const bool full = profile == FULL;
+    const bool move = profile >= MOVE_FORWARD;
     const unsigned phase_count = full ? COUNT(phases) : 1;
     const unsigned delay_count = full ? COUNT(delays) : COUNT(compact);
     const unsigned sweep = delay_count * 2 * ARMS;
     const unsigned cells = 2 + sweep + (full ? COUNT(edge_delays) : COUNT(compact_edge)) * 2 * EDGE_ARMS;
-    const unsigned bytes = 4 * (prs_end - prs_image);
+    const uint32_t *const image = move ? prs_phase_image : prs_image;
+    const uint32_t *const access = move ? prs_phase_access : prs_access;
+    const unsigned bytes = 4 * ((move ? prs_phase_end : prs_end) - image);
+    const unsigned expected = move ? MOVE_ROWS : VISITS * OPENINGS * phase_count * cells;
+    const unsigned stride = move ? sizeof(struct move_row) : sizeof(struct row);
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(probe_packet),
-                                        sizeof PACKET + VISITS * OPENINGS * phase_count * cells * sizeof(struct row));
+                                        sizeof PACKET + expected * stride);
     data_cache_hit_writeback_invalidate(ACCU_SCRATCH(dcr_source), ACCU_dcr_source_BYTES);
 
     struct packet *const p = &PACKET;
     *p = (struct packet){
-        .magic = MAGIC, .version = 2, .profile = full, .expected = VISITS * OPENINGS * phase_count * cells,
-        .stride = sizeof(struct row), .elapsed = TICKS_READ(), .code = (uintptr_t)CODE,
-        .access = (uintptr_t)CODE + 4 * (prs_access - prs_image), .entry = PRS_RSP_ENTRY,
+        .magic = MAGIC, .version = move ? 4 : 2, .profile = profile, .expected = expected,
+        .stride = stride, .elapsed = TICKS_READ(), .code = (uintptr_t)CODE,
+        .access = (uintptr_t)CODE + 4 * (access - image), .entry = PRS_RSP_ENTRY,
         .ram = (uintptr_t)RAM & 0x7fffff, .local = PRS_RSP_DATA, .cart = 0xb0000000u,
         .dma_bytes = PRS_DMA_BYTES, .identity = *accu_boot_cart_identity(), .saved = snapshot(),
     };
@@ -395,12 +533,19 @@ static void run(struct accu_result *result)
         p->flags = BAD_SETUP;
         return;
     }
-    accu_install_code(CODE, prs_image, bytes);
+    uint32_t origin = 0;
+    if (move && !accu_rdp_entry_phase(&origin)) {
+        p->flags |= BAD_PHASE;
+        return;
+    }
+    accu_install_code(CODE, image, bytes);
     for (unsigned i = 0; i < prs_rsp_end - prs_rsp; ++i)
         imem[PRS_RSP_ENTRY / 4 + i] = prs_rsp[i];
 
     const unsigned cohorts = phase_count * OPENINGS;
-    for (unsigned visit = 0; visit < VISITS; ++visit)
+    if (move) {
+        measure_move(p, origin);
+    } else for (unsigned visit = 0; visit < VISITS; ++visit)
         for (unsigned cohort = 0; cohort < cohorts; ++cohort)
             for (unsigned slot = 0; slot < cells; ++slot) {
                 const unsigned group = visit ? cohorts - 1 - cohort : cohort;
@@ -417,7 +562,7 @@ static void run(struct accu_result *result)
                     .dma_bytes = marker ? (direction == TO_SP ? PRS_EDGE_READ : PRS_EDGE_WRITE) : PRS_DMA_BYTES,
                     .delay = cell < 2 ? 0 : marker ? edge_delays[full ? distance : compact_edge[distance]] :
                                                    delays[full ? distance : compact[distance]]};
-                trial(r);
+                trial(r, NULL);
                 p->flags |= r->flags;
                 if ((r->sp_regs[5] | r->sp_regs[6]) || !(r->sp_regs[4] & SP_STATUS_HALTED))
                     return;
@@ -430,7 +575,10 @@ static void run(struct accu_result *result)
         p->flags |= BAD_SETUP;
 }
 
-static const struct accu_parameter_range ranges[] = {{FULL, FULL, 1, "Full cart read and SP DMA phase sweep"}};
+static const struct accu_parameter_range ranges[] = {
+    {FULL, FULL, 1, "Full cart read and SP DMA phase sweep"},
+    {MOVE_FORWARD, MOVE_REVERSE, 1, "Move the PI return and SP offer across all launch phases"},
+};
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = COUNT(ranges)};
 const struct accu_test_meta accu_prs_meta = {.parameters = &parameters};
 
