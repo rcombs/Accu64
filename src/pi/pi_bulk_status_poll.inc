@@ -70,9 +70,15 @@ static bool pbp_reference_read(uint32_t hashes[], const uint32_t sizes[], unsign
     return any && idle();
 }
 
+static unsigned pbp_buffer_span(unsigned bytes)
+{
+    /* The clipped buffer may end inside an owned cache line. */
+    return (bytes + 2 * PBD_GUARD + 15) & ~15u;
+}
+
 static void pbp_payload(struct pbp_row *r, uint32_t expected_hash)
 {
-    data_cache_hit_invalidate(pbp_buffer, r->bytes + 2 * PBD_GUARD);
+    data_cache_hit_invalidate(pbp_buffer, pbp_buffer_span(r->bytes));
     const unsigned pad = PBD_GUARD / 4, words = r->bytes / 4;
     r->hash = 2166136261u;
     for (unsigned i = 0; i < pad; ++i) {
@@ -89,17 +95,23 @@ static void pbp_payload(struct pbp_row *r, uint32_t expected_hash)
         r->flags |= BAD_DATA;
 }
 
-static bool pbp_prepare(struct pbp_row *r)
+static bool pbp_prepare_source(struct pbp_row *r, uint32_t source)
 {
-    for (unsigned i = 0; i < (r->bytes + 2 * PBD_GUARD) / 4; ++i)
+    const unsigned span = pbp_buffer_span(r->bytes);
+    for (unsigned i = 0; i < span / 4; ++i)
         pbp_buffer[i] = SENTINEL_WORD;
-    data_cache_hit_writeback_invalidate(pbp_buffer, r->bytes + 2 * PBD_GUARD);
+    data_cache_hit_writeback_invalidate(pbp_buffer, span);
     r->start_pi = pi[REG_STATUS];
     r->start_mi = *mi;
     pi[REG_DRAM] = PBP_DEST;
-    pi[REG_CART] = PBP_SOURCE;
+    pi[REG_CART] = source;
     return !(r->start_pi & 15) && !(r->start_mi & MI_PI) &&
-           pi[REG_DRAM] == PBP_DEST && pi[REG_CART] == PBP_SOURCE;
+           pi[REG_DRAM] == PBP_DEST && pi[REG_CART] == source;
+}
+
+static bool pbp_prepare(struct pbp_row *r)
+{
+    return pbp_prepare_source(r, PBP_SOURCE);
 }
 
 static bool pbp_launch_valid_at_phase(const struct pbp_row *r, unsigned phase)
@@ -118,7 +130,7 @@ static bool pbp_launch_valid(const struct pbp_row *r)
     return pbp_launch_valid_at_phase(r, 0);
 }
 
-static unsigned pbp_finish_refresh(struct pbp_row *r, uint32_t expected_hash, bool paused)
+static unsigned pbp_finish_source(struct pbp_row *r, uint32_t source, uint32_t expected_hash, bool paused)
 {
     const struct pbd_clock *const c = &r->clock.base.base;
     r->end_pi = pi[REG_STATUS];
@@ -127,7 +139,7 @@ static unsigned pbp_finish_refresh(struct pbp_row *r, uint32_t expected_hash, bo
     r->end_cart = pi[REG_CART];
     r->ri_after = *ri;
     if ((r->end_pi & 15) != PI_IRQ || !(r->end_mi & MI_PI) ||
-        r->end_dram != PBP_DEST + r->bytes || r->end_cart != PBP_SOURCE + r->bytes)
+        r->end_dram != PBP_DEST + r->bytes || r->end_cart != source + r->bytes)
         return r->flags | BAD_IRQ;
 
     if (!!(c->ri_before & RI_ENABLE) == paused || (((c->ri_before | RI_ENABLE) ^ r->ri_after) & ~RI_BANK))
@@ -140,6 +152,11 @@ static unsigned pbp_finish_refresh(struct pbp_row *r, uint32_t expected_hash, bo
         r->flags |= BAD_ACK;
     pbp_payload(r, expected_hash);
     return r->flags;
+}
+
+static unsigned pbp_finish_refresh(struct pbp_row *r, uint32_t expected_hash, bool paused)
+{
+    return pbp_finish_source(r, PBP_SOURCE, expected_hash, paused);
 }
 
 static unsigned pbp_finish(struct pbp_row *r, uint32_t expected_hash)

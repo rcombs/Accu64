@@ -38,14 +38,30 @@ def decode_row(w, pds2=False, command_ports=False):
         raise ValueError("Unexpected PDS1 observer")
     if not flags and w[8] != ADDRESSES[port]:
         raise ValueError("PDS1 observer address differs from the specified port")
+    fields = decode_observation(w, ports[port])
+    if pds2:
+        drain_bytes = min(count, 128)
+        fields.update(case=case, bytes=count, drain_bytes=drain_bytes, terminal=drain_bytes == count,
+                      pulse_width=w[46], completion_gate=w[47], irq_only=w[42] == IRQ_ONLY_PAD,
+                      irq_positive_close=delta(w[21], w[15]) if w[43] else None)
+    else:
+        fields.update(pub_age=w[46] if len(w) > 46 else 0, pub_word=w[47] if len(w) > 46 else 0,
+                      pub_open_count=delta(w[28], w[15]) if len(w) > 46 and w[46] else None,
+                      pub_bracket=(delta(w[28], w[16]), delta(w[29], w[15]))
+                      if len(w) > 46 and w[46] else None)
+    return fields
+
+
+def decode_observation(w, port):
+    """Decode the common PDS load, packed Count stamps and terminal observations."""
     before, opening, returned, after = w[26], w[17], w[19], w[27]
     launch_open, launch_close = w[15:17]
     opening_half = 1 - delta(opening, before)
     close_half = delta(after, returned)
     launch_half = delta(w[14], w[13]) - 1
-    fields = dict(port=ports[port], active=bool(w[43]), pad=w[42], flags=flags, prime_addr=w[6],
+    return dict(port=port, active=bool(w[43]), pad=w[42], flags=w[4], prime_addr=w[6],
                 launch=(launch_open, launch_close), launch_phase=(2 * (launch_open % 3) + launch_half) % 6,
-                launch_stamps=w[13:17], age=age, ri=(w[9], w[38]), edge=w[24:26],
+                launch_stamps=w[13:17], age=w[2], ri=(w[9], w[38]), edge=w[24:26],
                 launch_age=(delta(launch_open, w[25]), delta(launch_close, w[24])),
                 prime=w[10:13], beam=w[44:46], read_stamps=(before, opening, returned, after),
                 read_phase=(2 * (opening % 3) + opening_half + 1) % 6,
@@ -55,17 +71,6 @@ def decode_row(w, pds2=False, command_ports=False):
                 value=w[18], status=w[30:38], cause=w[22], irq=w[20:22],
                 completion=(delta(w[20], launch_close), delta(w[21], launch_open)) if w[43] and w[20] else None,
                 mismatches=w[39], guards=w[40], hash=w[41])
-    if pds2:
-        drain_bytes = min(count, 128)
-        fields.update(case=case, bytes=count, drain_bytes=drain_bytes, terminal=drain_bytes == count,
-                      pulse_width=w[46], completion_gate=w[47], irq_only=w[42] == IRQ_ONLY_PAD,
-                      irq_positive_close=delta(w[21], launch_open) if w[43] else None)
-    else:
-        fields.update(pub_age=w[46] if len(w) > 46 else 0, pub_word=w[47] if len(w) > 46 else 0,
-                      pub_open_count=delta(w[28], launch_open) if len(w) > 46 and w[46] else None,
-                      pub_bracket=(delta(w[28], launch_close), delta(w[29], launch_open))
-                      if len(w) > 46 and w[46] else None)
-    return fields
 
 
 def decode(raw):
