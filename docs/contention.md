@@ -2702,6 +2702,42 @@ global arbitration epoch and its internal grant order remain unresolved.
 
 [Original-console qualification](qualification/contention.md#rtj1-joint-sp-and-dpc-phase-translation)
 
+#### CPU commands before the SP/PI crossover
+
+**#4129 DCH1** keeps RTX1's short RSP read, aligned 128-byte PI
+transfer and late dependent page probe. The DPC stays at an empty
+range. After both launch stores have completed, a fixed cached
+worker opens two Count-gated instruction sites. Each can execute a
+warm ALU sham or read MI_VERSION or VI_H_START. A shared Count
+gate aligns CPU continuation. Separate closing stamps retain when
+each command returned, including the clocks spent on the bus.
+The main race visits issue no other CPU access before device
+retirement.
+
+The phase matrix brackets the two adjacent PI openings at the
+last-page crossover and swaps the SP page assignment. The gap
+matrix changes the number of inserted reads and their distance
+from the race. Separate visits check isolated transfers, forced
+arrival orders, the RSP tag, first PI destination word and PI
+cartridge cursor. The close guard uses the earliest programmed
+SP offer and PSB1's aligned cartridge-fill observation. A separate
+late control includes a CPU read of a third RDRAM page during the
+measured window. [PSB1 cartridge and delivery bounds](qualification/memory.md#psb1-pi-buffer-service-against-short-sp-dma)
+
+The ROM checks the return values and timing, guarded Count halves,
+PI and SP completion, payloads, and the calibrated late page
+signature. The page classification refers to the calibrated
+separated-order controls. Internal RAM grant times remain
+unobserved. The PI and its 16-bit external bus use the direct
+cartridge path in this fixture.
+[Nintendo 64 Introductory Manual, PI](https://ultra64.ca/files/documentation/online-manuals/man/kantan/step1/2-6.html)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 dch-forward.z64 4129 1
+python3 -B tools/scope_mailbox.py select accu64.z64 dch-reverse.z64 4129 2
+python3 -B tools/decode_rdram_drained_history.py --check mailbox.bin
+```
+
 #### Full-parcel markers in the RTC1 train
 
 **#4036 RTP1** uses parameters 4 and 5 for reciprocal traversals.
