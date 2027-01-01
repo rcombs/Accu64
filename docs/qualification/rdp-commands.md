@@ -3824,6 +3824,39 @@ The ROMs, reciprocal captures, preflight, pinned replay packets and
 scorer evidence are in the validation archive under
 `sp-store-clock-pair-recovery-13cce3708fa5-scoped`.
 
+### Intervening word between slot-two and slot-four CLOCK
+
+Both original-console scouts sampled all six verified CPU/RCP openings
+in reciprocal orders. The (2, 4) pair gave the same projections and
+elapsed time with a NOP and with a dead-register Count read in slot 3.
+The matching shams and singles also agreed across the two bodies.
+
+| Pair | SW minus OR projections (half CPU clocks) | OR / SW separation (DPC ticks) | Added CPU clocks over same-prefix sham |
+| --- | ---: | ---: | ---: |
+| (2, 3) | +9 / +9 | 34 / 34 | 42 |
+| (2, 4), NOP | +9 / +6 | 54 / 53 | 42 |
+| (2, 4), Count | +9 / +6 | 54 / 53 | 42 |
+
+In the (2, 4) visits, the first projection matches the corresponding
+single read. The second matches its own single read plus the first
+read's elapsed cost. Both bodies show the settled six-half-clock shift
+at slot 4. The store contributes three CPU clocks to each sham.
+
+Both reciprocal scored scopes passed all 336 visits. Default passed
+all 840 visits and took 179.132 ms from USB RUN to test end. Both
+warm Default passes completed in 169.288–178.948 ms with original
+SPC1, DFS1 and DCE1 holdouts in the same boot.
+
+The same-ROM ares `c2098754` and Mupen `4289d9c5` replays match all
+336 elapsed durations in each order and preserve the functional
+guards. In the 24 SW (2, 4) visits per scope they sample slot 2 a DPC
+tick early and match slot 4 in both bodies. ROM scorer replay also
+rejects carrying the slot-two shift into slot four and making that
+recovery specific to Count. The former fails 24 visits per scope
+and 12 in Default. The latter fails 12 per scope and six in Default.
+The request SHA-256 is
+`41db47d7ac30394005937203f6aecbbd935e3f48398a6541724b01db4c47238f`.
+
 ## ERA1 idle END and RAM returns
 
 The result in each cell gives the independent and immediate-use
