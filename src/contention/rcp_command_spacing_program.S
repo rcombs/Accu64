@@ -8,6 +8,7 @@
     .balign 32
     .globl rcs_cpu, rcs_cpu_end, rcs_cpu_load, rcs_cpu_release, rcs_cpu_seed
     .globl rcs_cpu_warm_end, rcs_cpu_runway_select, rcs_cpu_late, rcs_cpu_late_end
+    .globl rcs_cpu_terminal, rcs_cpu_settle
 rcs_cpu:
     sd      $s0,RCS_SAVE($a0)
     sd      $s1,RCS_SAVE+8($a0)
@@ -129,6 +130,7 @@ rcs_cpu_load:
 
     /* Cause is internal to the CPU. Observe the terminal BREAK without
        sending a bus command. Account for the preceding Cause/Count pair. */
+rcs_cpu_terminal:
     mfc0    $a1,$9
 6:  mfc0    $a2,$13
     nop
@@ -140,7 +142,9 @@ rcs_cpu_load:
     bnez    $t9,6b
      move   $a1,$a3
     move    $a3,$zero
-7:  mfc0    $t9,$9
+7:
+rcs_cpu_settle:
+    mfc0    $t9,$9
     subu    $t9,$t9,$t2
     sltiu   $t9,$t9,768
     bnez    $t9,7b
@@ -201,6 +205,7 @@ rcs_cpu_late_end:
 
     .balign 32
     .globl rcs_rsp, rcs_rsp_break, rcs_rsp_end
+    .globl rcs_rsp_prepared
     .globl rcs_dma_read, rcs_dma_write, rcs_dp_end, rcs_head, rcs_busy, rcs_current, rcs_end
 rcs_rsp:
     sw      $8,RCS_RSP_SAVE($zero)
@@ -209,6 +214,7 @@ rcs_rsp:
     lw      $8,RCS_LENGTH($zero)
     lw      $9,RCS_END($zero)
     ori     $10,$zero,RCS_UNTAPPED
+rcs_rsp_prepared:
     .org rcs_rsp+4*RCS_RUN
     sw      $10,RCS_OBSERVED($zero)
     lw      $8,RCS_RSP_SAVE($zero)

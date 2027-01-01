@@ -41,13 +41,12 @@ _Static_assert(sizeof(struct dvc_row) == 124 && sizeof DVC_PACKET <= ACCU_probe_
 
 extern const uint32_t rcs_cpu_warm_end[], rcs_cpu_runway_select[], rcs_cpu_late[], rcs_cpu_late_end[];
 
-static bool dvc_install(void)
+static size_t dvc_image(uint32_t *image, size_t words)
 {
-    uint32_t image[ACCU_rcs_cpu_BYTES / 4];
     const size_t common = rcs_cpu_end - rcs_cpu;
     const size_t late = rcs_cpu_late_end - rcs_cpu_late;
-    if (common + late > sizeof image / sizeof *image)
-        return false;
+    if (common + late > words)
+        return 0;
 
     memcpy(image, rcs_cpu, common * 4);
     memcpy(image + common, rcs_cpu_late, late * 4);
@@ -56,7 +55,16 @@ static bool dvc_install(void)
     const unsigned select = rcs_cpu_runway_select - rcs_cpu;
     image[select] = 0x10000000u | ((common - select - 1) & 0xffffu);
     image[select + 1] = 0;
-    accu_install_code((void *)RCS_CPU, image, (common + late) * 4);
+    return common + late;
+}
+
+static bool dvc_install(void)
+{
+    uint32_t image[ACCU_rcs_cpu_BYTES / 4];
+    const size_t words = dvc_image(image, sizeof image / sizeof *image);
+    if (!words)
+        return false;
+    accu_install_code((void *)RCS_CPU, image, words * 4);
     return true;
 }
 

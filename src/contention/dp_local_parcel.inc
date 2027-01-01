@@ -293,18 +293,19 @@ static bool dlp_stage(const struct dlp_key *k, struct dlp_patch *prior)
            *pc == RCS_IMEM && !regs[5] && !regs[6];
 }
 
-static unsigned dlp_inspect(uint32_t origin, const struct dlp_row *r, unsigned access_age)
+static unsigned dlp_inspect(uint32_t origin, const struct dlp_row *r, unsigned access_age,
+                            unsigned phase, unsigned stop, bool polled)
 {
     const struct dlp_key *const k = &r->key;
     const struct rcs_clock *const t = &r->clock;
     const unsigned end = DP_SAME + 8 * k->words;
     unsigned flags = 0;
     uint32_t cycles;
-    if (!accu_count_phase_cycles(t->access, &cycles) ||
-        t->release[1] - t->release[0] != 1 || t->release[2] - t->release[0] != 4 ||
-        (t->release[2] - origin) % 3 || t->released - t->release[2] > 64 ||
-        t->access[2] - t->released > access_age || t->irq[1] - t->irq[0] > 32 ||
-        t->irq[1] - t->release[2] > 512)
+    const unsigned half = t->release[1] - t->release[0] - 1;
+    if (!accu_count_phase_cycles(t->access, &cycles) || half > 1 || t->release[2] - t->release[0] != 4 ||
+        accu_count_phase_elapsed(t->release[2], origin, half) != phase || t->released - t->release[2] > 64 ||
+        t->access[2] - t->released > access_age ||
+        (polled && (t->irq[1] - t->irq[0] > 32 || t->irq[1] - t->release[2] > 512)))
         flags |= CLOCK;
     if ((t->ri[0] ^ t->ri[1]) != RI_BANK || !(t->ri[1] & RI_ENABLE) ||
         t->ri[1] != r->final_ri || t->edge[1] - t->edge[0] > 128 ||
@@ -312,7 +313,7 @@ static unsigned dlp_inspect(uint32_t origin, const struct dlp_row *r, unsigned a
         t->prime[2] != word(0))
         flags |= ANCHOR;
     if ((r->sp_status & 0x7f) != (SP_STATUS_HALTED | SP_STATUS_BROKE | 0x40) ||
-        *pc != RCS_IMEM + 4 * (rcs_rsp_break - rcs_rsp + 1) ||
+        *pc != RCS_IMEM + 4 * (stop + 1) ||
         r->sp_before != SP_ADDRESS + 8 || r->sp_after != r->sp_before ||
         r->current != end || dpc[DPC_START] != DP_SAME || dpc[DPC_END] != end ||
         (r->dp_status & DPC_BUSY) || (*mi_interrupt & (1 | MI_DP)) != 1 || vi[0] || vi[9])
@@ -329,7 +330,7 @@ static unsigned dlp_inspect(uint32_t origin, const struct dlp_row *r, unsigned a
             flags |= PAYLOAD;
     switch (k->tap) {
     case UNTOUCHED:
-        if (r->observed != RCS_UNTAPPED)
+        if (r->observed != (stop == (unsigned)(rcs_rsp_break - rcs_rsp) ? RCS_UNTAPPED : GUARD))
             flags |= TAP;
         break;
     case HEAD:
@@ -403,20 +404,15 @@ static void dlp_grade(struct accu_result *result, struct dlp_packet *p)
         accu_exact(result, p->flags, 0);
 }
 
-static void dlp_sample(struct dlp_patch *prior, struct dlp_row *r, uint32_t origin,
-                       unsigned advance, uintptr_t port, unsigned access_age)
+static bool dlp_run(struct dlp_row *r, uint32_t origin, unsigned phase, unsigned advance, uintptr_t port)
 {
-    if (!dlp_stage(&r->key, prior)) {
-        r->flags = SETUP;
-        return;
-    }
     r->sp_before = regs[1];
     LIVE.origin = origin;
     LIVE.advance = advance;
-    const unsigned failed = ((rcs_runner *)RCS_CPU)(&LIVE, (uintptr_t)UncachedAddr(cached(SP_ADDRESS)), port, 0);
+    const unsigned failed = ((rcs_runner *)RCS_CPU)(&LIVE, (uintptr_t)UncachedAddr(cached(SP_ADDRESS)), port, phase);
     if (failed) {
         r->flags = SETUP | ANCHOR;
-        return;
+        return false;
     }
     r->clock = LIVE.clock;
     r->observed = dmem[RCS_OBSERVED / 4];
@@ -425,7 +421,19 @@ static void dlp_sample(struct dlp_patch *prior, struct dlp_row *r, uint32_t orig
     r->current = dpc[DPC_CURRENT];
     r->final_ri = *ri;
     r->sp_after = regs[1];
-    r->flags = dlp_inspect(origin, r, access_age);
+    return true;
+}
+
+static void dlp_sample(struct dlp_patch *prior, struct dlp_row *r, uint32_t origin,
+                       unsigned advance, uintptr_t port, unsigned access_age)
+{
+    if (!dlp_stage(&r->key, prior)) {
+        r->flags = SETUP;
+        return;
+    }
+    if (!dlp_run(r, origin, 0, advance, port))
+        return;
+    r->flags = dlp_inspect(origin, r, access_age, 0, rcs_rsp_break - rcs_rsp, true);
     *sp_status = SP_WSTATUS_CLEAR_INTR;
     dma_barrier();
 }
