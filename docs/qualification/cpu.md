@@ -7572,6 +7572,58 @@ seed. The scored base ROM SHA-256 was
 The raw packets, fixture scouts and reproduction commands are
 under `Accu64Validation/runs/blank-vi-context-width-5168a96b76c5/`.
 
+## DSA1 cached context-save store allocation
+
+The [#4143 fixture](../cpu.md#cached-store-allocation-across-a-context-save-train)
+passed all 684 visits in each of two independent NTSC direct
+SummerCart64 boots. All reciprocal samples agree in the three
+timing checkpoints and intersect in RI opening age. Complementary
+Count halves resolve 342 exact three-checkpoint combinations.
+The 72-visit compact Default also passed on a cold boot. Warm
+compact dispatches took 84.440 and 69.834 ms on either side of
+passing #2461 Default, full and blank-video holdouts. Both
+compact packets match the cold sample. The scoped ROM displays
+`cb7620a` and has SHA-256
+`62cf236d6963fec837a89c8432901ff09cc55e95e852e3382ca58ea48c86bd0d`.
+ROM, boot packets, scorer replay and signed phase-matched differences
+are in `Accu64Validation/runs/cached-sd-context-save-allocate-62cf236d6963-scoped/`.
+
+| Paired store prefix | Resident | Clean, both placements | Near dirty | Alternate dirty |
+| --- | ---: | ---: | ---: | ---: |
+| 1 line | 4 | 41–42 | 41–42 | 41–42 |
+| 2 lines | 8 | 82–84 | 111–112 | 93–94 |
+| 4 lines | 16 | 166–168 | 252–253 | 198–199 |
+| 6 lines | 24 | 250–252 | 393–394 | 303–304 |
+
+The entries are CPU clocks from opening through the prefix close.
+SW and both SD half orders agree at every matched checkpoint.
+For one paired line, a dirty victim leaves the prefix close equal
+to its clean control in every phase. The separate cold LD adds
+28–30 more clocks in the near dirty arm or 10–12 in the alternate
+dirty arm, measured against that same clean arm. After six paired
+lines, the near dirty body already costs 142–144 clocks more than
+clean. A single SD plus NOP also allocates. Its same-address LD
+continuation reaches the next checkpoint two clocks after the body
+close for all tested starting states and placements.
+
+The extra SW in the gapped high-first six-line train costs 69–71
+clocks at the near dirty body close and 51–53 at the alternate dirty
+close. The corresponding resident difference is one clock. The
+placement contrast uses the same target page and store PCs. The
+scope observes when cost appears before subsequent CPU operations.
+Private victim transfer timing and the SD cost in the original game
+remain open.
+
+Replaying the production scorer rejects omitted allocation at
+456 full and 66 compact visits, clean timing substituted for dirty
+at 216 full and 48 compact visits, and a prematurely serialized
+first dirty victim at 48 full and 12 compact visits. Replacing the
+first independent LD with stored-value timing fails 36 full and
+six compact visits. Omitting the leading store fails 34 full and
+six compact visits. Two resident half-phase projections share a
+rounded Count result with their NOP shams. The complementary
+halves resolve the one-clock difference.
+
 ## CST1 Index Store Tag by issuer
 
 [CST1](../cpu.md#index-store-tag-timing-by-issuer) passed all 72 visits
