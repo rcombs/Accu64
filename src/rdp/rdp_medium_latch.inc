@@ -170,7 +170,7 @@ static LATCH_CODE bool latch_prepare(struct latch_row *r, unsigned second_bytes)
     return third_quiet(q);
 }
 
-static LATCH_CODE unsigned latch_finish(struct latch_row *r, unsigned second_bytes)
+static LATCH_CODE unsigned latch_observe(struct latch_row *r, unsigned second_bytes, unsigned word)
 {
     struct queue_row *const q = &r->dma;
     unsigned failure = third_observe(q, &r->taps);
@@ -180,7 +180,6 @@ static LATCH_CODE unsigned latch_finish(struct latch_row *r, unsigned second_byt
         (q->sp_mem - MEDIUM_LOCAL > q->first_bytes && q->sp_mem - MEDIUM_QUEUE_LOCAL > second_bytes &&
          q->sp_mem - MEDIUM_THIRD_LOCAL > LATCH_MAX_BYTES))
         failure |= BAD_SP;
-    const unsigned word = q->first_bytes / 4 - 1;
     const uint32_t old = tag(SEED_LOCAL, word), next = tag(SEED_RAM, word);
     if (r->marker == LATCH_BEFORE)
         r->taps.tail_before = 0; /* Its slot raises the marker in this visit. */
@@ -192,6 +191,13 @@ static LATCH_CODE unsigned latch_finish(struct latch_row *r, unsigned second_byt
         q->sample |= 1;
     else
         failure |= BAD_PAYLOAD;
+    return failure;
+}
+
+static LATCH_CODE unsigned latch_finish(struct latch_row *r, unsigned second_bytes)
+{
+    struct queue_row *const q = &r->dma;
+    unsigned failure = latch_observe(r, second_bytes, q->first_bytes / 4 - 1);
     unsigned at_second, at_third;
     failure |= latch_words(r, second_bytes, true, &at_second);
     failure |= latch_words(r, second_bytes, false, &at_third);
