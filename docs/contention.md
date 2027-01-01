@@ -3098,3 +3098,20 @@ windows. These observations establish a non-RI read-response effect
 with SP DMA annulled. They bound the public response sequence and
 leave internal link allocation and recovery timing unresolved.
 [Original-console qualification](qualification/contention.md#dlk1-cpu-reads-during-a-clipped-dpc-return)
+
+The long-train launch scopes (/0b and /0c) use the same
+4,096-byte mapped NOP range with no CPU probe or SP DMA. Each
+cursor visit takes one RSP CURRENT sample. Separate dry visits
+bracket BREAK through CP0 Cause with interrupts masked. They
+use the same launch sequence with either a parked or mapped END.
+Default includes a compact selection of these two observations.
+
+Moving the CPU's clear-HALT write 48 Count later moves the
+three sampled late cursor transitions 64 local slots earlier,
+relative to SP release. When the running RSP offers END itself,
+all six cursor transitions agree relative to that offer, from
+qword 1 through qword 151, across two compensated release times.
+The two launch paths share the matched late intervals after
+alignment by the dry BREAK brackets. The CPU-END arms sample
+the late edges only. The brackets include marker transport time.
+[Long-train qualification](qualification/contention.md#dlk1-long-train-launch-origin)
