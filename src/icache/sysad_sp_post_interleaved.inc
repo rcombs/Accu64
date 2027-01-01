@@ -130,17 +130,22 @@ static void sig_install(bool dma, bool reverse_banks, unsigned form, unsigned by
     sig_install_train(dma, reverse_banks, peer, posts, peer != SIG_NOP, read ? 2 : -1, bytes);
 }
 
-static void sig_prepare(void)
+static void sig_prepare_span(unsigned capacity)
 {
     *words(sig_registers[SIG_VI]) = SIG_VI_SEED;
     for (unsigned target = 1; target < 3; ++target)
         words(sig_ram_targets[target])[0] = sig_guard(target, 4);
-    sdp_prepare(DMA_DEST);
+    sdp_prepare_span(DMA_DEST, capacity);
 }
 
-static void sig_seed(void)
+static void sig_prepare(void)
 {
-    seed_memory();
+    sig_prepare_span(DMA_MAX);
+}
+
+static void sig_seed_span(unsigned capacity)
+{
+    seed_memory_span(capacity);
     for (unsigned target = 1; target < 3; ++target) {
         const unsigned address = sig_ram_targets[target] - 16;
         data_cache_hit_writeback_invalidate((void *)(address & 0xdfffffffu), 32);
@@ -149,6 +154,11 @@ static void sig_seed(void)
     }
     data_cache_hit_writeback_invalidate((void *)(SIG_PRIME & 0xdfffffffu), 16);
     *words(SIG_PRIME) = seed(0x680);
+}
+
+static void sig_seed(void)
+{
+    sig_seed_span(DMA_MAX);
 }
 
 static void sig_readback_peers(struct sig_row *r, enum sig_peer peer)

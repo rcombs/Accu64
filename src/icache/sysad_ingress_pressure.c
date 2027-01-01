@@ -145,17 +145,22 @@ static void install(const struct schedule *schedule, unsigned width, unsigned de
     install_cut(image, next, bytes);
 }
 
-static void seed_memory(void)
+static void seed_memory_span(unsigned capacity)
 {
     void *const dma = (void *)(DMA_SOURCE - 16);
-    data_cache_hit_writeback_invalidate(dma, DMA_MAX + 32);
+    data_cache_hit_writeback_invalidate(dma, (capacity + 32 + 15) & ~15u);
     volatile uint32_t *const source = words(KSEG1 | ((DMA_SOURCE - 16) & PHYS_MASK));
-    for (unsigned i = 0; i < (DMA_MAX + 32) / 4; ++i)
+    for (unsigned i = 0; i < (capacity + 32) / 4; ++i)
         source[i] = seed(0x200 + i);
 
     data_cache_hit_writeback_invalidate((void *)((SIP_RAM & 0xdfffffffu) - 16), 32);
     for (unsigned i = 0; i < 8; ++i)
         words(SIP_RAM - 16)[i] = seed(0x400 + i);
+}
+
+static void seed_memory(void)
+{
+    seed_memory_span(DMA_MAX);
 }
 
 static void prepare_visit(void)
@@ -171,19 +176,24 @@ static void prepare_visit(void)
     (void)sp[4];
 }
 
-static unsigned verify_dma(unsigned local, unsigned bytes)
+static unsigned verify_dma_span(unsigned local, unsigned bytes, unsigned capacity)
 {
     unsigned flags = 0;
     const volatile uint32_t *const source = words(KSEG1 | ((DMA_SOURCE - 16) & PHYS_MASK));
-    for (unsigned i = 0; i < (DMA_MAX + 32) / 4; ++i)
+    for (unsigned i = 0; i < (capacity + 32) / 4; ++i)
         if (source[i] != seed(0x200 + i))
             flags |= 1;
-    for (unsigned i = 0; i < (DMA_MAX + 16) / 4; ++i) {
+    for (unsigned i = 0; i < (capacity + 16) / 4; ++i) {
         const uint32_t expect = i >= 2 && i < 2 + bytes / 4 ? seed(0x202 + i) : seed(0x100 + i);
         if (words(0xa4000000u + local - 8)[i] != expect)
             flags |= 2u << (i < 2 ? 0 : i >= 2 + bytes / 4 ? 2 : 1);
     }
     return flags;
+}
+
+static unsigned verify_dma(unsigned local, unsigned bytes)
+{
+    return verify_dma_span(local, bytes, DMA_MAX);
 }
 
 static void verify_memory(struct row *r, unsigned depth, unsigned bytes, bool ram_written)
@@ -385,6 +395,7 @@ static void test_ram(struct accu_result *r) { run(r, accu_test_argument(), RAM);
 #include "sysad_sp_gap_return.inc"
 #include "sysad_sp_gap_row_release.inc"
 #include "sysad_sp_staged_return.inc"
+#include "sysad_sp_gap_last_beat.inc"
 
 static const struct accu_parameter_range ranges[] = {
     {FORWARD, REVERSE, 1, "Full stalled ingress and reciprocal order"},
@@ -424,5 +435,7 @@ ACCU_TEST_TABLE(accu_sysad_ingress_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4115},
     {SRT_ID, "cpu.sp-gap-staged-return (CPU clocks)", test_sp_staged_return,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4114},
+    {GLB_ID, "cpu.sp-gap-queued-successor (CPU clocks)", test_sp_gap_last_beat,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_RCP_PHASE_ENTRY, .meta = &accu_meta_4116},
     {0},
 };

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Decode P2W1 guarded SP DMA payloads and GRT1 third-slot return cuts."""
+"""Decode guarded SP DMA payloads and third-slot return cuts."""
 
 import argparse
 import json
+from struct import Struct
 from pathlib import Path
 
 from check_pi_read_admission import passing_result
@@ -17,6 +18,12 @@ RECEIVERS = ("SP_STATUS", "MI_INTR", "VI_V_INTR")
 NO_DMA = 65535
 MASK = 0xffffffff
 GRT_KEYS = ROW_KEYS + ("prime_low", "prime_high", "prime_word", "compare")
+GLB_ROW = Struct(GRT_ROW.format + "I")
+GLB_KEYS = GRT_KEYS + ("length",)
+GLB_GEOMETRIES = {
+    NO_DMA: (392,), 6: (128, 136, 256, 320), 24: (256, 264, 320),
+    48: (384, 392), 224: (392,),
+}
 
 
 def parse(data):
@@ -28,9 +35,11 @@ def parse(data):
         raise ValueError("truncated gap follow-up header")
     magic, version, stride, test_id, profile, *_ = HEADER.unpack_from(data)
     if magic == b"P2W1" and test_id == 4112 and 0 <= profile <= 6:
-        format_row, keys = P2W_ROW, P2W_HEADER_KEYS
+        format_row, keys, row_keys = P2W_ROW, P2W_HEADER_KEYS, ROW_FIELDS
     elif magic == b"GRT1" and test_id == 4113 and 0 <= profile <= 4:
-        format_row, keys = GRT_ROW, HEADER_KEYS
+        format_row, keys, row_keys = GRT_ROW, HEADER_KEYS, GRT_KEYS
+    elif magic == b"GLB1" and test_id == 4116 and 0 <= profile <= 2:
+        format_row, keys, row_keys = GLB_ROW, HEADER_KEYS, GLB_KEYS
     else:
         raise ValueError("unsupported gap follow-up ID or profile")
     if version != 1 or stride != format_row.size:
@@ -43,7 +52,6 @@ def parse(data):
     header["magic"] = magic.decode("ascii")
     rows = []
     for record in format_row.iter_unpack(data[HEADER.size:]):
-        row_keys = ROW_FIELDS if magic == b"P2W1" else GRT_KEYS
         row = dict(zip(row_keys, record[:len(row_keys)], strict=True))
         index = row.pop("accepted")
         if max(row["phase"], row["requested_phase"]) >= 6:
@@ -64,6 +72,10 @@ def parse(data):
                 row["lead"] not in (NO_DMA, 224) and row["lead"] > 60
             ):
                 raise ValueError("invalid third-slot visit identity")
+            if magic == b"GLB1" and (
+                row["form"] == 0 or row["length"] not in GLB_GEOMETRIES.get(row["lead"], ())
+            ):
+                raise ValueError("invalid queued-successor visit identity")
             row["placement"] = index
             row["receiver"] = RECEIVERS[row["form"]]
         row["opening_after_offer"] = (row["open_high"] - row["offer_high"]) & MASK
