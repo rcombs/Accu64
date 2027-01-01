@@ -1704,6 +1704,59 @@ AA1 minus blank, dither-filter and dirty-minus-clean contrasts. The
 bands describe this fixed layout and phase.
 [Console qualification](qualification/memory.md#cached-byte-stores-under-aa-scanout)
 
+### Mixed victims in a cached byte stream
+
+**#4144** (MVB1) reuses BVI1's four-instruction step, with `SB` in
+the branch delay slot. The destination is the first four lines at
+physical `0x240000`. The near alias is 8 KiB away in the same bank.
+The other alias shares the cache indices and resides on the Expansion
+Pak. Each arm uses one fixed cached entry and store PC, prepares and
+checks the resident tags, and primes the target's 2 KiB RDRAM row.
+Hit Writeback D leaves TagLo at `0xc0` on the console, so the prelaunch
+backing samples distinguish published clean marks from dirty marks
+that are still resident. TagLo also witnesses the invalid control.
+
+The fixture stops VI after an empty field, brackets a rising RI
+BANK edge and gates the opening from the quiet DPC Count origin.
+Separate runs finish immediately after the first byte or last byte
+of each line, using a different limit with the same issue body.
+The closing Count triplet precedes SYNC. The worker timestamps that
+SYNC and a separate four-index drain, with the post-prefix tags
+captured in registers before the drain. It then checks every word
+and both guards at the target and both victim addresses.
+
+The first-store prefix closes, in CPU clocks at residue 0, are:
+
+| Victims | Line 1 | Line 2 | Line 3 | Line 4 |
+| --- | ---: | ---: | ---: | ---: |
+| Clean, clean, clean, clean | 44 | 145 | 247 | 349 |
+| Clean, dirty, clean, clean | 44 | 145 | 257 | 358 |
+| Clean, dirty, dirty, clean | 44 | 145 | 257 | 368 |
+| Dirty, dirty, dirty, dirty | 44 | 155 | 266 | 377 |
+| Invalid, dirty, clean, clean | 44 | 145 | 257 | 358 |
+| Clean, other-device dirty, dirty, clean | 44 | 145 | 247 | 359 |
+| Other-device dirty, dirty, dirty, dirty | 44 | 145 | 257 | 368 |
+
+Residue 2 adds one CPU clock from line 2 onward. The remaining 15
+byte stores in each line add exactly 60 clocks. A single `SW` per
+line, with the same 64 issue slots between successive line offers,
+matches the corresponding first-`SB` prefixes. In the clean–dirty–dirty
+pair, moving the second victim to the other device removes ten clocks
+at the third line's first store while preserving that line's near
+dirty victim. The visible delay follows the preceding same-bank
+writeback in this fixture. The exact internal writeback and row
+reopen dates remain unresolved.
+
+Default checks every prefix at residue 0. Parameter 1 reverses
+the visits. Parameters 2 and 3 cover residue 2 in both orders.
+The prefix timing and final SYNC have exact grades. The separately
+timestamped index drain has a bounded completion check.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 mvb1.z64 4144 2
+python3 -B tools/check_mixed_byte_stream.py mailbox.bin --check
+```
+
 ### VAA1 horizontal AA admission
 
 ID 2475 uses BVI1's progressive NTSC 320-wide RGBA16 configuration,
