@@ -1579,6 +1579,48 @@ lengths, at two BANK ages and in opposite orders.
 python3 -B tools/scope_mailbox.py select accu64.z64 timer-first-redirect.z64 4187 1
 ```
 
+### Synchronous exceptions on a hot path
+
+**HSR1** uses the hot TRF1 launcher, Count gate, vector and return
+trampoline. IP7 stays masked and Compare stays ahead of the test.
+Each case places its instruction at the first destination word, the
+second word after a marker, and that same second word in the delay
+slot of a taken branch. A branch target marker and a separate
+fallthrough marker distinguish the committed paths.
+
+| Test | Instruction | First word | Second word | Delay slot |
+| --- | --- | ---: | ---: | ---: |
+| 4190 | SYSCALL | 17 | 18 | 18 |
+| 4191 | BREAK | 17 | 18 | 18 |
+| 4192 | Reserved SPECIAL function | 17 | 18 | 18 |
+| 4193 | Taken TEQ | 18 | 19 | 19 |
+| 4194 | Signed ADD overflow | 18 | 19 | 19 |
+
+The entries are CPU clocks from the opening tap with the optional
+leading marker clocks removed. SYSCALL, BREAK and the reserved
+encoding share one observed timing. Taken TEQ and signed overflow
+reach the vector one clock later. At the same faulting word,
+the taken branch changes EPC and BD while leaving the vector
+timestamp unchanged. The ROM checks the raw saved frame and prefix.
+The local handler exits through ERET and the fixed abort address.
+Its separate recovery interval is 45 CPU clocks from vector entry
+to the exit tap. The measurements distinguish visible latency
+classes. The internal detection stages remain inferred.
+[VR4300 User's Manual, CPU exception processing](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=181)
+
+The uninterrupted controls exit at 19 clocks for the straight path
+and 18 for the taken branch, which executes the delay-slot marker
+and skips the fallthrough marker. The conditional case checks both
+not-taken TEQ forms against the matching marker controls. Default runs
+every layout at six DPC-relative openings. Parameters 1 and 2 include
+one and two leading markers in forward and reverse order with
+different RI BANK-relative ages.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 hot-exception.z64 4193 1
+python3 -B tools/check_uncached_timer_redirect.py hot-exception.bin --check
+```
+
 ### RI BANK sampling versus the raw VI interrupt
 
 **#2855 BSC1** compares the result of one `RI_REFRESH` load, one
