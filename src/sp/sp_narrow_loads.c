@@ -271,6 +271,7 @@ static void grade(bool reverse)
 #include "sp_store_phase.inc"
 #include "sp_read_pairs.inc"
 #include "sp_redirect_store.inc"
+#include "sp_prebranch_window.inc"
 #include "sp_store_read.inc"
 #include "sp_local_read_write.inc"
 #include "sp_redirect_multiply.inc"
@@ -412,6 +413,9 @@ static const struct accu_parameters parameters = {.ranges = ranges, .range_count
 const struct accu_test_meta accu_meta_4008 = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_sp_narrow_load_tests) = {
+    {PBW_ID, "sp.prebranch-fetch-window (CPU clocks)", pbw_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY,
+     .meta = &accu_meta_4151},
     {ID, "sp.narrow-loads", test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY,
      .meta = &accu_meta_4008},
