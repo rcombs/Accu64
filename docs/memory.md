@@ -7720,6 +7720,28 @@ same schedule in opposite orders. Use
 `tools/check_sp_return_stream_cross.py MAILBOX --check` for the SRJ1
 packet. [Console qualification](qualification/memory-map.md#srj1-uncached-rdram-successor-after-a-delay-slot-lw)
 
+### RPT1 product stores before a RDRAM return
+
+**#4172** and **#4173** call the same fixed SP IMEM leaf from
+cached and uncached aliases of one RDRAM wrapper. The wrapper
+holds the operands in registers and stamps Count before JALR and
+at its return PC. The hot caller brackets the entire path with
+Count triplets. The final returned value, link, product registers,
+canaries and disarmed Watch state are checked after the timed path.
+
+Each row crosses MULTU/MFHI/MFLO with a precomputed register
+producer and selects the HI store, LO store, both or neither.
+The short control returns through the same link with two leaf
+instructions. All stores target one uncached line in the wrapper's
+RDRAM row. The fixed prelaunch read primes that row after warming.
+Default covers all six guarded DPC phases. Parameters 1 and 2 check
+two rising BANK ages in opposite orders. The ROM scores exact
+outer clocks, the quantized first-return Count difference, and
+store penalties against the corresponding no-store producers.
+
+`tools/check_sp_rdram_product_return.py MAILBOX --check` decodes
+each scope. [Console qualification](qualification/memory-map.md#rpt1-product-stores-before-a-rdram-return)
+
 ## Single dirty read victim during VI scanout
 
 [Test 4001](test-index.md) compares a cached word load replacing a

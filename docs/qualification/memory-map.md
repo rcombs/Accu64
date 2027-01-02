@@ -1810,6 +1810,44 @@ holdouts passed warm. Compact dispatched in 217.456 and
 170.058 ms with the existing Default schedule. The sustained
 IMEM holdout passed 576 visits on its separate cold boot.
 
+### RPT1 product stores before a RDRAM return
+
+The two RDRAM aliases of the same JALR wrapper expose different
+store costs when returning from the IMEM leaf. Each entry is an
+extra CPU clock count over the matched producer without stores.
+
+| Wrapper | HI only | LO only | Both |
+| --- | ---: | ---: | ---: |
+| Warm cached RDRAM | 9 | 0 | 9 |
+| Uncached RDRAM | 9 | 12 | 21 |
+
+Both producers give the same contrasts at each phase and BANK
+age. The uncached short and no-store envelopes are 226 CPU clocks
+longer than their cached equivalents. That absolute difference
+includes the alias entry and exit fetches outside the inner taps.
+The first observed return Count already reflects the twelve-clock
+LO effect. The exact internal write acknowledgement remains
+unobserved. The archived #4057 return-only/product counts were
+measured in a different execution environment and remain separate
+application observations.
+
+The ROM uses the guarded DPC origin at the hot opening and checks
+the realized Count age at the wrapper call tap. The outer triplets
+resolve exact CPU clocks and the inner taps retain Count resolution.
+Each set of nine arms shares a BANK-age intersection for the same
+phase. The guard samples RI before launch and after close with
+refresh enabled. The RSP remains halted, VI is quiet, and code,
+the destination words, device state and Watch state are restored
+or checked by the fixture's cleanup.
+
+Each reciprocal order has 108 visits per alias. Default checks the
+first BANK age in 54 visits per alias. The replay rejects an
+uncached LO effect lost in 48 visits per full order and 24 in
+Default. A four-clock change in the multiply pair is rejected at
+all six phases in Default and all 12 phase-age pairs in the full
+scope, including when an outer timing change is canceled after
+the first returned Count.
+
 ### LSF1 immediate IMEM return followers
 
 #4148 keeps the PSR1 leaf and the two caller reload PCs fixed. It
