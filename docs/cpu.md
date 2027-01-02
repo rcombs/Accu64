@@ -1705,6 +1705,46 @@ uses a later BANK age.
 python3 -B tools/scope_mailbox.py select accu64.z64 first-fetch-imem.z64 4196 1
 ```
 
+### Synchronous faults during a register jump
+
+**RFS1** (#4201–4203) reuses the TRF1 opening, warmed JR, marked delay
+slot, Count triplets and vector. Separate rows target hot RDRAM, halted
+SP IMEM and refresh-paused uncached RDRAM. Each case keeps Compare
+masked and beyond the measured interval. It replaces just one marker
+with SYSCALL, true TEQ or false TEQ, at the JR delay slot or at either
+of the first two destination words. A fully marked control checks
+uninterrupted retirement and the closing clock.
+
+Default visits both Count halves at all three effective phases.
+Expanded selectors `1` and `2` cross them with the zero-, one- and
+two-word hot prefixes. Selector `2` reverses the order and increases
+BANK age. The guarded DPC origin, opening triplet and BANK brackets
+establish the effective phase at the fixed JR.
+
+The table gives CPU clocks from opening to the vector tap with the hot
+prefix removed. Each triplet is ordered by effective phase.
+
+| Route | Delay-slot SYSCALL | Word-zero SYSCALL | Word-one SYSCALL | Word-one true TEQ |
+| --- | ---: | --- | --- | --- |
+| Hot RDRAM | 16 | 17 / 17 / 17 | 18 / 18 / 18 | 19 / 19 / 19 |
+| SP IMEM | 16 | 45 / 46 / 45 | 74 / 76 / 75 | 104 / 106 / 105 |
+| Uncached RDRAM | 16 | 50 / 50 / 49 | 84 / 83 / 82 | 117 / 116 / 115 |
+
+Delay-slot true TEQ matches word-zero SYSCALL, and word-zero true
+TEQ matches word-one SYSCALL. On the hot route this is a one-clock
+shift. On the cold routes it reaches the following response boundary
+while retaining the earlier fault EPC and retirement markers.
+Word-one TEQ adds the independently measured FRT1 slot spacing to
+word-one SYSCALL. The false controls retain the marked body's close,
+and fault recovery takes 45 clocks after the vector tap.
+
+The ROM grades exact entry and close timing, EPC, BD, cause,
+retirement and final markers, timer state and restoration. These
+observations locate the response boundary visible to each exception.
+The individual bus grant and pipeline release signals remain inferred.
+[VR4300 User's Manual §§4.1, 4.4, 6.4.10 and 6.4.14](https://hack64.net/docs/VR43XX.pdf#page=90) ·
+[Scoped qualification and raw captures](</Volumes/TAS-Mini External/Accu64Validation/runs/cold-redirect-fault-stage-4690a717e2e2-scoped/README.md>)
+
 ### RI BANK sampling versus the raw VI interrupt
 
 **#2855 BSC1** compares the result of one `RI_REFRESH` load, one
