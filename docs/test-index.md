@@ -2068,6 +2068,9 @@ ID | Test | Run | Registration
 4156 | sp.local-return-bank-store-load (CPU clocks) | [`store_load`](../src/sp/sp_local_return_bank.c#L302) → [`run`](../src/sp/sp_local_return_bank.c#L255) | [`sp_local_return_bank.c`](../src/sp/sp_local_return_bank.c#L318)
 4157 | sp.local-return-bank-dependent-use (CPU clocks) | [`dependent_use`](../src/sp/sp_local_return_bank.c#L307) → [`run`](../src/sp/sp_local_return_bank.c#L255) | [`sp_local_return_bank.c`](../src/sp/sp_local_return_bank.c#L320)
 4158 | sp.ri-delay-slot-load-turnaround (CPU clocks) | [`ri_turnaround`](../src/sp/sp_return_stream_cross.c#L337) → [`run`](../src/sp/sp_return_stream_cross.c#L275) | [`sp_return_stream_cross.c`](../src/sp/sp_return_stream_cross.c#L353)
+4159 | mi.version-scalar-lanes (CPU clocks) | [`mi_lanes`](../src/sp/scalar_register_lanes.c#L261) → [`run`](../src/sp/scalar_register_lanes.c#L178) | [`scalar_register_lanes.c`](../src/sp/scalar_register_lanes.c#L361)
+4160 | sp.status-scalar-lanes (CPU clocks) | [`sp_lanes`](../src/sp/scalar_register_lanes.c#L262) → [`run`](../src/sp/scalar_register_lanes.c#L178) | [`scalar_register_lanes.c`](../src/sp/scalar_register_lanes.c#L363)
+4161 | sp.semaphore-scalar-lanes | [`sem_lanes`](../src/sp/scalar_register_lanes.c#L318) | [`scalar_register_lanes.c`](../src/sp/scalar_register_lanes.c#L365)
 
 ## 65500–65599
 

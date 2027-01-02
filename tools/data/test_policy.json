@@ -1903,6 +1903,9 @@
     {"id": 4156, "name": "sp.local-return-bank-store-load (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4157, "name": "sp.local-return-bank-dependent-use (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4158, "name": "sp.ri-delay-slot-load-turnaround (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4159, "name": "mi.version-scalar-lanes (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4160, "name": "sp.status-scalar-lanes (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4161, "name": "sp.semaphore-scalar-lanes", "flags": 17, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }
