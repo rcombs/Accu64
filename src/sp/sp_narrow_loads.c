@@ -278,6 +278,7 @@ static void grade(bool reverse)
 #include "sp_product_store_return.inc"
 #include "sp_return_caller_phase.inc"
 #include "sp_return_lsu_followers.inc"
+#include "sp_local_resident.inc"
 
 static void test(struct accu_result *result)
 {
@@ -420,5 +421,11 @@ ACCU_TEST_TABLE(accu_sp_narrow_load_tests) = {
     {LSF_ID, "sp.imem-return-lsu", lsf_test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY,
      .meta = &accu_meta_4148},
+    {RSL_HALTED_ID, "sp.resident-local-turn-halted (CPU clocks)", rsl_halted,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY,
+     .meta = &accu_meta_4149},
+    {RSL_RUNNING_ID, "sp.resident-local-turn-running (CPU clocks)", rsl_running,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY,
+     .meta = &accu_meta_4150},
     {0},
 };
