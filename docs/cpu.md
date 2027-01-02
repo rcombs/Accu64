@@ -1494,6 +1494,52 @@ Compare sweeps in forward and reverse order at two BANK-relative ages.
 python3 -B tools/scope_mailbox.py select accu64.z64 sp-timer-scope.z64 4175 1
 ```
 
+### Timer interrupt retirement across a register jump
+
+**TRD1** uses UTR1's guarded six-phase opening and warmed Count vector.
+Eight source markers precede a register jump with a marked delay slot.
+Four destination markers precede a return to the launcher. Each route
+has its own result row.
+
+| ID | Source | Destination |
+| --- | --- | --- |
+| 4181 | Hot cached RDRAM | Hot cached RDRAM |
+| 4182 | Hot cached RDRAM | Halted SP IMEM |
+| 4183 | Halted SP IMEM | Hot cached RDRAM |
+| 4184 | Halted SP IMEM | Halted SP IMEM |
+| 4185 | Uncached RDRAM, refresh paused | Hot cached RDRAM |
+
+The ROM checks the exact marker prefix, EPC, BD and vector entry at each
+Compare slot. The vector captures EPC and Cause before acknowledging IP7.
+For a delay-slot exception, ERET restarts at the jump recorded in EPC. The
+final bits check that the slot and every other marker execute once across
+the interrupt. A masked visit checks the uninterrupted duration and
+pending IP7 in each phase.
+[VR4300 User's Manual, exception processing](https://hack64.net/docs/VR43XX.pdf#page=199)
+
+With a hot source, the IMEM destination holds the delay-slot exception
+across 29–30 CPU clocks. The hot destination holds it for one clock.
+At a matched Compare slot, the IMEM route still reports EPC at the
+source jump with BD set while the hot route reports EPC at its first
+destination instruction with BD clear. Both prefixes contain zero
+destination markers. With an IMEM source, the hot destination also
+shortens the final pre-slot plateau from 30 CPU clocks to one. The
+uncached RDRAM holdout retains its 33-clock body period and has the
+same one-clock plateau at the jump.
+
+Default visits adjacent Count ticks around the source and early
+destination boundaries in all six phases. Parameters 1 and 2 sweep
+each Count tick through the marked interval in forward and reverse
+order at different BANK-relative ages. The hot-destination sweeps
+end before an exception could report the unmarked launcher as EPC.
+The same opening triplets, refresh checks and restoration checks run
+in Default and the expanded scopes.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 timer-redirect.z64 4182 1
+python3 -B tools/check_uncached_timer_redirect.py timer-redirect.bin --check
+```
+
 ### RI BANK sampling versus the raw VI interrupt
 
 **#2855 BSC1** compares the result of one `RI_REFRESH` load, one
