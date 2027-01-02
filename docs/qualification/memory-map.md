@@ -1808,6 +1808,47 @@ ares leaf shortfalls each fail 144 and 96 respectively. Exact ROMs,
 signed contrasts, and the complete scorer replay are retained in
 `Accu64Validation/runs/sp-return-caller-phase-4258e57374f3-scoped/`.
 
+## Resident CPU store recovery before a local SP load
+
+#4149 and #4150 keep the CPU worker and Count bracket in warm
+RDRAM. The worker pairs a register sham or SW in DMEM or IMEM
+with a distinct LW at the same PC. The halted scope uses zero or
+one intervening instruction. The running scope retains the zero-gap
+quartets while an RSP loop changes no registers and performs no data
+accesses after its launch marker. Both layouts cross the target bank
+and check an independent or immediately dependent XOR. See the
+[VR4300 User's Manual §4.6.5](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+for the load-result interlock.
+
+| Store bank | Intervening instructions | SW × LW at the three phase residues (CPU clocks) |
+| --- | ---: | --- |
+| DMEM | 0 | +4, +6, +6 |
+| DMEM | 1 | +4, +4, +5 |
+| IMEM | 0 | +9, +10, +11 |
+| IMEM | 1 | +9, +9, +9 |
+
+The no-load variants finish at 18 CPU clocks with either SW or
+sham. The independent quiet LW adds 28, 27 and 27 clocks by
+residue. The dependent XOR adds one clock with either store
+treatment, so the SW × dependency interaction is zero. Same-bank
+and opposite-bank targets have the same timing in every matched
+cell. All 144 zero-gap comparisons match with SP halted and with
+the disjoint loop running. These timings establish a difference
+associated with the store bank in this fixed CPU sequence. Internal
+SP port release and CPU load acceptance remain unobserved.
+
+The ROM verifies all six openings against the guarded DPC origin
+and checks RI BANK through the closing read. It checks the loaded
+value, both banks' guarded words, RSP launch and halt, and device
+restoration. The reciprocal scopes and Default grade every timing
+cell exactly. The production scorer replay detects removal of
+the store-and-load interaction at 96 of 288 halted visits and 48
+of 144 running visits. Assigning the DMEM timing to IMEM fails
+48 halted and 24 running visits. Applying the interaction only to
+same-bank accesses fails 48 and 24. The cold and warm packets,
+signed comparisons and scorer replay are retained in
+`Accu64Validation/runs/sp-local-launch-resident-a8e842d9f094-scoped/`.
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM
