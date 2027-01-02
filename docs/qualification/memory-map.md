@@ -1327,6 +1327,43 @@ packets and native runtime attestations are in
 
 [Fixture and decoder](../memory-map.md#sp-store-turnaround-across-a-cpu-branch)
 
+## IMEM fetch targets after a pre-branch local store
+
+#4151 PBW1 fixes the CPU SW, branch, delay slot, and common suffix
+in IMEM. It compares a straight path and an untaken branch with
+taken targets at the ordinary successor or after skipping one, two,
+or sixteen words. A register sham occupies the SW PC in the control.
+The near targets are adjacent and the far target has the same
+alignment within its line as the ordinary successor. Target and
+delay-slot signatures check the executed path. See the
+[VR4300 User's Manual §4.2](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+for ordinary branch delay-slot execution.
+
+| Groups | Early sham | Later sham | DMEM SW minus sham | IMEM SW minus sham |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 665 | 695 | +3 | +9 |
+| 2 | 1115 | 1145 | +6 | +18 |
+
+Values are CPU clocks at opening phases 0 and 3. Subtract one at
+phases 1 and 4, and two at phases 2 and 5. The later cut adds one
+30-clock fetch. At both cuts and both lengths, every branch-minus-
+straight comparison is zero in the store and sham arms. The cost
+recurs with the second group. The experiment resolves the timing
+consequences within this instruction sequence. Acceptance and
+retention of an internal sequential fetch remain unobserved.
+
+The guarded DPC origin selects the six opening phases, and the ROM
+checks the realized closing phase from the independent closing
+triplet. Both cuts remain within a fresh rising RI BANK bracket.
+The ROM also checks both SP banks, code fences, path signatures,
+and restoration. Both reciprocal cold orders and Default score
+all 576 visits. The production scorer replay rejects the reported
+SBD1 distance-one native timing pattern at all 72 applicable
+visits, a DMEM store penalty appearing at the first skipped
+fetch at 72, and a penalty appearing at the second skipped fetch
+at 48. Exact ROMs, raw captures, and signed comparisons are in
+`Accu64Validation/runs/sp-prebranch-target-window-067ef640b82a-scoped/`.
+
 ## Paired halted-IMEM stores followed by paired reads
 
 Both #4008 SRI1 selectors `0x12` and `0x13` passed 384 visits on
