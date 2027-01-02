@@ -2016,6 +2016,49 @@ python3 -B tools/scope_mailbox.py select accu64.z64 parser-rd64.z64 559 0xe8
 python3 -B tools/check_si_parser_rd64.py --check mailbox.bin
 ```
 
+### Idle RD64B with two parser histories
+
+**#4199 JID1** compares identical final PIF RAM images after two
+different parser histories. Each visit uploads a command-1 image,
+waits for it to settle and verifies the cleared control byte. The
+command-1 image is either an immediate terminator or the final image.
+A second, command-0 upload sets the exact same final bytes in both
+arms. The layered controls use an immediate terminator, five zero
+channel skips followed by FF, and the same skips with FF interleaved.
+The packet grammar excludes Joybus device transactions.
+
+A dependent read of quiet PIF word 14 anchors the 96-CPU-clock serial
+period. A guarded DPC origin and opening triplet check the CPU phase
+before that read. The fixed sampler offers RD64B at eleven periods
+plus a selected phase after the reference. The first completion poll
+starts 144 periods after the reference for every offer phase. The
+sampler brackets BUSY clear and raw MI.SI separately, then gates a
+dependent LW at a fixed phase after both positive samples. The packet
+retains the raw Count taps,
+both control-byte readbacks, the DMA cursor and all downloaded words.
+Source and destination guards, SI state and restoration of the idle
+PIF RAM also contribute to the ROM verdict.
+
+The grade uses the idle retirement slots conditioned on the offer's
+phase. It allows the guard's sampling aperture around the observed
+phase transition and up to two unavailable background slots. Each
+completion bracket must support a common serial slot. The BUSY
+aperture extends into the following serial word. The following LW
+must return on the serial grid after both the absolute recovery
+floor and the minimum RDS1 interval from the candidate slot.
+Both parser histories fit the same idle windows on the console.
+Those bounds distinguish additional parser service from the observed
+background variation. The trace retains the exact phase-conditioned
+samples and raw edge intervals for both histories.
+
+Default runs four phases in both directions. Parameters 1 and 2 run
+all 96 CPU clocks in forward and reverse order respectively.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 idle-descriptors.z64 4199 1
+python3 -B tools/check_joybus_idle_descriptors.py mailbox.bin --check
+```
+
 ### Settled first RD64B offer and polling phase
 
 **#559 PRF1** at `0xec` runs 208 visits concentrated around the
