@@ -2109,6 +2109,12 @@ ID | Test | Run | Registration
 4198 | cpu.fetch.first-uncached-dram | [`fetch_dram`](../src/cpu/first_fetch_without_vector.inc#L172) → [`fetch_run`](../src/cpu/first_fetch_without_vector.inc#L92) | [`first_fetch_without_vector.inc`](../src/cpu/first_fetch_without_vector.inc#L185)
 4199 | si.joybus.idle-descriptors | [`si_idle_descriptors`](../src/si/si_idle_descriptor.inc#L173) | [`si_idle_descriptor.inc`](../src/si/si_idle_descriptor.inc#L272)
 
+## 4200–4299
+
+ID | Test | Run | Registration
+---:|---|---|---
+4200 | cpu.irq.status-recognition | [`test`](../src/cpu/status_irq_recognition.c#L229) | [`status_irq_recognition.c`](../src/cpu/status_irq_recognition.c#L291)
+
 ## 65500–65599
 
 ID | Test | Run | Registration

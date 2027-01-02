@@ -1456,6 +1456,45 @@ reverse order.
 python3 -B tools/scope_mailbox.py select accu64.z64 ip7-vector-scope.z64 4174 1
 ```
 
+### Interrupt recognition after a Status write
+
+**#4200 SIR1** opens CPU interrupt eligibility during a warmed integer
+runway. The source is already pending at the `MTC0 Status` instruction.
+Separate arms raise IE, raise the source's IM bit, raise both, or clear
+EXL with IE and IM already set. IP0 and IP1 are driven through Cause.
+IP2 comes from the SP interrupt latch through MI, with only the SP bit
+unmasked at MI. IP7 comes from a completed Compare match. Matched
+controls hold IE clear with the source pending, or open IE and IM7 with
+no source pending.
+
+The guarded DPC origin and the opening 3/5 Count triplet identify the
+chosen phase at the measured write. The 3/3 triplet starts in the fixed
+exception vector or immediately after the masked runway. Nothing in
+that interval accesses memory for data. Raw Cause, Status, EPC and the
+runway marker are captured before recovery. Acknowledgement is checked
+afterward at both the MI latch and CPU pending bits.
+
+Every active straight-line visit retires exactly the first younger
+marker, with EPC at slot 1 and BD clear. With a taken branch in slot 0,
+EPC names that branch, BD is set and the delay-slot marker remains
+clear. Cause reports an interrupt with CE zero in both cases. The first
+vector Count tap is 11 CPU clocks after the last opening tap, eight
+clocks after the Status write. The masked and absent-source paths
+complete in 13 clocks for the straight-line body and 12 for the branch.
+
+Default covers each source and Status change at all six phases using
+the straight-line body and the short settle interval. Parameters 1
+and 2 add the branch and the longer settled-source arm. Parameter 2
+visits the same cases in reverse order. These results cover sources
+already pending at the write. The live match during an eligible runway
+has a separate control in #4174.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 status-irq.z64 4200 1
+```
+
+[VR4300 User's Manual §§6.3.3–7, 6.4.12 and 6.4.18](https://hack64.net/docs/VR43XX.pdf#page=164)
+
 ### Timer interrupt retirement during an uncached fetch
 
 **UTR1** uses the same sixteen straight-line integer instructions in
