@@ -85,7 +85,7 @@ PZF_TEXT static uint32_t pzf_ram_diff(bool staged)
     return mask;
 }
 
-PZF_TEXT static bool pzf_drain_store(void)
+PZF_TEXT static bool pzf_drain_store(uint32_t inherited_error)
 {
     const uint32_t start = C0_COUNT();
     do {
@@ -94,23 +94,23 @@ PZF_TEXT static bool pzf_drain_store(void)
             *pzf_status = 0;
             __asm__ volatile("sync" ::: "memory");
             const uint32_t idle = *pzf_status;
-            return !(idle & PRR_SI_ERROR) && prr_idle(idle, pzf_mi[2]);
+            return (idle & PRR_SI_ERROR) == inherited_error && prr_idle(idle, pzf_mi[2]);
         }
     } while (C0_COUNT() - start < PZF_STORE_LIMIT);
     return false;
 }
 
-PZF_TEXT static bool pzf_store(unsigned word, uint32_t value)
+PZF_TEXT static bool pzf_store(unsigned word, uint32_t value, uint32_t inherited_error)
 {
     const uint32_t status = *pzf_status;
-    if (!prr_idle(status, pzf_mi[2]) || (status & PRR_SI_ERROR))
+    if (!prr_idle(status, pzf_mi[2]) || (status & PRR_SI_ERROR) != inherited_error)
         return false;
     pzf_ram[word] = value;
     __asm__ volatile("sync" ::: "memory");
     /* PWC1 observes a posted direct SW asserting SI interrupt even
        when the PIF command byte is untouched. Drain each write and
        ACK its own interrupt before making any read or another write. */
-    return pzf_drain_store();
+    return pzf_drain_store(inherited_error);
 }
 
 PZF_TEXT static void pzf_restore(void)
@@ -118,10 +118,10 @@ PZF_TEXT static void pzf_restore(void)
     /* Restore the two authored words using direct stores. Keep the
        original packet control byte and every SI address register. */
     if (PZF_SAVED.staged) {
-        if (!prr_idle(*pzf_status, pzf_mi[2]) && !pzf_drain_store())
+        if (!prr_idle(*pzf_status, pzf_mi[2]) && !pzf_drain_store(0))
             PZF_PACKET.flags |= PZF_RESTORE;
         for (unsigned i = 0; i < PZF_SAVED.staged; ++i)
-            if (!pzf_store(i, PZF_SAVED.ram[i]))
+            if (!pzf_store(i, PZF_SAVED.ram[i], 0))
                 PZF_PACKET.flags |= PZF_RESTORE;
         if (prr_idle(*pzf_status, pzf_mi[2]))
             PZF_PACKET.ram_diff = pzf_ram_diff(false);
@@ -311,7 +311,7 @@ PZF_TEXT static void pzf_scope(struct accu_result *result, unsigned profile)
         goto bad_setup;
     for (unsigned i = 0; i < PZF_STUB_WORDS; ++i) {
         PZF_SAVED.staged = i + 1;
-        if (!pzf_store(i, pzf_stub[i]))
+        if (!pzf_store(i, pzf_stub[i], 0))
             goto bad_setup;
     }
 

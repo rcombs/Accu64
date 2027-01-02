@@ -145,10 +145,10 @@ PZT_TEXT static void pzt_cleanup(void)
         pzt_installed = false;
     }
     if (PZF_SAVED.staged) {
-        if (!prr_idle(pzf_si[6], pzf_mi[2]) && !pzf_drain_store())
+        if (!prr_idle(pzf_si[6], pzf_mi[2]) && !pzf_drain_store(0))
             p->flags |= PZF_RESTORE;
         for (unsigned i = 0; i < PZF_SAVED.staged; ++i)
-            if (!pzf_store(i, PZF_SAVED.ram[i]))
+            if (!pzf_store(i, PZF_SAVED.ram[i], 0))
                 p->flags |= PZF_RESTORE;
         if (prr_idle(pzf_si[6], pzf_mi[2]))
             p->restored = pzf_ram_diff(false);
@@ -236,7 +236,7 @@ PZT_TEXT static bool pzt_prepare(struct pzt_packet *p)
         return false;
     for (unsigned i = 0; i < PZF_STUB_WORDS; ++i) {
         PZF_SAVED.staged = i + 1;
-        if (!pzf_store(i, pzf_stub[i]))
+        if (!pzf_store(i, pzf_stub[i], 0))
             return false;
     }
 

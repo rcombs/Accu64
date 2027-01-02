@@ -80,7 +80,7 @@ PRS_TEXT static void pfst_state(struct pfst_state *s)
     for (unsigned i = 0; i < 14; ++i)
         if (i != 4)
             s->vi[i] = pfst_vi[i];
-    if (prr_idle(s->status, s->mi) && !(s->status & PRR_SI_ERROR))
+    if (prr_idle(s->status, s->mi))
         s->control = pzf_ram[PZF_RAM_WORDS - 1];
 }
 
@@ -98,10 +98,11 @@ PRS_TEXT static uint32_t pfst_ram_diff(const uint32_t *stub)
 PRS_TEXT static void pfst_restore(void)
 {
     if (PRS_SAVED.staged) {
-        if (!prr_idle(*pzf_status, pzf_mi[2]) && !pzf_drain_store())
+        const uint32_t error = PRS_PACKET.before.status & PRR_SI_ERROR;
+        if (!prr_idle(*pzf_status, pzf_mi[2]) && !pzf_drain_store(error))
             PRS_PACKET.flags |= PZF_RESTORE;
         for (unsigned i = 0; i < PRS_SAVED.staged; ++i)
-            if (!pzf_store(i, PRS_SAVED.ram[i]))
+            if (!pzf_store(i, PRS_SAVED.ram[i], error))
                 PRS_PACKET.flags |= PZF_RESTORE;
         if (prr_idle(*pzf_status, pzf_mi[2]))
             PRS_PACKET.ram_diff = pfst_ram_diff(NULL);
@@ -128,14 +129,14 @@ PRS_TEXT static void pfst_capture(struct accu_result *result)
     accu_probe_capture(PRS_ID, p, offsetof(struct pfst_packet, rows) + p->count * sizeof p->rows[0]);
 }
 
-PRS_TEXT static bool pfst_stage(const uint32_t *stub)
+PRS_TEXT static bool pfst_stage(const uint32_t *stub, uint32_t error)
 {
     for (unsigned i = 0; i < PRS_WORDS; ++i) {
         /* A timed-out store could already have been posted. Include
            that word in cleanup even when its drain reports failure. */
         if (PRS_SAVED.staged <= i)
             PRS_SAVED.staged = i + 1;
-        if (!pzf_store(i, stub[i]))
+        if (!pzf_store(i, stub[i], error))
             return false;
     }
     return !pfst_ram_diff(stub);
@@ -183,7 +184,8 @@ PRS_TEXT static unsigned pfst_check(const struct pfst_packet *p, const struct pf
 
 PRS_TEXT static void pfst_measure(const struct pfst_packet *p, struct pfst_row *r)
 {
-    if (!prr_idle(*pzf_status, pzf_mi[2]) || (*pzf_status & PRR_SI_ERROR)) {
+    const uint32_t status = *pzf_status;
+    if (!prr_idle(status, pzf_mi[2]) || status != p->before.status) {
         r->flags = PRR_STATE;
         return;
     }
@@ -274,7 +276,7 @@ PRS_TEXT static void pfst_test(struct accu_result *result)
     p->before.cpu_status = saved_status;
     accu_after_cleanup(pfst_capture);
     if (bytes > PRR_CODE_BYTES || !prr_idle(p->before.status, p->before.mi) ||
-        (p->before.status & PRR_SI_ERROR) || (p->before.control & 0xffu) ||
+        (p->before.control & 0xffu) ||
         !(p->before.ri & PRR_RI_ENABLE))
         goto bad_setup;
 
@@ -299,7 +301,7 @@ PRS_TEXT static void pfst_test(struct accu_result *result)
         const unsigned arm = cell / phases, phase = cell % phases;
         if (i % phases == 0) {
             const struct pfst_arm a = pfst_arms[arm];
-            if (!pfst_stage(pfst_stubs[a.shape]))
+            if (!pfst_stage(pfst_stubs[a.shape], p->before.status & PRR_SI_ERROR))
                 goto bad_setup;
             accu_install_code(ACCU_SCRATCH(si_stream_code), pfst_images[a.landing], bytes);
         }

@@ -355,8 +355,9 @@ bracket guard the interval while refresh stays enabled.
 
 Default runs four openings per arm. Select parameters `1` and `2`
 for both orders of the complete 96-opening sweep or `3` for the
-reverse compact schedule. The fixture restores PIF RAM and SI state
-and preserves inherited pending VI interrupts. The ROM uses ordinary
+reverse compact schedule. The fixture restores PIF RAM and SI state,
+including any inherited sticky DMA-error bit, and preserves pending
+VI interrupts. The ROM uses ordinary
 post-boot PIF RAM access and masks CPU interrupts during the timed call.
 Use `tools/check_pif_return_stamp.py MAILBOX --check` to decode a scope.
 

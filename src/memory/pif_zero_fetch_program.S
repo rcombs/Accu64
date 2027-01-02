@@ -24,7 +24,7 @@
     sw      \last,\offset+8($a0)
     .endm
 
-    .macro pzf_begin bytes,restore,warm_limit=,line_start=,line_ready=
+    .macro pzf_begin bytes,restore,warm_limit=,line_start=,line_ready=,reject=0x100b
     daddiu  $sp,$sp,-80
     sd      $ra,0($sp)
     sd      $s0,8($sp)
@@ -61,7 +61,7 @@
     lw      $s1,8($s4)
     mfc0    $s2,$9
     beqz    $v1,\restore
-     andi   $t0,$s0,0x100b
+     andi   $t0,$s0,\reject
     andi    $t1,$s1,2
     or      $t0,$t0,$t1
     bnez    $t0,\restore

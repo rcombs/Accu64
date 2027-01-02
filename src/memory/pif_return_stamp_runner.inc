@@ -10,7 +10,8 @@
 
     /* a2 carries the poisoned tap across the anchor and JALR. Nothing
        between the two triplets reads a stack or sample line. */
-    pzf_begin \end-\image,.Lpfst_restore\@
+    /* The caller grades the full SI status against its inherited value. */
+    pzf_begin \end-\image,.Lpfst_restore\@,reject=0x1003
     beqz    $s6,.Lpfst_gap\@
      nop
     nop

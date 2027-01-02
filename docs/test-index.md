@@ -2086,7 +2086,7 @@ ID | Test | Run | Registration
 4175 | cpu.ip7.retirement-sp | [`sp_stream`](../src/cpu/uncached_timer.c#L297) → [`run`](../src/cpu/uncached_timer.c#L205) | [`uncached_timer.c`](../src/cpu/uncached_timer.c#L308)
 4176 | cpu.ip7.retirement-cached | [`cached_stream`](../src/cpu/uncached_timer.c#L298) → [`run`](../src/cpu/uncached_timer.c#L205) | [`uncached_timer.c`](../src/cpu/uncached_timer.c#L310)
 4177 | cpu.ip7.retirement-uncached-rdram | [`rdram_stream`](../src/cpu/uncached_timer.c#L299) → [`run`](../src/cpu/uncached_timer.c#L205) | [`uncached_timer.c`](../src/cpu/uncached_timer.c#L312)
-4178 | si.pif-ram-return-stamps | [`pfst_test`](../src/memory/pif_return_stamp.inc#L252) | [`pif_return_stamp.inc`](../src/memory/pif_return_stamp.inc#L321)
+4178 | si.pif-ram-return-stamps | [`pfst_test`](../src/memory/pif_return_stamp.inc#L254) | [`pif_return_stamp.inc`](../src/memory/pif_return_stamp.inc#L323)
 
 ## 65500–65599
 
