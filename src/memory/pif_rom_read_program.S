@@ -23,7 +23,36 @@
     sw      \last,\offset+8($a0)
     .endm
 
-    .macro prr_setup image,end,restore
+    /* Return the enclosing VI_CURRENT transition in t2/t6 and the
+       new line in t5. The caller has already warmed the image. */
+    .macro prr_line restore,tries,width
+    lui     $t0,0xa440
+    li      $t1,\tries
+    mfc0    $t2,$9
+    lw      $t3,16($t0)
+.Lprr_line\@:
+    mfc0    $t4,$9
+    lw      $t5,16($t0)
+    mfc0    $t6,$9
+    addiu   $t1,$t1,-1
+    beqz    $t1,\restore
+     addiu  $t7,$t3,2
+    bne     $t5,$t7,.Lprr_next\@
+     addiu  $t7,$t5,-64
+    sltiu   $t7,$t7,417
+    beqz    $t7,.Lprr_next\@
+     subu   $t7,$t6,$t2
+    sltiu   $t7,$t7,\width+1
+    bnez    $t7,.Lprr_edge\@
+     nop
+.Lprr_next\@:
+    move    $t3,$t5
+    b       .Lprr_line\@
+     move   $t2,$t4
+.Lprr_edge\@:
+    .endm
+
+    .macro prr_setup image,end,restore,prepare=
     /* a0: work, a1/a2: tested address or zero, a3: exact gap loop count.
        All stack accesses and I-cache fills precede the last SI status read. */
     daddiu  $sp,$sp,-48
@@ -57,6 +86,10 @@
     sltu    $t0,$t0,$t2
     bnez    $t0,2b
      nop
+
+    .ifnb \prepare
+    \prepare \restore
+    .endif
 
     /* The settled PIF RAM close anchors the SI grid as in #559.
        VR4300 UM §§4.6.7, 6.3.3 and 12.5.4. Keep all stamps in
@@ -123,4 +156,5 @@ prr_opcodes:
 
 #include "pif_sp_store_runner.inc"
 #include "pif_word_chain_runner.inc"
+#include "pif_register_read_runner.inc"
     .set pop

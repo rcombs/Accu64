@@ -1914,6 +1914,7 @@
     {"id": 4168, "name": "si.eeprom-status-reply-recovery (Count)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4169, "name": "ri.first-blank-observer", "flags": 16401, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4170, "name": "ri.vertical-strobe-collision", "flags": 16401, "on_demand": false, "expansion": true, "observation": false},
+    {"id": 4171, "name": "si.pif-register-read-turn", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

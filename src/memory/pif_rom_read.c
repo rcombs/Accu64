@@ -441,3 +441,4 @@ const struct accu_test_meta accu_pif_rom_read_meta = {
 };
 
 #include "pif_word_chain.inc"
+#include "pif_register_read.inc"

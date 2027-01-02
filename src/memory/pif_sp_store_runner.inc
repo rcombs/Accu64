@@ -61,30 +61,7 @@ pws_si_mask:
        Start sufficiently far from it to exclude its service effect.
        RI stays enabled; bracket both RI reads inside one line period. */
 pws_line_start:
-    lui     $t0,0xa440
-    li      $t1,PWS_LINE_TRIES
-    mfc0    $t2,$9
-    lw      $t3,16($t0)
-.Lpws_line:
-    mfc0    $t4,$9
-    lw      $t5,16($t0)
-    mfc0    $t6,$9
-    addiu   $t1,$t1,-1
-    beqz    $t1,.Lpws_restore
-     addiu  $t7,$t3,2
-    bne     $t5,$t7,.Lpws_next
-     addiu  $t7,$t5,-64
-    sltiu   $t7,$t7,417
-    beqz    $t7,.Lpws_next
-     subu   $t7,$t6,$t2
-    sltiu   $t7,$t7,PWS_LINE_BRACKET+1
-    bnez    $t7,.Lpws_edge
-     nop
-.Lpws_next:
-    move    $t3,$t5
-    b       .Lpws_line
-     move   $t2,$t4
-.Lpws_edge:
+    prr_line .Lpws_restore,PWS_LINE_TRIES,PWS_LINE_BRACKET
 pws_line_edge:
     sw      $t2,PWS_LINE($a0)
     sw      $t6,PWS_LINE+4($a0)
