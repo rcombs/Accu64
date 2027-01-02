@@ -2107,7 +2107,7 @@ ID | Test | Run | Registration
 4196 | cpu.fetch.first-imem | [`fetch_imem`](../src/cpu/first_fetch_without_vector.inc#L170) → [`fetch_run`](../src/cpu/first_fetch_without_vector.inc#L92) | [`first_fetch_without_vector.inc`](../src/cpu/first_fetch_without_vector.inc#L181)
 4197 | cpu.fetch.first-dmem | [`fetch_dmem`](../src/cpu/first_fetch_without_vector.inc#L171) → [`fetch_run`](../src/cpu/first_fetch_without_vector.inc#L92) | [`first_fetch_without_vector.inc`](../src/cpu/first_fetch_without_vector.inc#L183)
 4198 | cpu.fetch.first-uncached-dram | [`fetch_dram`](../src/cpu/first_fetch_without_vector.inc#L172) → [`fetch_run`](../src/cpu/first_fetch_without_vector.inc#L92) | [`first_fetch_without_vector.inc`](../src/cpu/first_fetch_without_vector.inc#L185)
-4199 | si.joybus.idle-descriptors | [`si_idle_descriptors`](../src/si/si_idle_descriptor.inc#L170) | [`si_idle_descriptor.inc`](../src/si/si_idle_descriptor.inc#L263)
+4199 | si.joybus.idle-descriptors | [`si_idle_descriptors`](../src/si/si_idle_descriptor.inc#L173) | [`si_idle_descriptor.inc`](../src/si/si_idle_descriptor.inc#L272)
 
 ## 65500–65599
 

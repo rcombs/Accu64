@@ -23,7 +23,7 @@ struct jid_trace {
     uint32_t guard, value, first_poll, dram;
     struct puc_edges rd;
     struct puc_ack ack;
-    uint32_t reserved[2];
+    uint32_t inherited_error, reserved;
 };
 struct jid_row {
     uint32_t image, history, phase, reverse, flags, fault;
@@ -75,8 +75,10 @@ static bool jid_clear_control(uint32_t control, unsigned image)
 }
 
 static JID_TEXT bool jid_upload(volatile uint32_t *source, unsigned image, unsigned command,
-                                uint32_t *control)
+                                uint32_t inherited_error, uint32_t *control)
 {
+    if (!puc_pending(si[SI_STATUS], *mi_irq, inherited_error, false))
+        return false;
     for (unsigned i = 0; i < WORDS; ++i)
         source[i] = jid_word(image, i, command);
     fence();
@@ -88,17 +90,18 @@ static JID_TEXT bool jid_upload(volatile uint32_t *source, unsigned image, unsig
     while (count_now() - ack < PRD_SETTLED)
         ;
     *control = pif_ram[WORDS - 1];
-    return jid_clear_control(*control, image) && puc_pending(si[SI_STATUS], *mi_irq, 0, false);
+    return jid_clear_control(*control, image) && puc_pending(si[SI_STATUS], *mi_irq, inherited_error, false);
 }
 
 static JID_TEXT unsigned jid_check(const struct jid_report *p, struct jid_row *r,
                                    volatile const struct si_scratch *work)
 {
     const struct jid_trace *const t = &r->trace;
+    const uint32_t inherited_error = t->inherited_error;
     unsigned flags = 0;
-    if (!puc_edge_within(&t->rd, t->offer[0], 0, JID_LIMIT) ||
-        !puc_pending(t->ack.status, t->ack.mi, 0, false) ||
-        !puc_pending(r->status, r->mi, 0, false) ||
+    if (!puc_edge_within(&t->rd, t->offer[0], inherited_error, JID_LIMIT) ||
+        !puc_pending(t->ack.status, t->ack.mi, inherited_error, false) ||
+        !puc_pending(r->status, r->mi, inherited_error, false) ||
         t->ack.lo - t->load_close[2] > 256 || t->ack.hi - t->ack.lo > 256)
         flags |= JID_STATE;
 
@@ -179,6 +182,8 @@ static JID_TEXT void si_idle_descriptors(struct accu_result *result)
     if (!claim_si_at(result, work, release_si_and_restore_video))
         return;
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    /* Earlier busy-write tests can leave SI DMA error set until reset. */
+    const uint32_t inherited_error = si[SI_STATUS] & SI_ERROR;
     const unsigned profile = accu_test_argument();
     const unsigned phases = profile ? PRF_PERIOD : sizeof jid_default_phases;
     const unsigned cohort = phases * JID_IMAGES * JID_HISTORIES;
@@ -210,6 +215,7 @@ static JID_TEXT void si_idle_descriptors(struct accu_result *result)
         *r = (struct jid_row){
             .image = (cell / JID_HISTORIES) % JID_IMAGES, .history = cell % JID_HISTORIES,
             .phase = profile ? phase : jid_default_phases[phase], .reverse = reverse,
+            .trace.inherited_error = inherited_error,
         };
         const unsigned parsed = r->history == JID_STALE ? JID_TERMINATOR : r->image;
 
@@ -220,8 +226,10 @@ static JID_TEXT void si_idle_descriptors(struct accu_result *result)
         changed_packet = true;
         /* Exactly one parse followed by one transport on both arms.
            The transport leaves the same 64 bytes for the timed read. */
-        if (!jid_upload(work->left, parsed, 1, &r->parse_control) ||
-            !jid_upload(work->left, r->image, 0, &r->transport_control)) {
+        if (!jid_upload(work->left, parsed, 1, inherited_error, &r->parse_control) ||
+            !jid_upload(work->left, r->image, 0, inherited_error, &r->transport_control)) {
+            r->status = si[SI_STATUS];
+            r->mi = *mi_irq;
             p->flags |= r->flags = JID_SETUP;
             break;
         }
@@ -231,6 +239,7 @@ static JID_TEXT void si_idle_descriptors(struct accu_result *result)
             ;
         r->fault = ((jid_runner *)JID_CODE)(live, p->destination, p->origin, r->phase);
         r->trace = *live;
+        r->trace.inherited_error = inherited_error;
         r->status = si[SI_STATUS];
         r->mi = *mi_irq;
         r->flags = r->fault ? JID_SETUP : jid_check(p, r, work);
@@ -247,7 +256,7 @@ finish:
     if (changed_packet) {
         if (rds_restore_packet(work))
             changed_packet = false;
-        else
+        if (changed_packet || !puc_pending(si[SI_STATUS], *mi_irq, inherited_error, false))
             p->flags |= JID_RESTORE;
     }
     p->elapsed = count_now() - start;

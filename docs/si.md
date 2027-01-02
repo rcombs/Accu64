@@ -2038,6 +2038,8 @@ retains the raw Count taps,
 both control-byte readbacks, the DMA cursor and all downloaded words.
 Source and destination guards, SI state and restoration of the idle
 PIF RAM also contribute to the ROM verdict.
+The setup records the inherited SI DMA-error bit and requires it to
+survive both uploads, the measured read, the ACK and packet restore.
 
 The grade uses the idle retirement slots conditioned on the offer's
 phase. It allows the guard's sampling aperture around the observed

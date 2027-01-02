@@ -67,12 +67,23 @@ def decode(raw):
                          offer=t[6:9], poll=t[9:12], load_open=t[12:15], load_close=t[15:18],
                          guard=t[18], value=t[19], first_poll=t[20], dram=t[21],
                          idle=t[22:24], irq=t[24:26], edges=t[26:30], ack=t[30:34],
+                         inherited_error=t[34],
                          idle_clocks=idle, irq_clocks=irq, terminal_slots=slot,
                          load_open_clocks=load_open, load_close_clocks=load_close))
     return dict(expected=expected, complete=complete, flags=flags, profile=profile, elapsed=elapsed,
                 code=code, offer_pc=offer_pc, poll_pc=poll_pc, load_pc=load_pc, origin=origin,
                 destination=destination, ri_before=ri_before, ri_after=ri_after,
                 mailbox=mailbox, rows=rows)
+
+
+def valid_si_state(row):
+    error = row["inherited_error"]
+    first_status, first_mi, final_status, final_mi = row["edges"]
+    _, _, ack_status, ack_mi = row["ack"]
+    return (error in (0, 8) and bool(first_status & 3) and first_status & 0x1008 == error
+            and not first_mi & 2 and final_status & 0x100b == (0x1000 | error) and bool(final_mi & 2)
+            and ack_status & 0x100b == error and not ack_mi & 2
+            and row["status"] & 0x100b == error and not row["mi"] & 2)
 
 
 def main():
@@ -84,7 +95,8 @@ def main():
     print(json.dumps(p, indent=2))
     if args.check:
         mailbox = p["mailbox"]
-        return int(p["flags"] != 0 or p["complete"] != p["expected"] or any(r["flags"] for r in p["rows"])
+        return int(p["flags"] != 0 or p["complete"] != p["expected"]
+                   or any(r["flags"] or not valid_si_state(r) for r in p["rows"])
                    or (mailbox is not None and mailbox["result"] != [1, 0, 0, 0]))
     return 0
 
