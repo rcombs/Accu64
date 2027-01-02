@@ -453,7 +453,7 @@ ID | Test | Run | Registration
 556 | si.read.burst-four | [`si_burst_read_4`](../src/si/si.c#L1661) → [`si_burst_case`](../src/si/si.c#L1552) | [`si.c`](../src/si/si.c#L2085)
 557 | si.reset.burst-one | [`si_reset_one_scope`](../src/si/si_startup.inc#L276) | [`si.c`](../src/si/si.c#L2086)
 558 | si.reset.burst-four | [`si_reset_four_profile`](../src/si/si_startup.inc#L537) | [`si.c`](../src/si/si.c#L2087)
-559 | si.pif.completion-ownership | [`si_completion_owner`](../src/si/si.c#L2574) | [`si.c`](../src/si/si.c#L2110)
+559 | si.pif.completion-ownership | [`si_completion_owner`](../src/si/si.c#L2575) | [`si.c`](../src/si/si.c#L2110)
 570 | si.pif.read-timing-3us.p1 | [`short_timing_p1`](../src/si/si.c#L1914) → [`controller_timing`](../src/si/si.c#L1039) | [`si.c`](../src/si/si.c#L2088)
 571 | si.pif.read-timing-3us.p2 | [`short_timing_p2`](../src/si/si.c#L1914) → [`controller_timing`](../src/si/si.c#L1039) | [`si.c`](../src/si/si.c#L2089)
 572 | si.pif.read-timing-3us.p3 | [`short_timing_p3`](../src/si/si.c#L1914) → [`controller_timing`](../src/si/si.c#L1039) | [`si.c`](../src/si/si.c#L2090)
@@ -2076,6 +2076,7 @@ ID | Test | Run | Registration
 4164 | sp.store-width-dependent-use (CPU clocks) | [`store_use`](../src/sp/sp_store_width_turn.c#L288) → [`run`](../src/sp/sp_store_width_turn.c#L227) | [`sp_store_width_turn.c`](../src/sp/sp_store_width_turn.c#L304)
 4166 | rcp.word-consumers (CPU clocks) | [`test`](../src/sp/sp_word_consumers.c#L190) | [`sp_word_consumers.c`](../src/sp/sp_word_consumers.c#L263)
 4167 | pi.rom-read-start-lanes | [`prl_test`](../src/pi/cart_read_lanes.inc#L169) | [`pi.c`](../src/pi/pi.c#L562)
+4168 | si.eeprom-status-reply-recovery (Count) | [`epr_scope`](../src/si/si_eeprom_recovery.inc#L229) | [`si_eeprom_recovery.inc`](../src/si/si_eeprom_recovery.inc#L331)
 
 ## 65500–65599
 

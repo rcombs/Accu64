@@ -2553,6 +2553,7 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
 #include "si_posted_return.inc"
 #include "si_startup.inc"
 #include "si_eeprom_irq.inc"
+#include "si_eeprom_recovery.inc"
 #include "si_read_stream.inc"
 #include "si_read_dwell.inc"
 #include "si_repeat.inc"
