@@ -193,6 +193,8 @@ psr_reload1:
 psr_reload2:
     reload_pair 2
 
+#include "sp_return_lsu_followers_program.inc"
+
 /* The sham preserves producer destinations and stored data. Each store
    source can also be held independent while both moves still execute. */
 psr_alu:
