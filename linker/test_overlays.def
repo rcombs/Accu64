@@ -247,3 +247,5 @@ watch_masks accu_watch_mask_tests
 vi_port_mask accu_vi_port_mask_tests
 pi_busy_opcode accu_pi_busy_opcode_tests
 sp_collision accu_sp_collision_tests
+
+sp_rdram_product_return accu_sp_rdram_product_return_tests

@@ -2080,6 +2080,8 @@ ID | Test | Run | Registration
 4169 | ri.first-blank-observer | [`first_blank`](../src/rdram/ri_first_blank.c#L271) | [`ri_first_blank.c`](../src/rdram/ri_first_blank.c#L333)
 4170 | ri.vertical-strobe-collision | [`test`](../src/rdram/ri_vertical_strobe.c#L295) | [`ri_vertical_strobe.c`](../src/rdram/ri_vertical_strobe.c#L388)
 4171 | si.pif-register-read-turn | [`prx_test`](../src/memory/pif_register_read.inc#L217) | [`pif_register_read.inc`](../src/memory/pif_register_read.inc#L312)
+4172 | sp.product-return-cached-rdram (CPU clocks) | [`cached`](../src/sp/sp_rdram_product_return.c#L292) → [`scope`](../src/sp/sp_rdram_product_return.c#L247) | [`sp_rdram_product_return.c`](../src/sp/sp_rdram_product_return.c#L301)
+4173 | sp.product-return-uncached-rdram (CPU clocks) | [`uncached`](../src/sp/sp_rdram_product_return.c#L293) → [`scope`](../src/sp/sp_rdram_product_return.c#L247) | [`sp_rdram_product_return.c`](../src/sp/sp_rdram_product_return.c#L303)
 
 ## 65500–65599
 
