@@ -1424,6 +1424,38 @@ python3 -B tools/scope_mailbox.py select accu64.z64 ip7-scope.z64 2875 0
 python3 -B tools/check_ip7_cached_entry.py --check mailbox.bin
 ```
 
+### Straight-line Count/Compare interrupt redirect
+
+**#4174 IPV1** arms IP7 during ordinary cached execution. The worker
+finishes the CP0 writes before a bounded Count phase gate, then takes
+three Count samples at 3/5-CPU-clock spacing. The last sample is one
+slot before a 64-instruction register-counting runway. The opening half
+and Compare readback identify the exact match slot. Count runs freely
+through the entire visit, including the match.
+[VR4300 User's Manual §§6.3.3–6.3.7](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The first vector Count read is either the first instruction, the
+instruction after an independent integer increment, or the delay slot
+of a jump to another warmed line. Each form then takes two further
+reads three clocks apart. The ROM checks the stamp spacing and uses the
+decoded halves to compute elapsed CPU clocks. A control masks IP7 and
+branches to the same vector after all 64 runway instructions. It checks
+the ordinary branch and stamp spacing while requiring IP7 to be pending.
+
+The interrupt path requires the match-slot increment to retire, EPC to
+name the next instruction, and Cause to show IP7 with BD and ExcCode
+clear. The ROM grades six CPU clocks from the last retired instruction
+to the first vector instruction. Five issue slots lie between those
+instructions. The delayed forms add one slot to the first stamp, which
+the calculation removes. The fixture uses no external timer or reset.
+Default checks both Count halves over four match slots in all forms.
+Parameters 1 and 2 extend the sweep to eight slots in forward and
+reverse order.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 ip7-vector-scope.z64 4174 1
+```
+
 ### RI BANK sampling versus the raw VI interrupt
 
 **#2855 BSC1** compares the result of one `RI_REFRESH` load, one
