@@ -7163,3 +7163,50 @@ upper extension. The LWC1 verdict catches a missing FPR write or a
 clobbered GPR at all 24 LWC1 visits.
 
 [Exact ROM, raw data, host checks and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/scalar-register-word-consumers-d3bdb4d69613-scoped/README.md>)
+
+## PI CPU ROM read starting halfword
+
+PRL1 (#4167) extends the #1264 halfword-offset check with signed and
+unsigned byte and halfword reads and every LWL/LWR byte offset. The
+fixture reads the built-in DragonFS payload at KSEG1 `b006c6f0`,
+where the adjacent aligned words are `a615c4c2` and `5abbfb70`.
+Independent LW reads of both words bracket the sweep. Merge loads
+start from GPR `69c413a52b83d7e1` and the ROM checks all 64 result
+bits.
+
+For a byte or halfword load at offset 2 or 3, PI starts two bytes
+later while the CPU selects the original lane in the returned
+word. Thus byte offsets 0–3 select `a6 15 5a bb`. The halfword
+offsets select `a615` and `5abb`, with extension set by opcode.
+
+LWL also keeps A1. LWR uses the aligned first word at every offset.
+The distinction is visible in both the merge data and the drained
+cart-address register.
+
+| Offset | LWL result | PI_CART_ADDR relative to first word | LWR result | PI_CART_ADDR relative to first word |
+| ---: | --- | ---: | --- | ---: |
+| 0 | `ffffffffa615c4c2` | +4 | `69c413a52b83d7a6` | +4 |
+| 1 | `0000000015c4c2e1` | +4 | `69c413a52b83a615` | +4 |
+| 2 | `000000005abbd7e1` | +6 | `69c413a52ba615c4` | +4 |
+| 3 | `ffffffffbb83d7e1` | +6 | `ffffffffa615c4c2` | +4 |
+
+The sampler runs from a fixed hot RDRAM copy. Before every visit it
+seeds the idle PI cart-address register with an unrelated aligned
+ROM address. After one CPU ROM load it drains both PI busy bits
+before reading the cursor. The selected load is the sole ROM access
+in that bracket. The two orders use different markers. The cursor is the
+post-transfer readback and follows the selected start by four bytes.
+The fixture checks data, cursor and the idle aperture exactly and
+restores the prior PI addresses through the PI ownership helper.
+
+[VR4300 User's Manual, Chapter 16, load and merge semantics](https://hack64.net/docs/VR43XX.pdf#page=440)
+
+Both cold orders and both warm Default dispatches passed all 24
+visits. The warm dispatches took 49.728 and 24.911 ms and bracketed
+passing #1264 and #1265 controls. The same verdict rejects the
+aligned-start model for the six scalar +2/+3 cases and both LWL
+cases, the shifted-start model for both LWR cases, and stale cursor
+readback in every visit. Values at offsets 0 and 1 agree under
+both start models.
+
+[Original-console ROM, raw data and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/pi-read-start-lanes-6dbb2f430d2a-scoped/README.md>)
