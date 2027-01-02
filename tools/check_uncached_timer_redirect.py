@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode timer and hot synchronous redirect captures."""
+"""Decode timer and synchronous exception redirect captures."""
 import argparse
 import json
 from pathlib import Path
@@ -15,6 +15,8 @@ ROW = Struct(">37I")
 MASK = 0xffffffff
 SYNC_ARMS = ("straight-control", "branch-control", "first", "second", "slot",
             "straight-marked", "branch-marked")
+FAULT_ARMS = ("markers", *(f"{opcode}-{word}" for opcode in ("false-teq", "syscall", "true-teq")
+                           for word in ("slot", "word-0", "word-1")))
 
 
 def decode(raw):
@@ -25,9 +27,12 @@ def decode(raw):
      status, compare, restored_status, restored_compare, mi_before, mi_after, *sp) = HEADER.unpack_from(raw)
     sync = magic == b"HSR1" and ident in range(4190, 4195)
     timer = magic == b"TRD1" and ident in range(4181, 4186)
-    if (not (sync or timer) or version != 1 or profile not in (0, 1, 2)
+    fault = magic == b"RFS1" and ident in range(4201, 4204)
+    if (not (sync or timer or fault) or version != 1 or profile not in (0, 1, 2)
             or not 0 <= count <= expected or len(raw) != HEADER.size + count * ROW.size):
         raise ValueError("Invalid redirect header or packet length")
+    if fault and expected != len(FAULT_ARMS) * (18 if profile else 6):
+        raise ValueError("Invalid fault-stage visit count")
     if mailbox and (mailbox["id"], mailbox["parameter"]) != (ident, profile):
         raise ValueError("Mailbox selection disagrees with redirect capture")
     rows = []
@@ -38,13 +43,16 @@ def decode(raw):
                          bd=bool(w[23] & 0x80000000), status=w[24], retire=w[25:27], hit=w[27],
                          exit=w[28:31], final_work=w[31:33], final_status=w[33], final_cause=w[34],
                          ack_cause=w[35], done=w[36]))
-        if sync:
+        if sync or fault:
             cell = expected - 1 - i if profile == 2 else i
             arm, lead = divmod(cell // 6, 3 if profile else 1)
-            valid_arms = len(SYNC_ARMS) if ident == 4193 else 5
+            labels = FAULT_ARMS if fault else SYNC_ARMS
+            valid_arms = len(labels) if fault or ident == 4193 else 5
             if expected != valid_arms * (18 if profile else 6) or cell % 6 != w[0]:
                 raise ValueError("Invalid synchronous redirect visit order")
-            rows[-1].update(arm=SYNC_ARMS[arm], lead=lead, retired_mask=rows[-1].pop("retired"))
+            rows[-1].update(arm=labels[arm], lead=lead, retired_mask=rows[-1].pop("retired"))
+            if fault:
+                rows[-1].update(half=w[0] & 1, effective_phase=(w[0] + lead) % 3)
     return dict(id=ident, profile=profile, count=count, expected=expected, flags=flags, origin=origin,
                 source=source, target=target, status=status, compare=compare, restored_status=restored_status,
                 restored_compare=restored_compare, mi=(mi_before, mi_after), sp_before=sp[:4], sp_after=sp[4:],

@@ -1944,6 +1944,9 @@
     {"id": 4198, "name": "cpu.fetch.first-uncached-dram", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4199, "name": "si.joybus.idle-descriptors", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4200, "name": "cpu.irq.status-recognition", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4201, "name": "cpu.exception.redirect-hot-stage", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4202, "name": "cpu.exception.redirect-imem-stage", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4203, "name": "cpu.exception.redirect-uncached-rdram-stage", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

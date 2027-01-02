@@ -324,3 +324,5 @@ ACCU_TEST_TABLE(accu_uncached_timer_tests) = {
 #include "hot_sync_redirect.inc"
 
 #include "first_fetch_without_vector.inc"
+
+#include "redirect_fault_stage.inc"

@@ -2114,6 +2114,9 @@ ID | Test | Run | Registration
 ID | Test | Run | Registration
 ---:|---|---|---
 4200 | cpu.irq.status-recognition | [`test`](../src/cpu/status_irq_recognition.c#L229) | [`status_irq_recognition.c`](../src/cpu/status_irq_recognition.c#L291)
+4201 | cpu.exception.redirect-hot-stage | [`fault_hot`](../src/cpu/redirect_fault_stage.inc#L144) → [`fault_run`](../src/cpu/redirect_fault_stage.inc#L81) | [`redirect_fault_stage.inc`](../src/cpu/redirect_fault_stage.inc#L149)
+4202 | cpu.exception.redirect-imem-stage | [`fault_imem`](../src/cpu/redirect_fault_stage.inc#L145) → [`fault_run`](../src/cpu/redirect_fault_stage.inc#L81) | [`redirect_fault_stage.inc`](../src/cpu/redirect_fault_stage.inc#L151)
+4203 | cpu.exception.redirect-uncached-rdram-stage | [`fault_dram`](../src/cpu/redirect_fault_stage.inc#L146) → [`fault_run`](../src/cpu/redirect_fault_stage.inc#L81) | [`redirect_fault_stage.inc`](../src/cpu/redirect_fault_stage.inc#L153)
 
 ## 65500–65599
 
