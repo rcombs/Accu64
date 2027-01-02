@@ -1924,6 +1924,11 @@
     {"id": 4178, "name": "si.pif-ram-return-stamps", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4179, "name": "sp.short-return-dmem (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4180, "name": "sp.short-return-imem (CPU clocks)", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4181, "name": "cpu.ip7.redirect-hot-to-hot", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4182, "name": "cpu.ip7.redirect-hot-to-imem", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4183, "name": "cpu.ip7.redirect-imem-to-hot", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4184, "name": "cpu.ip7.redirect-imem-to-imem", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4185, "name": "cpu.ip7.redirect-uncached-dram-to-hot", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

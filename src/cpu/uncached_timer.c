@@ -70,23 +70,26 @@ _Static_assert(offsetof(struct live, origin) == UTR_ORIGIN && offsetof(struct li
                offsetof(struct packet, row) == 52 && sizeof(struct row) == 148 &&
                sizeof(struct packet) <= ACCU_probe_packet_BYTES, "UTR1 capture layout");
 
+static unsigned restore_timer(uint32_t status, uint32_t compare, uint32_t *restored_status, uint32_t *restored_compare)
+{
+    if (!saved.vector_installed)
+        return 0;
+    C0_WRITE_STATUS(status & ~STATUS_IM_IE);
+    accu_install_code(VECTOR, saved.vector, sizeof saved.vector);
+    C0_WRITE_COMPARE(compare);
+    __asm__ volatile("mtc0 %0,$14; mtc0 %1,$28; mtc0 %2,$29; nop; nop; nop"
+                     :: "r"(saved.epc), "r"(saved.taglo), "r"(saved.taghi) : "memory");
+    const bool vector_restored = !memcmp(VECTOR, saved.vector, sizeof saved.vector);
+    *restored_compare = C0_COMPARE();
+    C0_WRITE_STATUS(status);
+    *restored_status = C0_STATUS();
+    return vector_restored && *restored_compare == compare && *restored_status == status ? 0 : BAD_RESTORE;
+}
+
 static void cleanup(void)
 {
     struct packet *const p = &PACKET;
-    if (saved.vector_installed) {
-        C0_WRITE_STATUS(p->status & ~STATUS_IM_IE);
-        accu_install_code(VECTOR, saved.vector, sizeof saved.vector);
-        C0_WRITE_COMPARE(p->compare);
-        __asm__ volatile("mtc0 %0,$14; mtc0 %1,$28; mtc0 %2,$29; nop; nop; nop"
-                         :: "r"(saved.epc), "r"(saved.taglo), "r"(saved.taghi) : "memory");
-        if (memcmp(VECTOR, saved.vector, sizeof saved.vector))
-            p->flags |= BAD_RESTORE;
-        p->restored_compare = C0_COMPARE();
-        C0_WRITE_STATUS(p->status);
-        p->restored_status = C0_STATUS();
-        if (p->restored_compare != p->compare || p->restored_status != p->status)
-            p->flags |= BAD_RESTORE;
-    }
+    p->flags |= restore_timer(p->status, p->compare, &p->restored_status, &p->restored_compare);
     accu_probe_restore_sp_video();
     if (saved.sp_installed)
         for (unsigned i = 0; i < sizeof saved.sp / sizeof *saved.sp; ++i)
@@ -313,3 +316,5 @@ ACCU_TEST_TABLE(accu_uncached_timer_tests) = {
      .meta = &accu_meta_4177},
     {0},
 };
+
+#include "uncached_timer_redirect.inc"

@@ -2083,12 +2083,17 @@ ID | Test | Run | Registration
 4172 | sp.product-return-cached-rdram (CPU clocks) | [`cached`](../src/sp/sp_rdram_product_return.c#L292) → [`scope`](../src/sp/sp_rdram_product_return.c#L247) | [`sp_rdram_product_return.c`](../src/sp/sp_rdram_product_return.c#L301)
 4173 | sp.product-return-uncached-rdram (CPU clocks) | [`uncached`](../src/sp/sp_rdram_product_return.c#L293) → [`scope`](../src/sp/sp_rdram_product_return.c#L247) | [`sp_rdram_product_return.c`](../src/sp/sp_rdram_product_return.c#L303)
 4174 | cpu.ip7.vector-clock | [`test`](../src/cpu/irq_vector_clock.c#L168) | [`irq_vector_clock.c`](../src/cpu/irq_vector_clock.c#L222)
-4175 | cpu.ip7.retirement-sp | [`sp_stream`](../src/cpu/uncached_timer.c#L297) → [`run`](../src/cpu/uncached_timer.c#L205) | [`uncached_timer.c`](../src/cpu/uncached_timer.c#L308)
-4176 | cpu.ip7.retirement-cached | [`cached_stream`](../src/cpu/uncached_timer.c#L298) → [`run`](../src/cpu/uncached_timer.c#L205) | [`uncached_timer.c`](../src/cpu/uncached_timer.c#L310)
-4177 | cpu.ip7.retirement-uncached-rdram | [`rdram_stream`](../src/cpu/uncached_timer.c#L299) → [`run`](../src/cpu/uncached_timer.c#L205) | [`uncached_timer.c`](../src/cpu/uncached_timer.c#L312)
+4175 | cpu.ip7.retirement-sp | [`sp_stream`](../src/cpu/uncached_timer.c#L300) → [`run`](../src/cpu/uncached_timer.c#L208) | [`uncached_timer.c`](../src/cpu/uncached_timer.c#L311)
+4176 | cpu.ip7.retirement-cached | [`cached_stream`](../src/cpu/uncached_timer.c#L301) → [`run`](../src/cpu/uncached_timer.c#L208) | [`uncached_timer.c`](../src/cpu/uncached_timer.c#L313)
+4177 | cpu.ip7.retirement-uncached-rdram | [`rdram_stream`](../src/cpu/uncached_timer.c#L302) → [`run`](../src/cpu/uncached_timer.c#L208) | [`uncached_timer.c`](../src/cpu/uncached_timer.c#L315)
 4178 | si.pif-ram-return-stamps | [`pfst_test`](../src/memory/pif_return_stamp.inc#L254) | [`pif_return_stamp.inc`](../src/memory/pif_return_stamp.inc#L323)
 4179 | sp.short-return-dmem (CPU clocks) | [`dmem`](../src/sp/sp_short_return.c#L327) → [`scope`](../src/sp/sp_short_return.c#L264) | [`sp_short_return.c`](../src/sp/sp_short_return.c#L331)
 4180 | sp.short-return-imem (CPU clocks) | [`imem`](../src/sp/sp_short_return.c#L328) → [`scope`](../src/sp/sp_short_return.c#L264) | [`sp_short_return.c`](../src/sp/sp_short_return.c#L333)
+4181 | cpu.ip7.redirect-hot-to-hot | [`redirect_hot_hot`](../src/cpu/uncached_timer_redirect.inc#L346) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L235) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L353)
+4182 | cpu.ip7.redirect-hot-to-imem | [`redirect_hot_sp`](../src/cpu/uncached_timer_redirect.inc#L347) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L235) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L355)
+4183 | cpu.ip7.redirect-imem-to-hot | [`redirect_sp_hot`](../src/cpu/uncached_timer_redirect.inc#L348) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L235) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L357)
+4184 | cpu.ip7.redirect-imem-to-imem | [`redirect_sp_sp`](../src/cpu/uncached_timer_redirect.inc#L349) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L235) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L359)
+4185 | cpu.ip7.redirect-uncached-dram-to-hot | [`redirect_dram_hot`](../src/cpu/uncached_timer_redirect.inc#L350) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L235) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L361)
 
 ## 65500–65599
 
