@@ -1,0 +1,38 @@
+#ifndef ACCU64_RESET_WARM_DMA_LAYOUT_H
+#define ACCU64_RESET_WARM_DMA_LAYOUT_H
+
+#define RWD_FIRST 0xeb
+#define RWD_LAST 0xed
+#define RWD_CODE_BYTES 0x600
+#define RWD_MIDDLE 6144
+#define RWD_LATE 12288
+#define RWD_TIMEOUT 524288
+#define RWD_BUFFER (RIT_BANK_TRAIN_ADDRESS + 0x380)
+#define RWD_GUARD 0x5d4bca71
+
+#define RWD_GAP 0
+#define RWD_DRAM_OLD 4
+#define RWD_PRE 8
+#define RWD_OFFER 28
+#define RWD_OFFER_AFTER 40
+#define RWD_FIRST_PAIR 44
+#define RWD_LAST_PENDING 64
+#define RWD_EDGE 84
+#define RWD_LAST_PARTIAL 104
+#define RWD_COMPLETE 124
+#define RWD_ACK_SI 144
+#define RWD_ACK_MI 148
+#define RWD_DRAM_RESTORED 152
+#define RWD_GUARD_LEFT 156
+#define RWD_GUARD_RIGHT 160
+#define RWD_DONE 164
+#define RWD_RAM_OPEN 168
+#define RWD_RAM_CLOSE 180
+#define RWD_READY 192
+#define RWD_TRACE_BYTES 212
+
+#define RWD_OK 1
+#define RWD_BLOCKED 2
+#define RWD_TIMED_OUT 3
+
+#endif

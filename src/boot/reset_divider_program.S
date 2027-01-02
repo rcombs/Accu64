@@ -1,5 +1,6 @@
 #include "reset_timing_layout.h"
 #include "reset_divider_layout.h"
+#include "reset_warm_dma_layout.h"
 #include "../cpu/count_phase_gate.inc"
 
     .set noreorder
@@ -29,31 +30,35 @@
     mfc0    \last,$9
     .endm
 
-rvd_exception:
+    .macro rvd_exception_body visit
     /* The original handler has already stamped the vector, preserved
        Count and ErrorEPC, recorded the tags and disarmed WatchLo. */
     lui     $k0,RIT_EARLY_RECORD>>16
     lw      $k1,(RIT_EARLY_RECORD&0xffff)+8($k0)
     li      $k0,RIT_SP_WATCH_EPC
-    bne     $k1,$k0,.Lresume
+    bne     $k1,$k0,.Lresume\@
      lui    $k0,RIT_EARLY_RECORD>>16
     lw      $k1,(RIT_EARLY_RECORD&0xffff)+4($k0)
     lui     $k0,0x8000
     ori     $k0,$k0,0x7c
     and     $k1,$k1,$k0
     xori    $k1,$k1,0x5c
-    bnez    $k1,.Lresume
+    bnez    $k1,.Lresume\@
      nop
     rvd_regs sd
     li      $a0,RVD_EARLY
     lw      $a1,(RVD_ORDER&0xffff)($k0)
-    bal     rvd_visit
+    bal     \visit
      nop
     rvd_regs ld
     sync
-.Lresume:
+.Lresume\@:
     eret
      nop
+    .endm
+
+rvd_exception:
+    rvd_exception_body rvd_visit
 
     /* The pre-PRE-NMI visitor calls this same copied routine with
        the same non-command PIF RAM word. The returned data stays
@@ -219,3 +224,5 @@ rvd_end:
 rvd_jump:
     j       RVD_CODE
      nop
+
+#include "reset_warm_dma_program.inc"

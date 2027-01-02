@@ -13,8 +13,11 @@ try:
 except ImportError:
     from scope_mailbox import decode as decode_mailbox
 
-VECTOR_CASES = range(0xD8, 0xEB)
+VECTOR_CASES = range(0xD8, 0xEE)
 DIVIDER_CASES = range(0xDC, 0xEB)
+WARM_DMA_CASES = {0xEB: 0, 0xEC: 6144, 0xED: 12288}
+WARM_DMA_TRACE = Struct(">53I")
+WARM_DMA_TIMEOUT = 524288
 FIRST_READ_CASES = range(0xE0, 0xE6)
 FIRST_RESOURCE_CASES = {
     0xE6: (0xBFC007C0, 0), 0xE7: (0xBFC007BC, 0), 0xE8: (0xA4300004, 0),
@@ -203,6 +206,7 @@ def decode(raw):
             or len(raw) != PACKET.size + (VECTOR_SIZE + DIVIDER_SIZE * (profile in DIVIDER_CASES)
                                           + FIRST_READ_TAPS.size * (profile in FIRST_READ_CASES or profile in FIRST_RESOURCE_CASES)
                                           + FIRST_RESOURCE_SUFFIX.size * (profile in FIRST_RESOURCE_CASES)
+                                          + 2 * WARM_DMA_TRACE.size * (profile in WARM_DMA_CASES)
                                           if vector_case else CALL.size if call else SI.size if staged_si else
                                           REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
                                           PHASE.size if phase_case or pair_case else ENTRY.size if entry_case else
@@ -333,6 +337,8 @@ def decode(raw):
             phase_payload["first_read"] = decode_first_read(raw, vector, phase_payload["serial_divider"], profile)
         if profile in FIRST_RESOURCE_CASES:
             phase_payload["first_resource"] = decode_first_resource(raw, vector, phase_payload["serial_divider"], profile)
+        if profile in WARM_DMA_CASES:
+            phase_payload["warm_dma"] = decode_warm_dma(raw, vector)
     return dict(version=version, profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
                 watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
@@ -533,6 +539,60 @@ def decode_first_resource(raw, vector, divider, profile):
                 pre=trains[0], early=trains[1],
                 first=divider_first(divider["early"]["cuts"][0], vector, origin, restart),
                 following_ram=divider_first(divider["early"]["cuts"][1], vector, origin, restart))
+
+
+def dma_observation(words):
+    return dict(zip(("before", "si", "between", "mi", "after"), words, strict=True))
+
+
+def warm_dma_trace(raw, offset):
+    w = WARM_DMA_TRACE.unpack_from(raw, offset)
+    return dict(gap=w[0], dram_old=w[1], pre=dma_observation(w[2:7]),
+                offer=w[7:10], offer_after=w[10], first=dma_observation(w[11:16]),
+                last_pending=dma_observation(w[16:21]), edge=dma_observation(w[21:26]),
+                last_partial=dma_observation(w[26:31]), complete=dma_observation(w[31:36]),
+                ack_si=w[36], ack_mi=w[37], dram_restored=w[38],
+                guards=w[39:41], done=w[41], ram_open=w[42:45], ram_close=w[45:48],
+                ready=dma_observation(w[48:53]))
+
+
+def warm_dma_apertures(trace, origin):
+    first, pending, edge, partial, complete = (trace[k] for k in
+                                               ("first", "last_pending", "edge", "last_partial", "complete"))
+    busy_lo, busy_hi = (partial, complete) if edge["si"] & 3 else (pending, edge)
+    irq_lo, irq_hi = (pending, edge) if edge["mi"] & 2 else (partial, complete)
+    def bracket(lo, hi):
+        return (2 * elapsed(lo, origin), 2 * elapsed(hi, origin) + 1)
+    issue = [t + 9 for t in clock_choices(trace["offer"], origin)]
+    return dict(offer=issue, offer_window=(issue[0], 2 * elapsed(trace["offer_after"], origin) + 1),
+                busy_assertion=bracket(trace["offer"][2], first["between"]),
+                busy_clear=bracket(busy_lo["before"], busy_hi["between"]),
+                irq=bracket(irq_lo["between"], irq_hi["after"]),
+                next_ram_issue=[t + 9 for t in clock_choices(trace["ram_open"], origin)],
+                next_ram_close=clock_choices(trace["ram_close"], origin))
+
+
+def decode_warm_dma(raw, vector):
+    offset = PACKET.size + VECTOR_SIZE
+    pre = warm_dma_trace(raw, offset)
+    early = warm_dma_trace(raw, offset + WARM_DMA_TRACE.size)
+    report = dict(pre=pre, early=early)
+    if pre["done"] == 1:
+        report["settled"] = warm_dma_apertures(pre, pre["offer"][0])
+    if early["done"] == 1:
+        origin = early["offer"][0]
+        report["warm"] = warm_dma_apertures(early, origin)
+        watch_origin = vector["reset"]["vector"][0]
+        from_watch = warm_dma_apertures(early, watch_origin)
+        watch_halves = clock_choices(vector["reset"]["vector"], watch_origin)
+        report["from_watch"] = {key: sorted({clock - half for clock in clocks for half in watch_halves})
+                                for key, clocks in from_watch.items()}
+        origin = vector["reset"]["issue"][2]
+        restart = divider_restart(vector, origin)
+        if restart is not None:
+            absolute = warm_dma_apertures(early, origin)
+            report["from_restart"] = {key: [clock - restart for clock in clocks] for key, clocks in absolute.items()}
+    return report
 
 
 def decode_retrap(raw, first, first_ipl3):
@@ -1112,6 +1172,8 @@ def check(packet, nonce):
             check_vector(packet)
         if profile in DIVIDER_CASES:
             check_divider(packet)
+        if profile in WARM_DMA_CASES:
+            check_warm_dma(packet)
         if profile in ENTRY_CASES:
             check_entry(packet)
         if profile in RETRAP_CASES:
@@ -1182,7 +1244,7 @@ def check_vector(packet):
         raise ValueError("RIT1 local cold vector does not follow the primed vector")
     pc = reset["error_epc"]
     trap = packet["reset_watch"]["trap"]
-    hot = packet["profile"] not in FIRST_RESOURCE_CASES and packet["profile"] & 1
+    hot = packet["profile"] not in FIRST_RESOURCE_CASES and packet["profile"] not in WARM_DMA_CASES and packet["profile"] & 1
     if (not setup(reset, hot) or pc != packet["error_epc"]
             or pc & 3 or not packet["poll_pc"][0] <= pc < packet["poll_pc"][1]
             or not tag(reset["after"][0], 0x180) or not tag(reset["after"][1], 0x41c0)
@@ -1279,6 +1341,48 @@ def check_divider(packet):
             or elapsed(packet["ipl3"]["first"], early_last) >= budget
             or elapsed(early_start, epoch) >= 2 * budget):
         raise ValueError("RIT1 divider trace lies outside the original Count epoch")
+
+
+def check_warm_dma(packet):
+    report = packet["warm_dma"]
+    for trace, gap in ((report["pre"], 12288), (report["early"], WARM_DMA_CASES[packet["profile"]])):
+        pre, first, pending, edge, partial, complete = (trace[k] for k in
+            ("pre", "first", "last_pending", "edge", "last_partial", "complete"))
+        if (trace["done"] != 1 or pre["si"] & 0x100b or pre["mi"] & 2 or not first["si"] & 1
+                or trace["ready"]["si"] & 0x100b or trace["ready"]["mi"] & 2
+                or not pending["si"] & 3 or pending["mi"] & 2
+                or edge["si"] & 3 and not edge["mi"] & 2
+                or complete["si"] & 0x100b != 0x1000 or not complete["mi"] & 2):
+            raise ValueError("RIT1 warm RD64B did not make an independent busy/IRQ transition")
+        if (trace["guards"] != (0x5d4bca71, 0xa2b4358e) or trace["dram_restored"] != trace["dram_old"]
+                or trace["ack_si"] & 0x100b or trace["ack_mi"] & 2):
+            raise ValueError("RIT1 warm RD64B failed its destination or restoration guard")
+        offer = trace["offer"][0]
+        if any(not elapsed(p["between"], p["before"]) <= elapsed(p["after"], p["before"])
+                   or elapsed(p["after"], offer) >= WARM_DMA_TIMEOUT
+                   for p in (first, pending, edge, partial, complete)):
+            raise ValueError("RIT1 warm RD64B status reads lack valid Count brackets")
+        ready = trace["ready"]
+        if (trace["gap"] != gap or elapsed(ready["before"], pre["after"]) < gap
+                or elapsed(offer, pre["after"]) > gap + 256
+                or not elapsed(ready["between"], ready["before"]) <= elapsed(ready["after"], ready["before"])
+                or elapsed(ready["after"], pre["after"]) >= WARM_DMA_TIMEOUT
+                or elapsed(offer, ready["after"]) >= 256
+                or count_half(trace["offer"]) is None
+                or elapsed(trace["offer_after"], trace["offer"][2]) >= WARM_DMA_TIMEOUT
+                or elapsed(first["before"], trace["offer_after"]) >= WARM_DMA_TIMEOUT
+                or elapsed(edge["before"], pending["after"]) >= WARM_DMA_TIMEOUT
+                or elapsed(complete["before"], partial["after"]) >= WARM_DMA_TIMEOUT
+                or count_half(trace["ram_open"]) is None
+                or not 4096 <= elapsed(trace["ram_open"][0], complete["after"]) < 5120
+                or elapsed(trace["ram_close"][0], trace["ram_open"][2]) >= WARM_DMA_TIMEOUT
+                or not elapsed(trace["ram_close"][1], trace["ram_close"][0])
+                       <= elapsed(trace["ram_close"][2], trace["ram_close"][0]) < 4096):
+            raise ValueError("RIT1 warm RD64B misses the programmed aperture or subsequent RAM cut")
+    if (elapsed(packet["reset_watch"]["armed"], report["pre"]["ram_close"][2]) >= packet["budget"]
+            or elapsed(report["early"]["pre"]["before"], packet["vector_residency"]["reset"]["vector"][0]) >= packet["budget"]
+            or elapsed(packet["ipl3"]["first"], report["early"]["ram_close"][2]) >= packet["budget"]):
+        raise ValueError("RIT1 warm RD64B leaves the original reset Count epoch")
 
 
 def check_entry(packet):

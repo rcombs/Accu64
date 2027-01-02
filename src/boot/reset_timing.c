@@ -10,6 +10,7 @@
 #include "reset_timing_train.h"
 #include "reset_vector_layout.h"
 #include "reset_divider_layout.h"
+#include "reset_warm_dma_layout.h"
 #include "scope_mailbox.h"
 #include "scratch_code.h"
 #include "test_policy.h"
@@ -377,6 +378,39 @@ struct rvd_record {
     uint32_t pre_delay[3], target[2];
 };
 
+struct rwd_pair {
+    uint32_t before, si, between, mi, after;
+};
+
+struct rwd_trace {
+    uint32_t gap, dram_old;
+    struct rwd_pair pre;
+    uint32_t offer[3], offer_after;
+    struct rwd_pair first, last_pending, edge, last_partial, complete;
+    uint32_t ack_si, ack_mi, dram_restored, guard_left, guard_right, done;
+    struct rvd_cut ram;
+    struct rwd_pair ready;
+};
+
+struct rwd_record {
+    struct rvw_record vector;
+    struct rwd_trace pre, early;
+};
+
+_Static_assert(sizeof(struct rwd_trace) == RWD_TRACE_BYTES &&
+               offsetof(struct rwd_trace, pre) == RWD_PRE &&
+               offsetof(struct rwd_trace, offer) == RWD_OFFER &&
+               offsetof(struct rwd_trace, first) == RWD_FIRST_PAIR &&
+               offsetof(struct rwd_trace, complete) == RWD_COMPLETE &&
+               offsetof(struct rwd_trace, ram) == RWD_RAM_OPEN &&
+               offsetof(struct rwd_trace, ready) == RWD_READY &&
+               RVD_PRE + RWD_TRACE_BYTES <= RVD_EARLY &&
+               RVD_EARLY + RWD_TRACE_BYTES <= RWD_BUFFER - 4 &&
+               !(RWD_BUFFER & 63u) &&
+               RWD_BUFFER + 68 <= RIT_BANK_TRAIN_ADDRESS + RIT_BANK_TRAIN_STRIDE &&
+               RVD_CODE + RWD_CODE_BYTES <= RVD_SAVE - 0x20000000u,
+               "Disjoint warm SI code, observation records and private destination");
+
 _Static_assert(offsetof(struct rvd_trace, cut) == RVD_CUTS &&
                sizeof(struct rvd_cut) == RVD_CUT_BYTES &&
                RVD_PRE + sizeof(struct rvd_trace) <= RVD_EARLY &&
@@ -422,6 +456,7 @@ struct rit_packet {
         struct rit_timer_record timer_train;
         struct rvw_record vector;
         struct rvd_record divider;
+        struct rwd_record warm_dma;
     };
 };
 
@@ -1634,6 +1669,8 @@ static void rit_read_reset_watch(struct rit_packet *p)
         rvw_read_reset(p);
         if (rit_vector_divider(p->profile))
             rvd_read_reset(p);
+        else if (rit_warm_dma(p->profile))
+            rwd_read_reset(p);
         return;
     }
     if (progress && (early.progress_watchlo != progress->watchlo || !(p->flags & 3u) ||
@@ -1962,7 +1999,9 @@ static void reset_timing(struct accu_result *result)
     else
         accu_exact(result, p->failed, 0);
     size_t bytes = offsetof(struct rit_packet, call);
-    if (rit_first_resource(p->profile))
+    if (rit_warm_dma(p->profile))
+        bytes += sizeof p->warm_dma;
+    else if (rit_first_resource(p->profile))
         bytes += sizeof p->divider;
     else if (rit_first_read(p->profile))
         bytes += offsetof(struct rvd_record, pre_delay);
@@ -2018,6 +2057,7 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RVD_FIRST, RVD_LAST, 1, "Read-only PIF divider witness before PRE-NMI and at the first IPL1 Watch"},
     {RVF_FIRST, RVF_LAST, 1, "First warm PIF read with +0, +576 or +1152 CPU clocks, cold/hot vector pairs"},
     {RVQ_FIRST, RVQ_LAST, 1, "First warm RAM, ROM-address or MI read before recovery and RAM/ROM-address after"},
+    {RWD_FIRST, RWD_LAST, 1, "First warm SI RD64B at early, intermediate and late issue times"},
     {RIT_ENTRY_FIRST, RIT_ENTRY_DPC, 1, "Live Reset Count and rearmed SP_STATUS, SP DMA busy and DPC reads"},
     {RIT_PAIR_UNINTERRUPTED, RIT_PAIR_TAIL, 1, "PIF write pair through relocation, command dwell and tail control"},
     {RIT_CADENCE_TIGHT, RIT_CADENCE_DELAY, 1, "Pre-exchange PIF LW cadence, annulled control and middle offer phase"},
