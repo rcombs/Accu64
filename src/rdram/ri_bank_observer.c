@@ -1,4 +1,5 @@
 #include "ri_bank_observer_layout.h"
+#include "ri_bank_train.h"
 
 #include "accu64.h"
 #include "cpu/count_phase.h"
@@ -84,38 +85,6 @@ _Static_assert(offsetof(struct trace, post) == RBO_POST &&
                    <= ACCU_probe_packet_BYTES &&
                sizeof(struct packet) + RAM_CUTS * DIRECTIONS * PHASES * 2 * sizeof(struct row)
                    <= ACCU_probe_packet_BYTES, "RBO1 worker and packet placement");
-
-/* For each epoch, all L[i] <= epoch + slot[i]*period <= U[i]
- * must hold for one period. Comparing every lower and upper line
- * eliminates the epoch without rounding the feasible period. */
-struct fraction { int32_t n, d; };
-struct period_fit { struct fraction lo, hi; };
-struct observation { int32_t slot, lo, hi; };
-
-static bool less(struct fraction a, struct fraction b)
-{
-    return (int64_t)a.n * b.d < (int64_t)b.n * a.d;
-}
-
-static bool fit(struct period_fit *p, const struct observation *o, unsigned count)
-{
-    for (unsigned i = 0; i < count; ++i) {
-        if (o[i].lo > o[i].hi)
-            return false;
-        for (unsigned j = i + 1; j < count; ++j) {
-            const int32_t slots = o[j].slot - o[i].slot;
-            if (slots <= 0)
-                return false;
-            const struct fraction lo = {o[j].lo - o[i].hi, slots};
-            const struct fraction hi = {o[j].hi - o[i].lo, slots};
-            if (less(p->lo, lo))
-                p->lo = lo;
-            if (less(hi, p->hi))
-                p->hi = hi;
-        }
-    }
-    return !less(p->hi, p->lo);
-}
 
 static struct observation sample(struct read r, int32_t slot, uint32_t base)
 {

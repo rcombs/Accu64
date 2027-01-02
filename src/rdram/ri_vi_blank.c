@@ -5,6 +5,7 @@
 #include "refresh.h"
 #include "refresh_hw.h"
 #include "ri_vi_blank_layout.h"
+#include "ri_vi_blank_setup.h"
 #include "scratch_code.h"
 #include "test_policy.h"
 
@@ -17,8 +18,7 @@ enum {
     ENABLE_EARLY = 4 * RVB_PERIOD + 540, ENABLE_LATE = 4 * RVB_PERIOD + 2340,
     BAD_SETUP = 1, BAD_TRACE = 2, BAD_SAMPLE = 4, BAD_GATE = 8, BAD_READBACK = 16,
     BAD_CADENCE = 32,
-    V_EMPTY = 0x03ff0000, H_SYNC = 3093, V_SYNC = 525,
-    LEAP = H_SYNC << 16 | H_SYNC, LONG_LEAP = (H_SYNC + 128) << 16 | (H_SYNC + 128),
+    LONG_LEAP = (RVB_H_SYNC + 128) << 16 | (RVB_H_SYNC + 128),
 };
 
 struct bracket { uint32_t kind, value, lo, hi; };
@@ -91,7 +91,7 @@ static uint32_t grade(const volatile struct visit *v, uint32_t initial)
             if ((bank ^ b.value) != BANK)
                 errors |= BAD_SAMPLE;
             bank = b.value;
-            if (v->leap == LEAP && prior.kind) {
+            if (v->leap == RVB_LEAP && prior.kind) {
                 if (!v->blank_control && enables && !after) {
                     if ((int32_t)(b.lo - resumed.hi) > 128 || (int32_t)(b.hi - resumed.lo) < 0)
                         errors |= BAD_CADENCE;
@@ -183,19 +183,9 @@ static void ri_vi_blank(struct accu_result *result)
     p->initial_ri = refresh_read(0xa4700010);
 
     volatile uint32_t *const vi = (void *)0xa4400000u;
-    vi[0] = 0;
-    vi[1] = 0;
-    vi[2] = 320;
-    vi[3] = 1023;
-    vi[5] = 0x03e52239;
-    vi[6] = V_SYNC;
-    vi[7] = H_SYNC;
-    vi[8] = LEAP;
-    vi[11] = 0x000e0204;
-    vi[12] = 512;
-    vi[13] = 1024;
+    rvb_configure_video(vi);
 
-    if (!(p->initial_ri & ENABLE) || !accu_vi_start_scanout(RVB_ACTIVE, 0, V_EMPTY)) {
+    if (!(p->initial_ri & ENABLE) || !accu_vi_start_scanout(RVB_ACTIVE, 0, RVB_V_EMPTY)) {
         p->errors = BAD_SETUP;
         goto finished;
     }
@@ -208,24 +198,24 @@ static void ri_vi_blank(struct accu_result *result)
 
     accu_install_code(CODE, rvb_sampler, RVB_CODE_BYTES);
     for (unsigned i = 0; i < ARRAY_COUNT(phases); ++i)
-        visit(p, phases[i], LEAP);
+        visit(p, phases[i], RVB_LEAP);
     if (profile) {
         for (unsigned i = 0; i < ARRAY_COUNT(phases); ++i)
-            visit(p, phases[ARRAY_COUNT(phases) - 1 - i], LEAP);
+            visit(p, phases[ARRAY_COUNT(phases) - 1 - i], RVB_LEAP);
         for (unsigned i = 0; i < ARRAY_COUNT(edges); ++i)
-            visit(p, edges[i], LEAP);
+            visit(p, edges[i], RVB_LEAP);
         refresh_write(0xa4400020, LONG_LEAP);
 
         for (unsigned i = ARRAY_COUNT(edges) - WRAP_VISITS; i < ARRAY_COUNT(edges); ++i)
             visit(p, edges[i], LONG_LEAP);
         if (vi[8] != LONG_LEAP)
             p->errors |= BAD_READBACK;
-        refresh_write(0xa4400020, LEAP);
+        refresh_write(0xa4400020, RVB_LEAP);
     }
     if (p->control != RVB_ACTIVE || vi[0] != p->control || p->h_start || vi[9] ||
-            p->v_start != V_EMPTY || vi[10] != p->v_start ||
-            p->h_sync != H_SYNC || vi[7] != p->h_sync || p->v_sync != V_SYNC || vi[6] != p->v_sync ||
-            p->leap != LEAP || vi[8] != p->leap || accu_refresh_devices_busy())
+            p->v_start != RVB_V_EMPTY || vi[10] != p->v_start ||
+            p->h_sync != RVB_H_SYNC || vi[7] != p->h_sync || p->v_sync != RVB_V_SYNC || vi[6] != p->v_sync ||
+            p->leap != RVB_LEAP || vi[8] != p->leap || accu_refresh_devices_busy())
         p->errors |= BAD_READBACK;
 finished:
     p->final_ri = refresh_read(0xa4700010);

@@ -1658,7 +1658,7 @@ ID | Test | Run | Registration
 2490 | rsp.dma-read-cause-grid (Count) | [`sp_word_cause_grid`](../src/sp/sp_word_cause_grid.inc#L218) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L379)
 2491 | rdp.first-command-rewrite-freeze (Count) | [`test`](../src/rdp/rdp_first_command_rewrite.c#L311) | [`rdp_first_command_rewrite.c`](../src/rdp/rdp_first_command_rewrite.c#L368)
 2492 | rdp.posted-command-first-read (Count) | [`ordered_read_drain`](../src/rdp/rdp_ordered_read_drain.inc#L168) | [`rdp_first_command_rewrite.c`](../src/rdp/rdp_first_command_rewrite.c#L370)
-2493 | ri.bank-phase-through-vi-blank | [`ri_vi_blank`](../src/rdram/ri_vi_blank.c#L159) | [`ri_vi_blank.c`](../src/rdram/ri_vi_blank.c#L245)
+2493 | ri.bank-phase-through-vi-blank | [`ri_vi_blank`](../src/rdram/ri_vi_blank.c#L159) | [`ri_vi_blank.c`](../src/rdram/ri_vi_blank.c#L235)
 2494 | rsp.dma-read-bank-service (Count) | [`sp_word_bank_service`](../src/sp/sp_word_bank_service.inc#L164) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L381)
 2495 | rsp.dma-address-bank-publication | [`sp_address_bank_publication`](../src/sp/sp_1508_bank_publication.inc#L169) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L383)
 2496 | rsp.dma-address-marker-cause (Count) | [`sp_address_marker_cause_phase`](../src/sp/sp_address_marker_cause_phase.inc#L109) | [`sp_bank_eligibility.c`](../src/sp/sp_bank_eligibility.c#L385)
@@ -1920,7 +1920,7 @@ ID | Test | Run | Registration
 4004 | ri.missed-bank-ram-effect (CPU clocks) | [`rmb_test`](../src/rdram/ri_missed_bank.inc#L271) | [`ri_missed_bank.inc`](../src/rdram/ri_missed_bank.inc#L408)
 4005 | cpu.load.resident-to-bridge-interlock (CPU clocks) | [`resident_bridge`](../src/cpu/resident_bridge.c#L301) | [`resident_bridge.c`](../src/cpu/resident_bridge.c#L378)
 4006 | vi.reenable-followup-cache-conflict (CPU clocks) | [`test`](../src/vi/vi_reenable_conflict.c#L405) | [`vi_reenable_conflict.c`](../src/vi/vi_reenable_conflict.c#L463)
-4007 | ri.bank-observer-inhibition | [`measure`](../src/rdram/ri_bank_observer.c#L304) | [`ri_bank_observer.c`](../src/rdram/ri_bank_observer.c#L389)
+4007 | ri.bank-observer-inhibition | [`measure`](../src/rdram/ri_bank_observer.c#L273) | [`ri_bank_observer.c`](../src/rdram/ri_bank_observer.c#L358)
 4008 | sp.narrow-loads | [`test`](../src/sp/sp_narrow_loads.c#L285) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L420)
 4010 | si.pif-posted-store-turn | [`pws_default`](../src/memory/pif_sp_store.inc#L781) → [`pws_run`](../src/memory/pif_sp_store.inc#L680) | [`pif_sp_store.inc`](../src/memory/pif_sp_store.inc#L793)
 4011 | sp.absent-load-refresh-pause | [`test`](../src/sp/absent_load_pause.c#L192) | [`absent_load_pause.c`](../src/sp/absent_load_pause.c#L248)
@@ -2077,6 +2077,7 @@ ID | Test | Run | Registration
 4166 | rcp.word-consumers (CPU clocks) | [`test`](../src/sp/sp_word_consumers.c#L190) | [`sp_word_consumers.c`](../src/sp/sp_word_consumers.c#L263)
 4167 | pi.rom-read-start-lanes | [`prl_test`](../src/pi/cart_read_lanes.inc#L169) | [`pi.c`](../src/pi/pi.c#L562)
 4168 | si.eeprom-status-reply-recovery (Count) | [`epr_scope`](../src/si/si_eeprom_recovery.inc#L229) | [`si_eeprom_recovery.inc`](../src/si/si_eeprom_recovery.inc#L331)
+4169 | ri.first-blank-observer | [`first_blank`](../src/rdram/ri_first_blank.c#L271) | [`ri_first_blank.c`](../src/rdram/ri_first_blank.c#L333)
 
 ## 65500–65599
 

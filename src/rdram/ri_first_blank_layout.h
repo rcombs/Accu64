@@ -1,0 +1,34 @@
+#ifndef ACCU64_RI_FIRST_BLANK_LAYOUT_H
+#define ACCU64_RI_FIRST_BLANK_LAYOUT_H
+
+#define RFP_CODE_BYTES 0xc00
+#define RFP_PERIOD 2979
+#define RFP_STACK 0x300
+#define RFP_PRE 0
+#define RFP_POST 72
+#define RFP_BEFORE 120
+#define RFP_AFTER 132
+#define RFP_MID 144
+#define RFP_BLANK 156
+#define RFP_BEAM 168
+#define RFP_BEAM_AFTER 180
+#define RFP_PREFIX 192
+#define RFP_BRIDGE 216
+#define RFP_SHOTS 252
+#define RFP_STAMPS 288
+#define RFP_TARGET 312
+#define RFP_GATE 316
+#define RFP_COMPLETE 320
+#define RFP_MODE 324
+#define RFP_CONTROL 328
+#define RFP_CUT 332
+#define RFP_BANK 336
+#define RFP_ORIGIN 340
+#define RFP_WITH_PREFIX 344
+#define RFP_ARM 348
+#define RFP_STOPPED 4
+#define RFP_EARLY_LEAD 2250
+#define RFP_LATE_LEAD 520
+#define RFP_FAR 96
+
+#endif
