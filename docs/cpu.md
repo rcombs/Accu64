@@ -1621,6 +1621,51 @@ python3 -B tools/scope_mailbox.py select accu64.z64 hot-exception.z64 4193 1
 python3 -B tools/check_uncached_timer_redirect.py hot-exception.bin --check
 ```
 
+### Count stamps after a hot jump
+
+**FRT1** (#4195–4198) uses the TRF1 opening gate and register jump into
+hot RDRAM, halted SP IMEM, halted SP DMEM and refresh-paused uncached
+RDRAM. Each visit runs four destination words before jumping back to
+warmed code. The control body contains four NOPs. Single-tap bodies
+replace one word with `MFC0 Count`, using a separate destination
+register for each slot. Compare is set beyond the closing sample and
+the ROM checks that the vector was never entered.
+
+The guarded DPC origin and opening Count triplet identify both the
+effective RCP phase and the Count half. Visits with the same phase and
+prefix run in opposite Count halves. Adding their Count deltas resolves
+the CPU clock of each tap. The ROM grades each raw Count delta against
+its own half and checks the hot closing stamp, prefix and unused
+destination registers on every visit.
+
+These are CPU clocks from the opening with the zero-, one- or two-word
+hot prefix removed. The columns give the first Count stamp, the spacing
+between adjacent slots and the hot closing stamp. Effective phase is
+the opening phase plus the number of leading words, modulo three.
+
+| Destination | Word 0 by phase | Slot spacing | Close by phase |
+| --- | --- | ---: | --- |
+| Hot RDRAM | 13 / 13 / 13 | 1 | 19 / 19 / 19 |
+| SP IMEM and DMEM | 98 / 100 / 99 | 30 | 191 / 193 / 192 |
+| Uncached RDRAM | 111 / 110 / 109 | 33 | 213 / 212 / 211 |
+
+Single and spaced dual taps preserve the NOP closing time. The direct
+branch to the same hot destination also reproduces the register-jump
+stamps. The first-to-second Count interval equals the later intervals
+in every phase. The SP first-word stamp occurs more than one 30-clock
+service period after TRF1's first syscall vector stamp, so this local
+Count observation leaves the earlier first-return transient unresolved.
+
+Default runs the NOP and four single-tap bodies in both Count halves
+for each effective phase. Parameters 1 and 2 cross all three prefixes
+with every phase. They add taps in slots 0 and 2, taps in slots 1 and 3,
+and the hot direct-branch control. Parameter 2 reverses the order and
+uses a later BANK age.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 first-fetch-imem.z64 4196 1
+```
+
 ### RI BANK sampling versus the raw VI interrupt
 
 **#2855 BSC1** compares the result of one `RI_REFRESH` load, one
