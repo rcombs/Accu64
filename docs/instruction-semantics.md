@@ -562,11 +562,26 @@ Raw incoming Cause, including external pending interrupt bits, remains
 diagnostic. The no-fault control checks retention relative to its own
 opening sample.
 
-Default and selectors `01` and `02` run all 96 visits. Selector `02`
-reverses the complete order. This check is independent of #2683's
-PI interrupt timing. The [VR4300 User's Manual §§6.3.6–7 and 6.4.10–12](https://hack64.net/docs/VR43XX.pdf#page=171)
-defines the frame and software pending bits. The CE actions outside
-a coprocessor-unusable frame are measured silicon behavior.
+All profiles retain the original 96 synchronous visits. The timer
+extension seeds CE with the same first fault, then crosses integer
+and enabled COP1 runways at the same hot PCs, with both orders of an
+alternating sequence. A masked control lets
+IP7 pend without delivery. The active arms either admit an already
+pending IP7 or let Compare match inside the runway. The vector takes
+Cause before ACK and records EPC, BD, Status and the last register
+marker. A second Cause sample after ERET checks what survived return.
+The ROM checks retention before delivery, then grades CE from the last
+retired word on the straight-line runway. The alternating visits put
+different opcodes at EPC and at that predecessor. Count triplets preserve
+the realized opening and entry for timing diagnosis.
+
+Default and compact selector `03` run 24 timer visits. Selectors `01`
+and `02` run 64, including five live Compare offsets and both masked
+controls for each seed and runway. Selector `02` reverses both visit
+orders. The manual defines the Count and Compare registers, exception
+frame, and IP7 delivery and acknowledgment. CE outside a
+coprocessor-unusable frame is measured silicon behavior.
+[VR4300 User's Manual §§6.3.3–7, 6.4.12 and 6.4.18](https://hack64.net/docs/VR43XX.pdf#page=164)
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 cause-ce.z64 4083 01

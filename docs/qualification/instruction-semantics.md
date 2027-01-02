@@ -197,3 +197,28 @@ instruction. The test leaves their boot or pre-test origin open.
 
 The scope archive is indexed by
 `cause-ce-return-lifetime-3240d1573178-scoped`.
+
+### Timer interrupt CE attribution
+
+The same COP1 and COP2 faults seed CE1 and CE2 before the timer test.
+The guest reads Cause before delivery, after vector entry, after the
+Compare ACK under EXL and after ERET. Both seeds persist in the masked
+controls. Once admitted, IP7 records CE0 after an integer instruction
+and CE1 after an enabled MFC1. In both alternating orders, the recorded
+CE follows the word immediately before EPC. The captured register marker
+agrees with that retired prefix. The observation concerns straight-line
+timer entry with these opcodes. It leaves other interrupt sources and
+branch delay slots open.
+
+The original #4186–4189 frames provide an independent prior comparison.
+The console and ares a101 recorded CE0 on all 882 timer entries. Mupen
+m101 recorded CE1 on that same set. Those scopes do not score CE. The
+new in-ROM checks score CE independently of the Count aperture.
+
+The final ROM passed all 64 timer visits in each reciprocal profile
+and all 24 Default timer visits on two independent direct SC64 boots.
+The Default USB dispatch completed in 47.505 ms. Each expanded profile
+observed both Count halves and 19–29 CPU clocks from opening to the
+vector Count tap. The C replay rejects CE from the opcode at EPC in
+24 active mixed visits in each expanded profile and eight in Default.
+[Raw packets and scorer replays](</Volumes/TAS-Mini External/Accu64Validation/runs/interrupt-ce-attribution-3c11e8da6963-scoped/README.md>)
