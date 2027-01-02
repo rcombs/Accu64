@@ -2516,6 +2516,38 @@ reply exercises the independent recovery check.
 [Fixture](../boot.md#first-warm-pif-read-delay) ·
 [Scoped receipts, raw clocks and exact ROMs](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-warm-first-read-grid-1150f23bfcb5-scoped/README.md>)
 
+### First warm PIF return by address
+
+On the final early direct SC64 visits, RAM issues at +5,555 CPU
+clocks from inferred restart and closes at +24,864. The
+ROM-address read takes 358 clocks and MI_VERSION takes 14.
+Each is followed by the first RAM read in its visit. Those two
+RAM offers occur 366 clocks apart and both close at +24,864.
+The early RAM-first case extends the measured recovery floor
+more than 16,000 clocks earlier than the zero-delay arm of the
+earlier scope.
+
+At the late openings the RAM and ROM-address services take
+2,000 and 355 clocks, close to their settled references. The
+comparison rules out a recovery hold
+shared by the CPU or both PIF address paths before the RAM edge.
+It leaves RAM-selective SI admission and PIF-side RAM availability
+or firmware work indistinguishable. The ROM-address observation
+measures a transaction to that address.
+
+The first provisional late-RAM scope found a settled close one
+clock off the other samples. The subsequent quiet opening moved
+by 27 Count, while every warm close matched the inferred restart
+grid. The scope retains those phase fits as observations and uses
+the clean restart to check ordering against the recovery edge.
+The preserved packet passes replay under that check. Earlier
+whole-period RAM returns and a RAM-style hold on the ROM-address
+or MI response still fail the resource check when independently
+anchored.
+
+[Fixture](../boot.md#first-warm-pif-return-by-address) ·
+[Scoped receipts and exact ROMs](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-warm-first-read-resource-a846303706d9-scoped/README.md>)
+
 ### Reset entry and rearmed early MMIO
 
 The reciprocal direct-SC64 runs of #4057 `0x90`–`0x93` recovered

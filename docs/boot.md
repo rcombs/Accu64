@@ -1969,6 +1969,39 @@ reference.
 [VR4300 Count register, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
 [Console qualification](qualification/boot.md#first-warm-pif-read-delay)
 
+##### First warm PIF return by address
+
+Selectors `0xe6`–`0xea` keep the invalidated Watch vector and use
+one fixed cached LW and dependent consumer. The first target is the
+non-command PIF RAM word, the ordinary boot ROM address next to RAM,
+or MI_VERSION. The ROM-address read discards its value. Only the
+read address and CPU-visible timing enter the packet.
+
+The three earliest visits start the first read after warming and the
+SI/MI preflight. The last pair waits 8,768 Count and compares RAM and
+the ROM-address path near the earlier twelve-period arm. Both the
+pre-reset reference and the warm visit restore the RAM address after
+the first close. The next RAM read follows a 4,096-Count wait. The
+remaining reads use the original 8,192-Count wait and six-phase gate.
+Every visit retains the first opening and dependent close, the gap
+to the next RAM read, raw SI and MI, and the independent RAM grid.
+
+The same-ROM pre-reset reference measures the selected address in
+settled conditions. ErrorEPC and the wait triplet anchor the elapsed
+reset timing when the CPU interrupted the straight-line runway.
+The Watch brackets remain available for other restart positions.
+The ROM checks both target stamps, both opening runways, the
+relative issue phases and the SI/MI guards. With a clean restart,
+the first RAM read must close after the opportunity preceding the
+measured +24,864-clock release. A ROM-address or MI read offered
+at least eight periods ahead must be able to close before the
+release. The decoder retains the measured RAM grid candidates
+independently of these checks.
+
+[VR4300 Count register, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Post-boot PIF ROM read service](memory-map.md#pif-boot-rom-read-timing-after-startup) ·
+[Console qualification](qualification/boot.md#first-warm-pif-return-by-address)
+
 ### Reset entry and early IPL1 MMIO
 
 #4057 selectors `0x90`–`0x93` keep the original Count loop at
