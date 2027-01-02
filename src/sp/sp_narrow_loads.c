@@ -269,6 +269,7 @@ static void grade(bool reverse)
 #include "sp_imem_store_stream.inc"
 #include "sp_consumer_spacing.inc"
 #include "sp_store_phase.inc"
+#include "sp_consumer_endpoint.inc"
 #include "sp_read_pairs.inc"
 #include "sp_redirect_store.inc"
 #include "sp_prebranch_window.inc"
@@ -431,5 +432,8 @@ ACCU_TEST_TABLE(accu_sp_narrow_load_tests) = {
     {RSL_RUNNING_ID, "sp.resident-local-turn-running (CPU clocks)", rsl_running,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY,
      .meta = &accu_meta_4150},
+    {CEP_ID, "sp.imem-consumer-endpoint (CPU clocks)", cep_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY,
+     .meta = &accu_meta_4152},
     {0},
 };

@@ -1889,6 +1889,7 @@
     {"id": 4149, "name": "sp.resident-local-turn-halted (CPU clocks)", "flags": 16401, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4150, "name": "sp.resident-local-turn-running (CPU clocks)", "flags": 16401, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4151, "name": "sp.prebranch-fetch-window (CPU clocks)", "flags": 16401, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4152, "name": "sp.imem-consumer-endpoint (CPU clocks)", "flags": 16401, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }
