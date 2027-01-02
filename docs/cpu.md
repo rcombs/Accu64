@@ -1540,6 +1540,45 @@ python3 -B tools/scope_mailbox.py select accu64.z64 timer-redirect.z64 4182 1
 python3 -B tools/check_uncached_timer_redirect.py timer-redirect.bin --check
 ```
 
+### First destination timing after a hot register jump
+
+**TRF1** uses TRD1's Count gate, marked stream and warmed exception
+vector. Tests #4186–4189 jump from hot RDRAM to hot RDRAM, halted
+IMEM, halted DMEM and refresh-paused uncached RDRAM, respectively.
+Entry moves back by zero, one or two warmed instructions. Those
+instructions toggle separate bits and leave the original body,
+JR, delay slot, destination addresses and markers in place.
+
+The timer visits bracket the JR, the first replacement of the BD
+frame by a destination EPC, and the first destination retirement.
+The guard retains the launch and entry Count triplets, EPC, BD, both
+marker registers, Compare and the return stamp. Masked visits grade
+the uninterrupted duration and pending IP7. Two other visits put a
+syscall at the first or second destination word with IP7 masked
+and Compare beyond the measured interval. The ROM checks the
+syscall's EPC, marker prefix and exact vector entry time.
+
+After subtracting the hot prefix, the hot syscall entries are 17
+and 18 CPU clocks from the opening. Both SP banks measure 45/74,
+46/76 and 45/75 across the three effective phases. In the first
+phase the two synchronous observations are 29 clocks apart.
+Extrapolating backward by the steady 30-clock SP period from the
+second observation predicts 44, one clock earlier than both the
+first syscall and the corresponding timer vector. Each added hot
+instruction rotates the effective phase by one. Uncached RDRAM
+measures 50/84, 50/83 and 49/82 under the refresh pause. These are
+CPU-visible vector timestamps.
+
+Default visits the transition brackets and runs masked and syscall
+controls with zero extra markers. The uncached RDRAM Default limits
+its timer coverage to the delay-slot cutoff. Parameters 1 and 2
+expand the local brackets and the controls to all three prefix
+lengths, at two BANK ages and in opposite orders.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 timer-first-redirect.z64 4187 1
+```
+
 ### RI BANK sampling versus the raw VI interrupt
 
 **#2855 BSC1** compares the result of one `RI_REFRESH` load, one
