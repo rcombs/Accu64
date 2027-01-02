@@ -2623,6 +2623,40 @@ fetches. The ROM grades the warm, generation and Watch checks.
 [Fixture](../boot.md#reset-entry-and-early-ipl1-mmio) ·
 [Exact ROMs, physical packets and signed native comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/reset-entry-count-bracket-7019498935d0-scoped/README.md>)
 
+### Warm SI RD64B after the first Watch
+
+Three independent direct SC64 cold boots ran #4057
+`0xeb`–`0xed` with a settled RD64B before each attended Reset.
+All visits restored SI_DRAM_ADDR, acknowledged SI, preserved
+the destination guards and recovered through stock warm IPL3.
+Each had a clean inferred restart.
+
+| Selector | CPU issue from restart | BUSY clear from restart | MI.SI from restart | Next PIF RAM close from restart |
+| --- | ---: | ---: | ---: | ---: |
+| `0xeb` | 6,480 | 36,166…36,397 | 36,138…36,205 | 47,136 |
+| `0xec` | 18,724 | 36,167…36,398 | 36,139…36,206 | 47,136 |
+| `0xed` | 30,948 | 44,212…44,287 | 44,236…44,299 | 55,200 |
+
+SI DMA_BUSY was visible in the first sample for both early
+offers. The 12,244-clock issue difference moved the IRQ bracket
+by one clock, and the following RAM closes matched. The late
+warm offer reached MI.SI in 13,288…13,351 clocks. Subtracting
+that interval from each early completion gives a shared
+effective start of +22,788…22,917 clocks. This includes the
+proposed +22,848 clocks. The observations locate a delay in
+service after the command is visibly busy. They leave the
+first RDRAM beat and the internal release and overlap stages
+unresolved. The BUSY-clear and IRQ brackets overlap.
+
+The ROM grades the idle preflight, offer aperture, BUSY and IRQ
+witnesses, and SI recovery. C replay rejects a missing BUSY,
+an inherited IRQ, a wrong offer aperture, an overwritten
+guard and incomplete cleanup. The measured service durations
+remain observations.
+
+[Fixture](../boot.md#warm-si-rd64b-after-the-first-watch) ·
+[Scoped qualification and raw packets](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-first-ram-warm-ec1185ec7308-scoped/README.md>)
+
 ### IPL1 SP_STATUS same-read phase sweep
 
 The eight reciprocal #4057 selectors `0xd0`–`0xd7` use independent

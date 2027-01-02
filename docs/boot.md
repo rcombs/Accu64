@@ -2115,6 +2115,35 @@ uncached and downstream intervals remain observational.
 families. Each run uses a selected ROM and one attended physical Reset.
 [Console qualification](qualification/boot.md#ipl1-sp_status-same-read-phase-sweep)
 
+#### Warm SI RD64B after the first Watch
+
+Selectors `0xeb`–`0xed` offer an ordinary 64-byte PIF RAM
+read DMA at the earliest warmed opening or after a programmed
+wait of 6,144 or 12,288 Count. Each boot has a settled pre-reset
+reference with the same worker and private RDRAM destination.
+The first Watch, verified checkpoint and ErrorEPC supply the
+usual timing references before the warm visit starts.
+
+The packet keeps the offer triplet and posted-write drain,
+raw SI_STATUS and MI.SI transitions, and the next ordinary
+PIF RAM return after SI cleanup. Poll brackets preserve the
+interval between the latest pending and first terminal samples.
+The worker checks idle SI before the offer, acknowledges its
+own interrupt, restores SI_DRAM_ADDR and clears the destination
+without reading the payload. The two destination guards check
+for a write outside the transfer area.
+
+The guest grades the offer aperture, BUSY-to-completion
+transition, ACK and restoration. The decoder calculates
+elapsed service from the actual offer, and projects the same
+events onto the inferred restart when the wait runway supplies
+it. The warm transfer durations and the proposed firmware
+release interval remain observational.
+
+[SI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
+[VR4300 Count register, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Console qualification](qualification/boot.md#warm-si-rd64b-after-the-first-watch)
+
 ### IPL2 progress cuts
 
 Selectors `0x07` through `0x0f` use the same first-instruction Count
