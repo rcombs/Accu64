@@ -5,7 +5,7 @@
 
     /* Synthetic copy envelope. The cartridge bytes are inert data. The
        terminal jump targets the preinstalled stub below the destination. */
-    .globl bfh_start, bfh_start_end, bfh_worker, bfh_worker_end
+    .globl bfh_start, bfh_start_end, bfh_worker, bfh_worker_end, bfh_limit
 bfh_start:
     addiu   $t8,$a1,0x64
 1:  lw      $t0,0x24($t7)
@@ -15,6 +15,7 @@ bfh_start:
     lui     $t1,0xa400
     lui     $t2,0xb000
     jr      $t1
+bfh_limit:
      addiu  $t3,$t2,0xfc0
 bfh_start_end:
 

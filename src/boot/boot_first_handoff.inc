@@ -1,8 +1,6 @@
 #include "probe_devices.h"
 #include "refresh.h"
 
-__asm__(".include \"src/boot/boot_first_handoff_body.inc\"");
-
 enum {
     BFH_MAGIC = 0x42464831, /* BFH1 */
     BFH_LOCAL = 0xa4000000u, BFH_WRAPPER = BFH_LOCAL + 0x1800,
