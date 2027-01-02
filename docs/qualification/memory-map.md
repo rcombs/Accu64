@@ -7021,3 +7021,68 @@ clocks, common delays across all widths, misplaced lanes, and
 semaphore acquisition, old-value return and clearing.
 
 [ROM, raw packets, and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/scalar-register-return-lanes-69e53871cced-scoped/README.md>)
+
+## Integer merge and COP1 consumers of one RCP word
+
+MWC1 (#4166) uses the MRL1 phase reference to compare one LW, LWU,
+LWL+0 and LWL+1, LWR+3 and LWR+2, or LWC1 at the same fixed hot PC.
+LWL+0 and LWR+3 transfer the whole aligned word. The other offsets
+merge three bytes into the seeded GPR. The FPR and GPR have distinct
+sentinels and register numbers. The instruction immediately after
+the load is independent in every arm. The sampler captures the full
+GPR and the FPR's low word after the closing Count triplet. It
+preserves FPR12 and the guarded callback restores CP0 Status.
+
+The test repeats the schedule from MI_VERSION, halted SP_STATUS, SP
+DMEM and a warm cached RDRAM word. RDRAM controls for opcode-specific
+cost in the resident CPU path. The SP register uses SIG7 and SIG0
+with the RSP halted. DMEM and RDRAM hold `96c38137`, providing
+negative input for LW and LWU and distinct bytes for the merge arms.
+Both targets preserve their adjacent guards.
+
+| Target | One-load window in DPC-relative residues 0, 1, 2 | Extra clocks over the register sham |
+| --- | --- | --- |
+| MI_VERSION | 28 / 29 / 29 | 10 / 11 / 11 |
+| SP_STATUS | 39 / 39 / 40 | 21 / 21 / 22 |
+| SP DMEM | 45 / 45 / 46 | 27 / 27 / 28 |
+| Warm RDRAM | 18 / 18 / 18 | 0 / 0 / 0 |
+
+All seven load forms share these CPU-clock windows in both Count
+halves. The register sham always takes 18 CPU clocks. The guest
+scores the absolute sham and LW windows and each form's signed
+difference from LW. It scores GPR and FPR data in every visit.
+The measured windows include the fixed successor schedule and
+return to the sampler. Individual bus latch and wakeup edges remain
+unobserved.
+
+The shared sampler warms its caller and load image and primes the
+aligned address before its fresh RI BANK bracket. VI stops after
+an empty vertical field. RCP entry provides the DPC origin, and
+the fixture checks the actual Count opening in all six phases.
+The retention and grading of those witnesses is identical in
+Default and both reciprocal orders.
+
+[VR4300 User's Manual, Chapter 16, LL and integer word loads](https://hack64.net/docs/VR43XX.pdf#page=452) ·
+[Chapter 17, LWC1](https://hack64.net/docs/VR43XX.pdf#page=592) ·
+[Section 6.3.3, Count](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+The manual leaves LL undefined for uncached addresses. MWC1 covers
+only defined accesses and scores the low FPR word from LWC1, whose
+high half is undefined with FR set.
+
+Both cold orders passed all 192 visits. Default reproduced every
+timing and data tuple on both sides of the #4159–4161 and #4008/1
+holdouts. Each holdout matched its previously qualified values and
+clocks. The actual openings were 96–99 Count after the BANK bracket's
+upper edge. Brackets were 30–32 Count wide. The two Default USB
+dispatches took 118.167 and 80.384 ms.
+
+Scorer replay rejects a two-clock early or late non-LW return at
+all 144 such visits, a delay common to all widths in 24/24 phase
+groups, and an incorrect whole-word result at all 48 partial merge
+visits. Incorrect LWU sign extension is distinguishable in the
+12 negative-word visits. The positive register words allow either
+upper extension. The LWC1 verdict catches a missing FPR write or a
+clobbered GPR at all 24 LWC1 visits.
+
+[Exact ROM, raw data, host checks and replay](</Volumes/TAS-Mini External/Accu64Validation/runs/scalar-register-word-consumers-d3bdb4d69613-scoped/README.md>)
