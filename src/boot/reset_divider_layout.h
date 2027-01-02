@@ -1,0 +1,27 @@
+#ifndef ACCU64_RESET_DIVIDER_LAYOUT_H
+#define ACCU64_RESET_DIVIDER_LAYOUT_H
+
+#define RVD_FIRST 0xdc
+#define RVD_LAST 0xdf
+#define RVD_PHASES 6
+#define RVD_READS 7
+#define RVD_QUIET 8192
+#define RVD_PIF_DATA 0xbfc007c0
+
+#define RVD_CODE 0x801a3000
+#define RVD_CODE_BYTES 0x400
+#define RVD_SAVE 0xa01a3600
+#define RVD_ORDER (RVD_SAVE + 0x90)
+#define RVD_PRE (RIT_BANK_TRAIN_ADDRESS + 0x100)
+#define RVD_EARLY (RIT_BANK_TRAIN_ADDRESS + 0x200)
+
+#define RVD_PRE_SI 0
+#define RVD_PRE_MI 4
+#define RVD_POST_SI 8
+#define RVD_POST_MI 12
+#define RVD_QUIET_START 16
+#define RVD_DONE 20
+#define RVD_CUTS 24
+#define RVD_CUT_BYTES 24
+
+#endif

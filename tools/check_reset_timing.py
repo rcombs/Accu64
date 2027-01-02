@@ -13,7 +13,12 @@ try:
 except ImportError:
     from scope_mailbox import decode as decode_mailbox
 
-VECTOR_CASES = range(0xD8, 0xDC)
+VECTOR_CASES = range(0xD8, 0xE0)
+DIVIDER_CASES = range(0xDC, 0xE0)
+DIVIDER_READS = 7
+DIVIDER_TRACE = Struct(">48I")
+DIVIDER_MASKS = Struct(">2I")
+DIVIDER_SIZE = 2 * DIVIDER_TRACE.size + DIVIDER_MASKS.size
 VECTOR_HIT = Struct(">18I")
 VECTOR_STATE = Struct(">15I")
 VECTOR_SIZE = 3 * VECTOR_HIT.size + VECTOR_STATE.size
@@ -181,7 +186,8 @@ def decode(raw):
             or (version == 4) != bank_train
             or not (profile in range(1, 7) or early_watch or vector_case)
             or stage >= len(STAGES)
-            or len(raw) != PACKET.size + (VECTOR_SIZE if vector_case else CALL.size if call else SI.size if staged_si else
+            or len(raw) != PACKET.size + (VECTOR_SIZE + DIVIDER_SIZE * (profile in DIVIDER_CASES)
+                                          if vector_case else CALL.size if call else SI.size if staged_si else
                                           REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
                                           PHASE.size if phase_case or pair_case else ENTRY.size if entry_case else
                                           RETRAP_SIZE if retrap_case else
@@ -303,7 +309,10 @@ def decode(raw):
             if bank_train:
                 decode_bank_trains(raw, split, anchor, failed)
     if vector_case:
-        phase_payload["vector_residency"] = decode_vector(raw)
+        vector = decode_vector(raw)
+        phase_payload["vector_residency"] = vector
+        if profile in DIVIDER_CASES:
+            phase_payload["serial_divider"] = decode_divider(raw, vector)
     return dict(version=version, profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
                 watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
@@ -354,6 +363,59 @@ def decode_vector(raw):
     return dict(reset=hits[0], local=hits[1:], sample=w[0], clean=[w[1], w[2]], update=w[3],
                 store=w[4], wait_return=w[5], local_access=w[6], region=w[7], slots=w[8],
                 reset_cycles=w[9:11], local_cycles=[w[11:13], w[13:15]])
+
+
+def divider_trace(words):
+    cuts = []
+    for i in range(6, len(words), 6):
+        opening, close = words[i:i+3], words[i+3:i+6]
+        issue_half, return_half = count_half(opening), count_half(close)
+        clocks = None
+        if issue_half is not None:
+            base = 2 * elapsed(close[0], opening[2]) - issue_half - 3
+            clocks = (base, base + 1) if return_half is None else (base + return_half,) * 2
+        cuts.append(dict(open=opening, close=close, issue_half=issue_half, return_half=return_half,
+                         load_to_dependent_close=clocks))
+    return dict(pre_si=words[0], pre_mi=words[1], post_si=words[2], post_mi=words[3],
+                quiet_start=words[4], done=words[5], cuts=cuts)
+
+
+def divider_phase(count, half, origin):
+    return (2 * elapsed(count, origin) + half) % 6
+
+
+def decode_divider(raw, vector):
+    offset = PACKET.size + VECTOR_SIZE
+    pre = divider_trace(DIVIDER_TRACE.unpack_from(raw, offset))
+    early = divider_trace(DIVIDER_TRACE.unpack_from(raw, offset + DIVIDER_TRACE.size))
+    masks = DIVIDER_MASKS.unpack_from(raw, offset + 2 * DIVIDER_TRACE.size)
+    origin = pre["cuts"][0]["open"][0]
+    reset = vector["reset"]
+    issue = restart = None
+    if vector["region"] == 2 and reset["issue_half"] is not None:
+        issue = divider_phase(reset["issue"][2], reset["issue_half"], origin)
+        restart = (issue + vector["slots"]) % 6
+    halves = (0, 1) if reset["vector_half"] is None else (reset["vector_half"],)
+    phases = []
+    for pre_phase in range(6):
+        if not masks[0] & 1 << pre_phase:
+            continue
+        for early_phase in range(6):
+            if not masks[1] & 1 << early_phase:
+                continue
+            for half in halves:
+                entry = divider_phase(reset["vector"][0], half, origin)
+                phases.append(dict(pre_grid=pre_phase, early_grid=early_phase,
+                                   grid_shift=(early_phase - pre_phase) % 6, vector_half=half,
+                                   last_pre_divider_close_from_early=(pre_phase - early_phase) % 6,
+                                   last_wait_sample_from_pre=None if issue is None else (issue - pre_phase) % 6,
+                                   last_wait_sample_from_early=None if issue is None else (issue - early_phase) % 6,
+                                   restart_from_pre=None if restart is None else (restart - pre_phase) % 6,
+                                   restart_from_early=None if restart is None else (restart - early_phase) % 6,
+                                   vector_from_pre=(entry - pre_phase) % 6,
+                                   vector_from_early=(entry - early_phase) % 6,
+                                   restart_to_vector_phase=None if restart is None else (entry - restart) % 6))
+    return dict(epoch=origin, masks=masks, pre=pre, early=early, joint=phases)
 
 
 def count_half(tap):
@@ -936,6 +998,8 @@ def check(packet, nonce):
             raise ValueError("RIT1 early Watch failed a guard")
         if profile in VECTOR_CASES:
             check_vector(packet)
+        if profile in DIVIDER_CASES:
+            check_divider(packet)
         if profile in ENTRY_CASES:
             check_entry(packet)
         if profile in RETRAP_CASES:
@@ -1024,6 +1088,41 @@ def check_vector(packet):
             raise ValueError("RIT1 clean restart has no intact issue or checkpoint anchor")
     elif r["slots"] or any(r["reset_cycles"]):
         raise ValueError("RIT1 classified an ambiguous restart as timed")
+
+
+def check_divider(packet):
+    divider = packet["serial_divider"]
+    reverse = packet["profile"] & 2
+    epoch = divider["epoch"]
+    for trace, mask in zip((divider["pre"], divider["early"]), divider["masks"], strict=True):
+        if (trace["done"] != DIVIDER_READS or (trace["pre_si"] | trace["post_si"]) & 3
+                or (trace["pre_si"] ^ trace["post_si"]) & 0x1008
+                or (trace["pre_mi"] ^ trace["post_mi"]) & 2):
+            raise ValueError("RIT1 divider trace has incomplete reads or changed SI state")
+        anchor = trace["cuts"][0]["close"][0]
+        previous = trace["quiet_start"]
+        possible = set(range(6))
+        for i, cut in enumerate(trace["cuts"]):
+            low = divider_phase(cut["close"][0], 0, epoch)
+            half = cut["return_half"]
+            possible &= {low, (low + 1) % 6} if half is None else {(low + half) % 6}
+            if (cut["issue_half"] is None or not 8192 <= elapsed(cut["open"][0], previous) <= 8448
+                    or not 16 <= elapsed(cut["close"][0], cut["open"][2]) <= 65536
+                    or not 0 < elapsed(cut["close"][1], cut["close"][0]) < elapsed(cut["close"][2], cut["close"][0]) < 8192
+                    or i and divider_phase(cut["open"][0], cut["issue_half"], anchor) != (6-i if reverse else i-1)):
+                raise ValueError("RIT1 divider trace has a missing realized issue phase")
+            previous = cut["close"][0]
+        if not possible or mask != sum(1 << v for v in possible):
+            raise ValueError("RIT1 divider close phases have no matching grid")
+    pre_last = divider["pre"]["cuts"][-1]["close"][2]
+    early_start = divider["early"]["quiet_start"]
+    early_last = divider["early"]["cuts"][-1]["close"][2]
+    budget = packet["budget"]
+    if (elapsed(packet["reset_watch"]["armed"], pre_last) >= budget
+            or elapsed(early_start, packet["reset_watch"]["trap"]["first_count"]) >= budget
+            or elapsed(packet["ipl3"]["first"], early_last) >= budget
+            or elapsed(early_start, epoch) >= 2 * budget):
+        raise ValueError("RIT1 divider trace lies outside the original Count epoch")
 
 
 def check_entry(packet):

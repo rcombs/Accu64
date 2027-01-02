@@ -9,6 +9,7 @@
 #include "reset_retrap_layout.h"
 #include "reset_timing_train.h"
 #include "reset_vector_layout.h"
+#include "reset_divider_layout.h"
 #include "scope_mailbox.h"
 #include "scratch_code.h"
 #include "test_policy.h"
@@ -359,6 +360,28 @@ struct rvw_record {
     uint32_t region, slots, reset_cycles[2], local_cycles[2][2];
 };
 
+struct rvd_cut {
+    uint32_t open[3], close[3];
+};
+
+struct rvd_trace {
+    uint32_t pre_si, pre_mi, post_si, post_mi, quiet_start, done;
+    struct rvd_cut cut[RVD_READS];
+};
+
+struct rvd_record {
+    struct rvw_record vector;
+    struct rvd_trace train[2];
+    uint32_t mask[2];
+};
+
+_Static_assert(offsetof(struct rvd_trace, cut) == RVD_CUTS &&
+               sizeof(struct rvd_cut) == RVD_CUT_BYTES &&
+               RVD_PRE + sizeof(struct rvd_trace) <= RVD_EARLY &&
+               RVD_EARLY + sizeof(struct rvd_trace) <= RIT_BANK_TRAIN_ADDRESS + RIT_BANK_TRAIN_STRIDE &&
+               RVD_CODE + RVD_CODE_BYTES <= RVD_SAVE - 0x20000000u,
+               "Disjoint copied divider witness and retained trains");
+
 _Static_assert(sizeof(struct rvw_hit) == RVW_HIT_BYTES &&
                offsetof(struct rvw_hit, issue) == RVW_ISSUE_TAPS &&
                offsetof(struct rvw_hit, before) == RVW_BEFORE &&
@@ -393,6 +416,7 @@ struct rit_packet {
         struct rit_tail_grid_record tail_grid;
         struct rit_timer_record timer_train;
         struct rvw_record vector;
+        struct rvd_record divider;
     };
 };
 
@@ -1603,6 +1627,8 @@ static void rit_read_reset_watch(struct rit_packet *p)
         p->failed |= RIT_BAD_WATCH;
     if (rit_vector_profile(p->profile)) {
         rvw_read_reset(p);
+        if (rit_vector_divider(p->profile))
+            rvd_read_reset(p);
         return;
     }
     if (progress && (early.progress_watchlo != progress->watchlo || !(p->flags & 3u) ||
@@ -1931,7 +1957,9 @@ static void reset_timing(struct accu_result *result)
     else
         accu_exact(result, p->failed, 0);
     size_t bytes = offsetof(struct rit_packet, call);
-    if (rit_vector_profile(p->profile))
+    if (rit_vector_divider(p->profile))
+        bytes += sizeof p->divider;
+    else if (rit_vector_profile(p->profile))
         bytes += sizeof p->vector;
     else if (rit_call_profile(p->profile))
         bytes += sizeof p->call;
@@ -1978,6 +2006,7 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_PHASE_UNANCHORED, RIT_PHASE_UNANCHORED + RIT_PHASE_VISITS - 1, 1, "Unanchored PIF phase controls with the same targets"},
     {RIT_PHASE_TURNAROUND, RIT_PHASE_TURNAROUND + RIT_TURNAROUND_VISITS - 1, 1, "Independent early read and proxy store holdoffs"},
     {RVW_FIRST, RVW_LAST, 1, "First IPL1 Watch with cold or primed vector and reciprocal local controls"},
+    {RVD_FIRST, RVD_LAST, 1, "Read-only PIF divider witness before PRE-NMI and at the first IPL1 Watch"},
     {RIT_ENTRY_FIRST, RIT_ENTRY_DPC, 1, "Live Reset Count and rearmed SP_STATUS, SP DMA busy and DPC reads"},
     {RIT_PAIR_UNINTERRUPTED, RIT_PAIR_TAIL, 1, "PIF write pair through relocation, command dwell and tail control"},
     {RIT_CADENCE_TIGHT, RIT_CADENCE_DELAY, 1, "Pre-exchange PIF LW cadence, annulled control and middle offer phase"},

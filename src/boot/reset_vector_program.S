@@ -5,7 +5,7 @@
     .set noat
     .section .rodata.reset_vector,"a",@progbits
     .balign 32
-    .globl rvw_vector, rvw_vector_end, rvw_handler, rvw_handler_end
+    .globl rvw_vector, rvw_vector_end, rvw_handler, rvw_handler_exit, rvw_handler_end
     .globl rvw_wait, rvw_wait_end, rvw_sample, rvw_clean_begin, rvw_clean_end
     .globl rvw_update, rvw_store, rvw_wait_return, rvw_local_access
 
@@ -96,6 +96,7 @@ rvw_handler:
     mtc0    $k1,$29
     sync
     nop
+rvw_handler_exit:
     eret
      nop
 rvw_handler_end:

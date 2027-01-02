@@ -10,7 +10,7 @@ enum { RVW_SAMPLE_HAZARD = 1, RVW_CLEAN, RVW_LOOP_CONTROL, RVW_CHECKPOINT_PREPAR
 
 static bool rit_vector_profile(unsigned profile)
 {
-    return profile >= RVW_FIRST && profile <= RVW_LAST;
+    return profile >= RVW_FIRST && profile <= RVD_LAST;
 }
 
 static uint32_t rvw_pc(const uint32_t *site)
@@ -43,6 +43,8 @@ static int rvw_half(const uint32_t taps[3])
     const uint32_t left = taps[1] - taps[0];
     return (left == 1 || left == 2) && taps[2] - taps[0] == 3 ? (int)left - 1 : -1;
 }
+
+#include "reset_divider.inc"
 
 static bool rvw_interval(const struct rvw_hit *hit, unsigned slots, uint32_t budget, uint32_t interval[2])
 {
@@ -106,7 +108,7 @@ static unsigned rvw_grade(struct rvw_record *r, unsigned profile, uint32_t budge
 
 static void rvw_read_reset(struct rit_packet *p)
 {
-    struct rvw_record *const r = &p->vector;
+    struct rvw_record *const r = rit_vector_divider(p->profile) ? &p->divider.vector : &p->vector;
     r->reset = rvw_read_hit();
     for (unsigned i = 0; i < 2; ++i)
         r->local[i] = RVW_SAVED[i];
@@ -160,10 +162,14 @@ static void rvw_wait_reset(struct rit_packet *p)
 
     /* The fixed entry issues the last fill or invalidate, reads both
        tags and stays in disjoint cache indices until the first Watch. */
-    RVW_LIVE = (struct rvw_hit){0};
-    RIT_EARLY = (struct rit_early_record){.arm = C0_COUNT()};
-    rit_write_watch(RIT_SP_STATUS_WATCH, 0);
-    visit(p->profile & RVW_HOT, p->budget, 0);
+    if (rit_vector_divider(p->profile) && !rvd_prepare(reverse))
+        p->failed |= RIT_BAD_SETUP;
+    else {
+        RVW_LIVE = (struct rvw_hit){0};
+        RIT_EARLY = (struct rit_early_record){.arm = C0_COUNT()};
+        rit_write_watch(RIT_SP_STATUS_WATCH, 0);
+        visit(p->profile & RVW_HOT, p->budget, 0);
+    }
     rit_write_watch(p->watch_lo, p->watch_hi);
     accu_install_code((void *)RIT_VECTOR, saved, vector_bytes);
     for (unsigned i = 0; i < vector_bytes / sizeof(uint32_t); ++i)
