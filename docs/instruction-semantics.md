@@ -572,8 +572,14 @@ Cause before ACK and records EPC, BD, Status and the last register
 marker. A second Cause sample after ERET checks what survived return.
 The ROM checks retention before delivery, then grades CE from the last
 retired word on the straight-line runway. The alternating visits put
-different opcodes at EPC and at that predecessor. Count triplets preserve
-the realized opening and entry for timing diagnosis.
+different opcodes at EPC and at that predecessor. For active visits, the
+ROM also grades EPC and vector entry time. Already-pending IP7 permits
+one runway instruction and reaches the first vector Count tap 19 CPU
+clocks after the first opening tap. For a live match, let `t` be twice
+the signed modular Count difference from the third opening tap to Compare,
+minus the opening half-tick decoded from the triplet. EPC is at zero-based
+slot `t - 4` and the first vector tap is at `slot + 18` CPU clocks. The
+register marker must agree with the preceding word in both active arms.
 
 Default and compact selector `03` run 24 timer visits. Selectors `01`
 and `02` run 64, including five live Compare offsets and both masked
