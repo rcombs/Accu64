@@ -1,4 +1,5 @@
 #include "pif_zero_fetch_layout.h"
+#include "pif_zero_fetch_trace.h"
 #include "scope_mailbox.h"
 
 #define PZF_TEXT __attribute__((noipa, section(".text.accu64.after_scopes.final.181.pif_zero_fetch")))
@@ -20,14 +21,6 @@ enum {
     PZF_FETCH_ARMS = sizeof pzf_lengths,
     PZF_ALU = PZF_FETCH_ARMS, PZF_LW, PZF_LW_PAIR, PZF_ARMS,
     PZF_ROWS = PZF_PHASES * PZF_ARMS,
-};
-
-struct pzf_trace {
-    uint32_t pre_status, pre_mi, quiet, bank[2];
-    uint32_t anchor_open[3], anchor_close[3], anchor_value;
-    uint32_t open[3], close[3], witness[2], post_status, post_mi, post_count, extra_clock;
-    struct accu_refresh_edge line;
-    uint32_t line_lead;
 };
 
 struct pzf_row {

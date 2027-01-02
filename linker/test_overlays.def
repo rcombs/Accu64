@@ -249,5 +249,6 @@ pi_busy_opcode accu_pi_busy_opcode_tests
 sp_collision accu_sp_collision_tests
 
 sp_rdram_product_return accu_sp_rdram_product_return_tests
+sp_short_return accu_sp_short_return_tests
 irq_vector_clock accu_irq_vector_clock_tests
 uncached_timer accu_uncached_timer_tests
