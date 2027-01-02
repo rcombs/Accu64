@@ -3294,3 +3294,44 @@ Scorer replay rejects a length-independent LAT displacement in all
 request SHA-256 is
 `d487cc00108991ce3b245110762742e41b1605e42d577e8d317a90ef0701d965`.
 [Fixture and decoder](../boot.md#same-boot-pi-lat-copy-contrasts)
+
+### SCL1 portable one-word LAT contrast
+
+Both reciprocal short-copy selectors passed 48 visits on separate
+direct SummerCart64 cold boots. They also passed the same timing
+checks in the warm set. The 504/1,008-word selectors and Default
+still pass their original bounds on the qualified SC64 setup.
+The legacy #4054 and #1355 holdouts passed in the same warm session.
+
+| Phase-matched comparison | CPU clocks |
+| --- | ---: |
+| LAT 0x50 minus 0x40, four words | 96 |
+| LAT 0x50 minus 0x40, five words | 120 |
+| Fifth word at LAT 0x40 | 366 |
+| Fifth word at LAT 0x50 | 390 |
+| Additional LAT effect on the fifth word | 24 |
+
+Both lengths use the same copy loop, cart start at 0x1040 and
+DMEM destination at 0x40. The four-word case checks the fifth
+word remains untouched, and both check the common trailing guard.
+The short copy keeps the opening and closing triplets, the
+terminal address witnesses, and the full PI tuple readback.
+The guarded DPC origin identifies all six launch phases. The
+recorded cold openings are 225–228 Count after the upper BANK
+bracket. The closing RI witness stays within 1,461 Count of the
+lower bracket, inside the 2,048-Count admission limit.
+
+The portable selectors pass these five exact contrasts on the pinned
+ares a1234 and Mupen m1234 builds with the verified PI tuple and their
+ordinary absent SC64 identity. The legacy timing remains ungraded in
+that configuration. Absolute start, terminal and drain timings
+remain available for diagnosis.
+
+The production scorer rejects either sign of a 24-clock error in
+the fifth-word LAT effect in all 12 matched cohorts per selector.
+It also rejects a 24-clock error shared by both length increments
+even though their difference remains 24. A common elapsed offset
+across all four cells preserves the portable result. The existing
+legacy bounds still admit a one-word difference in isolation.
+The exact ROMs, raw comparisons and scorer replay are in
+`Accu64Validation/runs/sp-copy-lat-portable-phase-242a624e5dea-scoped/`.
