@@ -1914,7 +1914,7 @@ ID | Test | Run | Registration
 4005 | cpu.load.resident-to-bridge-interlock (CPU clocks) | [`resident_bridge`](../src/cpu/resident_bridge.c#L301) | [`resident_bridge.c`](../src/cpu/resident_bridge.c#L378)
 4006 | vi.reenable-followup-cache-conflict (CPU clocks) | [`test`](../src/vi/vi_reenable_conflict.c#L405) | [`vi_reenable_conflict.c`](../src/vi/vi_reenable_conflict.c#L463)
 4007 | ri.bank-observer-inhibition | [`measure`](../src/rdram/ri_bank_observer.c#L304) | [`ri_bank_observer.c`](../src/rdram/ri_bank_observer.c#L389)
-4008 | sp.narrow-loads | [`test`](../src/sp/sp_narrow_loads.c#L280) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L412)
+4008 | sp.narrow-loads | [`test`](../src/sp/sp_narrow_loads.c#L281) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L413)
 4010 | si.pif-posted-store-turn | [`pws_default`](../src/memory/pif_sp_store.inc#L781) → [`pws_run`](../src/memory/pif_sp_store.inc#L680) | [`pif_sp_store.inc`](../src/memory/pif_sp_store.inc#L793)
 4011 | sp.absent-load-refresh-pause | [`test`](../src/sp/absent_load_pause.c#L192) | [`absent_load_pause.c`](../src/sp/absent_load_pause.c#L248)
 4012 | sp.cpu-word-read-train (CPU clocks) | [`test`](../src/sp/sp_word_read_train.c#L300) | [`sp_word_read_train.c`](../src/sp/sp_word_read_train.c#L357)
@@ -2049,6 +2049,7 @@ ID | Test | Run | Registration
 4144 | cpu.dcache-byte-mixed-victims (CPU clocks) | [`mvb_test`](../src/dcache/mixed_byte_stream.c#L237) | [`mixed_byte_stream.c`](../src/dcache/mixed_byte_stream.c#L324)
 4145 | pi.posted-busy-opcode | [`io_busy`](../src/pi/pi_busy_opcode.c#L401) → [`run`](../src/pi/pi_busy_opcode.c#L314) | [`pi_busy_opcode.c`](../src/pi/pi_busy_opcode.c#L408)
 4146 | pi.dma-busy-cart-reads | [`dma_busy_test`](../src/pi/pi_busy_opcode.c#L402) → [`run`](../src/pi/pi_busy_opcode.c#L314) | [`pi_busy_opcode.c`](../src/pi/pi_busy_opcode.c#L409)
+4147 | sp.imem-call-predecessor | [`pcp_test`](../src/sp/sp_return_caller_phase.inc#L85) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L416)
 
 ## 65500–65599
 

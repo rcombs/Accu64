@@ -1717,6 +1717,48 @@ to the reload aperture from error that persists without the
 loads. The exact ROM and packets are under
 `Accu64Validation/runs/sp-imem-return-reloads-770faafe61bb-scoped/`.
 
+### PCP1 call after an IMEM branch-slot store
+
+#4147 runs a CPU caller in halted SP IMEM at `0xa4001100` with
+the PSR1 leaf at `0xa4001200`. The caller crosses a taken branch's
+store or register delay slot with three target-to-JAL gaps. The
+largest gap has a straight-line control with the same executed
+instruction count and the same JAL and leaf addresses. See the
+[VR4300 User's Manual, §4.2 and §6.3.3](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+for delay-slot execution and CP0 Count.
+
+| Caller path | Store-free CPU clocks per call | Per call over PSR1 /1e |
+| --- | ---: | ---: |
+| Gap 0 | 930 | +90 |
+| Gap 1 | 960 | +120 |
+| Gap 2 | 990 | +150 |
+| Equal-length straight line | 990 | +150 |
+
+Every prefix store adds nine CPU clocks per call. The last-only and
+two-store leaf arms add nine and eighteen clocks respectively in both
+prefix arms, matching PSR1 /1e. All paths use the same
+`65 − phase % 3` opening term. The measured interaction and the
+gap-2-minus-straight contrast are both zero. These controls vary the
+instructions before the leaf and measure the enclosed CPU interval.
+The local leaf request phase and address-acceptance edge remain unobserved.
+
+Two reciprocal direct-SummerCart64 cold boots passed 432 visits each.
+Cold and warm Default passed all 288 visits at one and four calls.
+The guarded DPC origin identifies the six Count phases and the actual
+open falls 132–135 Count after the upper RI BANK bracket. The last RI
+read reaches at most 2,248 Count after the lower bracket within the
+2,400-Count limit. The ROM checks the register results, backing words,
+surrounding guards, and restoration. On the same build, both #4008
+register-return orders matched their earlier 216-visit packets and
+the #4008 Default matched its 24 PSR1 visits.
+
+The production scorer replay rejects a dropped prefix charge in
+216 visits per full order and 144 in Default. Charging it only on
+the first call fails 144 and 72 respectively. The two historical
+ares leaf shortfalls each fail 144 and 96 respectively. Exact ROMs,
+signed contrasts, and the complete scorer replay are retained in
+`Accu64Validation/runs/sp-return-caller-phase-4258e57374f3-scoped/`.
+
 ## Dependent SP-local CPU accesses by instruction issuer
 
 Standalone ROM
