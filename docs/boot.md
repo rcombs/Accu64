@@ -2002,6 +2002,27 @@ independently of these checks.
 [Post-boot PIF ROM read service](memory-map.md#pif-boot-rom-read-timing-after-startup) ·
 [Console qualification](qualification/boot.md#first-warm-pif-return-by-address)
 
+##### First RAM return relative to Watch
+
+The divider, delay and resource selectors `0xdc`–`0xea` also
+grade the first post-Watch PIF RAM read against the Watch stamp.
+In the ROM-address and MI visitors this is the second load. An
+issue by +19,674 CPU clocks from Watch must close after +21,882.
+The limit leaves one 96-clock period before the earliest
+admissible console close. The issue cutoff leaves another
+24 periods ahead of the observed edge for the read to be early.
+
+The calculation keeps the same Watch half for each issue and
+close pair. A close half that remains unresolved contributes
+both adjacent choices. The packet decoder reports each joint
+pair and whether the lower bound applies. The check works
+through the sample hazard and loop-control restart regions
+because it uses the verified first Watch stamp. The existing
+absolute checks still apply when ErrorEPC and the wait triplet
+locate a clean restart.
+
+[Console qualification and native replay](qualification/boot.md#first-ram-return-relative-to-watch)
+
 ### Reset entry and early IPL1 MMIO
 
 #4057 selectors `0x90`–`0x93` keep the original Count loop at

@@ -2548,6 +2548,42 @@ anchored.
 [Fixture](../boot.md#first-warm-pif-return-by-address) ·
 [Scoped receipts and exact ROMs](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-warm-first-read-resource-a846303706d9-scoped/README.md>)
 
+### First RAM return relative to Watch
+
+Replaying the console packets from the divider, delay and
+resource scopes gave 33 Watch-relative apertures. Twenty-two
+have an early first RAM offer. The earliest admissible close
+is +21,978 CPU clocks from Watch. The earliest direct RAM
+and RAM-after-control visits include cases with an ambiguous
+restart position. An issue through +19,674 clocks activates
+the lower bound, which excludes closes through +21,882.
+All archived console apertures satisfy the new predicate.
+
+| Native receipt | First RAM issue from Watch | First RAM close from Watch | Previous verdict |
+| --- | ---: | ---: | --- |
+| a97 `e7` after ROM address | 11,394 | 13,437 | Pass |
+| m97 `e7` after ROM address | 11,393 | 13,437 | Pass |
+| a97 `e8` after MI_VERSION | 11,050 | 13,053 | Pass |
+| m97 `e8` after MI_VERSION | 11,049 | 13,053 | Fail |
+
+All four receipts fail the Watch-relative check. The first
+three lack a clean restart anchor. The fourth also fails
+the existing absolute check. The a98 and m98 receipts close
+at +21,981 in these arms and satisfy the new check. The bound
+comes from the original-console observations. Replay covers
+the joint half alternatives, integer endpoints and Count wrap.
+Late first RAM offers and upper Watch-relative durations remain
+observational under this check.
+
+The new ROM passed an independent direct SC64 `e7` visit.
+The first RAM issue was +11,392 clocks from Watch and its
+dependent close was +21,980. The clean restart also placed
+that close at +24,864. The archived captures supply the other
+selectors and the unanchored cases.
+
+[Fixture](../boot.md#first-ram-return-relative-to-watch) ·
+[Scoped qualification and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-first-ram-watch-639332e29838-scoped/README.md>)
+
 ### Reset entry and rearmed early MMIO
 
 The reciprocal direct-SC64 runs of #4057 `0x90`–`0x93` recovered
