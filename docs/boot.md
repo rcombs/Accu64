@@ -1934,6 +1934,41 @@ fixed measurement-path offset from the underlying serial edge.
 
 [Console qualification](qualification/boot.md#first-ipl1-watch-pif-divider-witness)
 
+##### First warm PIF read delay
+
+Selectors `0xe0`–`0xe5` use the same Watch and first PIF load
+addresses. Each pair alternates an invalidated and primed vector
+with the forward opening order. The pairs insert 0, 576 and
+1,152 CPU clocks after the quiet interval and before the first
+post-Watch load. Both the pre-wait train and every later load
+remain controls. The first Watch Count and cache tags are saved
+before the delayed visitor runs.
+
+The copied sampler warms the entire code window, reads its delay
+setting before the timing anchor and spins in a cached two-slot
+loop. The Count triplets on either side check the realized delay.
+A first-read service penalty moves the close along with the
+opening. A fixed recovery deadline holds the close while the
+issue-to-close time shrinks until the settled service time takes
+over.
+
+The decoder reports the 96-clock candidates for both trains and
+preserves Watch-to-issue and Watch-to-dependent-close intervals
+when a Count half cannot be resolved. ErrorEPC and the last wait
+triplet locate an inferred restart within the uninterrupted wait
+runway. With that anchor, every close must admit the restart's
+96-clock residue. The first early close cannot predate +24,864
+clocks from restart. An issue at least 24 periods ahead must
+close on that edge. Later offers can close on subsequent periods.
+The first Watch and warm recovery remain independent observations
+when the restart aperture is ambiguous. The fixture measures
+CPU-visible events. The electrical Reset pin is outside its timing
+reference.
+
+[VR4300 branch delay, §4.2](https://hack64.net/docs/VR43XX.pdf#page=94) ·
+[VR4300 Count register, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·
+[Console qualification](qualification/boot.md#first-warm-pif-read-delay)
+
 ### Reset entry and early IPL1 MMIO
 
 #4057 selectors `0x90`–`0x93` keep the original Count loop at

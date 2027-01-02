@@ -2475,6 +2475,47 @@ Reset remains a legal observation.
 [Fixture](../boot.md#read-only-pif-divider-witness) ·
 [Console qualification, matched original controls and exact ROMs](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-first-vector-divider-661748a4c438-scoped/README.md>)
 
+### First warm PIF read delay
+
+Reanalysis of the four qualified divider packets places all 56
+dependent closes on the inferred straight-line restart phase
+modulo 96 CPU clocks. The first early close in all four packets
+lands at +24,864 clocks from restart. Matching the restart phase
+in the archived ares a84 and Mupen m86 packets still leaves their
+first early read service at 1,967–2,021 clocks, compared with
+3,006–3,065 on the console. The m86 sweep preserves consecutive
+restart phases where m84 repeats phases. Both retain the same
+Watch staircase.
+
+The new direct SC64 visits cross invalidated and primed Watch
+vectors with three cached delays. All six scopes pass and five
+admit the clean restart fit.
+
+| Extra CPU clocks | Issue to close, invalidated / primed | Inferred restart to close, invalidated / primed |
+| ---: | ---: | ---: |
+| 0 | 2,992 / 2,977 | 24,864 / 24,864 |
+| 576 | 2,344 / 2,403 | 24,864 / unresolved |
+| 1,152 | 1,975 / 2,020 | 25,056 / 25,056 |
+
+Both late service intervals fall within their settled control
+ranges. The crossover supports a recovery deadline followed by
+ordinary read service. The internal release stage remains
+unresolved.
+
+The final primed six-period visit interrupted the wait loop
+control and cannot place its exact restart. Its 22,022–22,023
+Watch-to-close bracket agrees with the primed baseline and the
+clean primed six-period scout. The guest checks the delayed
+opening in every visit and checks the absolute recovery edge
+only when the restart is anchored. Scorer replay preserves the
+original six-clock test while shifting an early train by six
+clocks. The new 96-clock check rejects that shift when the
+restart is known. A whole-period substitution with an early
+reply exercises the independent recovery check.
+
+[Fixture](../boot.md#first-warm-pif-read-delay) ·
+[Scoped receipts, raw clocks and exact ROMs](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-warm-first-read-grid-1150f23bfcb5-scoped/README.md>)
+
 ### Reset entry and rearmed early MMIO
 
 The reciprocal direct-SC64 runs of #4057 `0x90`–`0x93` recovered
