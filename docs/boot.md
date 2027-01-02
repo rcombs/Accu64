@@ -1007,6 +1007,35 @@ python3 -B tools/check_boot_first_handoff.py \
     lat-forward/mailbox.bin base-reverse/mailbox.bin control/mailbox.bin
 ~~~
 
+### Same-boot PI LAT copy contrasts
+
+SCL1 (#4153) runs the BFH1 synthetic CPU copy from the ordinary ROM.
+The source begins at cartridge offset `0x1040` and the destination
+at DMEM `0x40`. The same startup, word loop, branch delay and terminal
+transfer run for 504 and 1,008 words. The entry slot alternates between
+a Count tap and a same-slot NOP. The ROM verifies all copied words,
+the untouched destination suffix, the installed worker and the
+terminal addresses.
+
+With PI idle, the resident caller sets Domain 1 LAT to `0x40` or
+`0x50`, reads back all four timing fields and restores the previous
+LAT after each visit. Each invocation runs both LAT orders. The
+warmed Count gate checks the launch against the DPC origin and a
+bracketed rising BANK edge. The two Count triplets resolve enclosing
+CPU clocks. The tap, exit and drain stamps retain the interior
+Count observations. [N64 programming manual, PI registers §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
+
+The tested direct SummerCart64 setup grades bounded same-length LAT
+differences, length differences at each LAT, and their signed contrast.
+The absolute copy and internal drain times remain diagnostic. Default
+runs both orders at phase zero. Parameters 1 and 2 run all six launch
+phases starting in AB or BA order. [Original-console qualification](qualification/boot.md#scl1-same-boot-pi-lat-copy-contrasts)
+
+~~~sh
+python3 -B tools/scope_mailbox.py select accu64.z64 scl1.z64 4153 1
+python3 -B tools/check_sp_copy_lat.py raw.bin --check
+~~~
+
 ### Cold horizontal epoch from SP IMEM stalls
 
 Build with `ACCU64_BOOT_REFRESH_ORIGIN=2` and select cold #1355 `41` or
