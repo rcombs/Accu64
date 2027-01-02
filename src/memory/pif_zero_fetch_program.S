@@ -197,4 +197,5 @@ pzf_stub:
     jr      $ra
      ori    $v0,$zero,PZF_TAG
 #include "pif_zero_timer_runner.inc"
+#include "pif_return_stamp_runner.inc"
     .set pop

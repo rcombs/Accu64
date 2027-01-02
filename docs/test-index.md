@@ -992,7 +992,7 @@ ID | Test | Run | Registration
 1283 | map.sysad.unmapped-write | [`accu_map_external_sysad_write`](../src/memory/memory_bus.c#L560) | [`memory_map.c`](../src/memory/memory_map.c#L1153)
 1284 | map.pi.posted-write-widths | [`accu_pi_write_widths`](../src/pi/pi.c#L208) | [`memory_map.c`](../src/memory/memory_map.c#L1154)
 1285 | map.pi.save-window-read | [`accu_pi_save_open_bus`](../src/pi/pi.c#L117) | [`memory_map.c`](../src/memory/memory_map.c#L1155)
-1286 | map.si.pif-boot-rom-read | [`accu_pif_rom_read_test`](../src/memory/pif_rom_read.c#L403) | [`memory_map.c`](../src/memory/memory_map.c#L1156)
+1286 | map.si.pif-boot-rom-read | [`accu_pif_rom_read_test`](../src/memory/pif_rom_read.c#L404) | [`memory_map.c`](../src/memory/memory_map.c#L1156)
 1287 | map.pi.dma-rcp-address-read | [`accu_pi_dma_mmio_read`](../src/pi/pi.c#L420) → [`pi_dma_mmio`](../src/pi/pi.c#L386) | [`memory_map.c`](../src/memory/memory_map.c#L1157)
 1288 | map.pi.dma-rcp-address-write | [`accu_pi_dma_mmio_write`](../src/pi/pi.c#L421) → [`pi_dma_mmio`](../src/pi/pi.c#L386) | [`memory_map.c`](../src/memory/memory_map.c#L1158)
 1289 | map.si.dma-rom-read | [`accu_si_dma_rom_read`](../src/si/si.c#L471) → [`si_dma_boot_rom`](../src/si/si.c#L424) | [`memory_map.c`](../src/memory/memory_map.c#L1159)
@@ -2083,6 +2083,7 @@ ID | Test | Run | Registration
 4172 | sp.product-return-cached-rdram (CPU clocks) | [`cached`](../src/sp/sp_rdram_product_return.c#L292) → [`scope`](../src/sp/sp_rdram_product_return.c#L247) | [`sp_rdram_product_return.c`](../src/sp/sp_rdram_product_return.c#L301)
 4173 | sp.product-return-uncached-rdram (CPU clocks) | [`uncached`](../src/sp/sp_rdram_product_return.c#L293) → [`scope`](../src/sp/sp_rdram_product_return.c#L247) | [`sp_rdram_product_return.c`](../src/sp/sp_rdram_product_return.c#L303)
 4174 | cpu.ip7.vector-clock | [`test`](../src/cpu/irq_vector_clock.c#L168) | [`irq_vector_clock.c`](../src/cpu/irq_vector_clock.c#L222)
+4178 | si.pif-ram-return-stamps | [`pfst_test`](../src/memory/pif_return_stamp.inc#L252) | [`pif_return_stamp.inc`](../src/memory/pif_return_stamp.inc#L321)
 
 ## 65500–65599
 

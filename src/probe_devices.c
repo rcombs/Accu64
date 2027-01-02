@@ -41,6 +41,11 @@ void accu_probe_restore_video(void)
     restore_video(true);
 }
 
+void accu_probe_restore_video_preserve_vi_irq(void)
+{
+    restore_video(false);
+}
+
 bool accu_probe_quiet_video(void)
 {
     const uint32_t control = vi[0];

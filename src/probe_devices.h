@@ -5,6 +5,7 @@
 
 void accu_probe_save_video(void);
 void accu_probe_restore_video(void);
+void accu_probe_restore_video_preserve_vi_irq(void);
 bool accu_probe_quiet_video(void);
 bool accu_probe_quiet_ntsc_video(void);
 /* Use after the fixture has already crossed an empty field. */

@@ -396,6 +396,7 @@ finish:
 }
 
 #include "pif_zero_fetch.inc"
+#include "pif_return_stamp.inc"
 #include "pif_sp_store.inc"
 #include "pif_store_row.inc"
 #include "pif_zero_timer.inc"
