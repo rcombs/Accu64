@@ -10,7 +10,7 @@ enum { RVW_SAMPLE_HAZARD = 1, RVW_CLEAN, RVW_LOOP_CONTROL, RVW_CHECKPOINT_PREPAR
 
 static bool rit_vector_profile(unsigned profile)
 {
-    return profile >= RVW_FIRST && profile <= RVD_LAST;
+    return profile >= RVW_FIRST && profile <= RVF_LAST;
 }
 
 static uint32_t rvw_pc(const uint32_t *site)
@@ -149,7 +149,7 @@ static void rvw_wait_reset(struct rit_packet *p)
     accu_install_code((void *)RIT_VECTOR, rvw_vector, vector_bytes);
 
     void (*const visit)(unsigned, unsigned, unsigned) = (void *)RVW_WAIT;
-    const bool reverse = p->profile & RVW_REVERSE;
+    const bool reverse = !rit_first_read(p->profile) && (p->profile & RVW_REVERSE);
     for (unsigned i = 0; i < 2; ++i) {
         const unsigned hot = i ^ reverse;
         RVW_LIVE = (struct rvw_hit){0};
@@ -162,7 +162,7 @@ static void rvw_wait_reset(struct rit_packet *p)
 
     /* The fixed entry issues the last fill or invalidate, reads both
        tags and stays in disjoint cache indices until the first Watch. */
-    if (rit_vector_divider(p->profile) && !rvd_prepare(reverse))
+    if (rit_vector_divider(p->profile) && !rvd_prepare(p->profile, reverse))
         p->failed |= RIT_BAD_SETUP;
     else {
         RVW_LIVE = (struct rvw_hit){0};

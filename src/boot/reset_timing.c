@@ -373,12 +373,15 @@ struct rvd_record {
     struct rvw_record vector;
     struct rvd_trace train[2];
     uint32_t mask[2];
+    uint32_t delay[3];
 };
 
 _Static_assert(offsetof(struct rvd_trace, cut) == RVD_CUTS &&
                sizeof(struct rvd_cut) == RVD_CUT_BYTES &&
                RVD_PRE + sizeof(struct rvd_trace) <= RVD_EARLY &&
-               RVD_EARLY + sizeof(struct rvd_trace) <= RIT_BANK_TRAIN_ADDRESS + RIT_BANK_TRAIN_STRIDE &&
+               sizeof(struct rvd_trace) == RVF_TAPS &&
+               RVD_EARLY + RVF_TAPS + sizeof(((struct rvd_record *)0)->delay) <=
+                   RIT_BANK_TRAIN_ADDRESS + RIT_BANK_TRAIN_STRIDE &&
                RVD_CODE + RVD_CODE_BYTES <= RVD_SAVE - 0x20000000u,
                "Disjoint copied divider witness and retained trains");
 
@@ -1957,8 +1960,10 @@ static void reset_timing(struct accu_result *result)
     else
         accu_exact(result, p->failed, 0);
     size_t bytes = offsetof(struct rit_packet, call);
-    if (rit_vector_divider(p->profile))
+    if (rit_first_read(p->profile))
         bytes += sizeof p->divider;
+    else if (rit_vector_divider(p->profile))
+        bytes += offsetof(struct rvd_record, delay);
     else if (rit_vector_profile(p->profile))
         bytes += sizeof p->vector;
     else if (rit_call_profile(p->profile))
@@ -2007,6 +2012,7 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_PHASE_TURNAROUND, RIT_PHASE_TURNAROUND + RIT_TURNAROUND_VISITS - 1, 1, "Independent early read and proxy store holdoffs"},
     {RVW_FIRST, RVW_LAST, 1, "First IPL1 Watch with cold or primed vector and reciprocal local controls"},
     {RVD_FIRST, RVD_LAST, 1, "Read-only PIF divider witness before PRE-NMI and at the first IPL1 Watch"},
+    {RVF_FIRST, RVF_LAST, 1, "First warm PIF read with +0, +576 or +1152 CPU clocks, cold/hot vector pairs"},
     {RIT_ENTRY_FIRST, RIT_ENTRY_DPC, 1, "Live Reset Count and rearmed SP_STATUS, SP DMA busy and DPC reads"},
     {RIT_PAIR_UNINTERRUPTED, RIT_PAIR_TAIL, 1, "PIF write pair through relocation, command dwell and tail control"},
     {RIT_CADENCE_TIGHT, RIT_CADENCE_DELAY, 1, "Pre-exchange PIF LW cadence, annulled control and middle offer phase"},

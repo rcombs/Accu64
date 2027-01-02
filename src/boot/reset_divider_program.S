@@ -7,6 +7,7 @@
     .section .rodata.reset_divider,"a",@progbits
     .balign 32
     .globl rvd_exception, rvd_visit, rvd_end, rvd_jump
+    .globl rvd_first_cut, rvd_first_close, rvf_delay, rvf_save
 
     .macro rvd_regs op
     lui     $k0,RVD_SAVE>>16
@@ -95,6 +96,7 @@ rvd_visit:
     subu    $t1,$t1,$t0
     bltz    $t1,.Lhold
      nop
+rvd_first_cut:
     beqz    $v0,.Lopen
      nop
 
@@ -129,6 +131,7 @@ rvd_visit:
     sw      $t6,20($t8)
     bnez    $v0,.Ladvance
      addiu  $t8,$t8,RVD_CUT_BYTES
+rvd_first_close:
     move    $a2,$t4
     bgtz    $a1,.Lnext
      move   $a3,$zero
@@ -155,6 +158,28 @@ rvd_visit:
 .Lexit:
     jr      $ra
      nop
+
+    /* Selected only after the pre-PRE-NMI control has returned. Every
+       delay uses the same cached two-slot loop and the same PIF LW PC.
+       VR4300 UM §§4.2 and 6.3.3 describe the delay slot and Count.
+       The first opening tap is RVF_RUNWAY + 2 * a2 clocks from this tap. */
+    .balign 32
+rvf_delay:
+    lui     $a2,RVF_DELAY>>16
+    lw      $a2,(RVF_DELAY&0xffff)($a2)
+    rvd_taps $k0,$k1,$t7
+.Ldelay:
+    bnez    $a2,.Ldelay
+     addiu  $a2,$a2,-1
+    b       .Lopen
+     nop
+
+rvf_save:
+    sw      $k0,RVF_TAPS($a0)
+    sw      $k1,RVF_TAPS+4($a0)
+    sw      $t7,RVF_TAPS+8($a0)
+    b       .Lnext
+     move   $a3,$zero
 rvd_end:
 
 rvd_jump:

@@ -13,8 +13,13 @@ try:
 except ImportError:
     from scope_mailbox import decode as decode_mailbox
 
-VECTOR_CASES = range(0xD8, 0xE0)
-DIVIDER_CASES = range(0xDC, 0xE0)
+VECTOR_CASES = range(0xD8, 0xE6)
+DIVIDER_CASES = range(0xDC, 0xE6)
+FIRST_READ_CASES = range(0xE0, 0xE6)
+FIRST_READ_TAPS = Struct(">3I")
+SERIAL_PERIOD = 96
+FIRST_READ_RELEASE = 259 * SERIAL_PERIOD
+FIRST_READ_EARLY_LEAD = 24 * SERIAL_PERIOD
 DIVIDER_READS = 7
 DIVIDER_TRACE = Struct(">48I")
 DIVIDER_MASKS = Struct(">2I")
@@ -187,6 +192,7 @@ def decode(raw):
             or not (profile in range(1, 7) or early_watch or vector_case)
             or stage >= len(STAGES)
             or len(raw) != PACKET.size + (VECTOR_SIZE + DIVIDER_SIZE * (profile in DIVIDER_CASES)
+                                          + FIRST_READ_TAPS.size * (profile in FIRST_READ_CASES)
                                           if vector_case else CALL.size if call else SI.size if staged_si else
                                           REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
                                           PHASE.size if phase_case or pair_case else ENTRY.size if entry_case else
@@ -313,6 +319,8 @@ def decode(raw):
         phase_payload["vector_residency"] = vector
         if profile in DIVIDER_CASES:
             phase_payload["serial_divider"] = decode_divider(raw, vector)
+        if profile in FIRST_READ_CASES:
+            phase_payload["first_read"] = decode_first_read(raw, vector, phase_payload["serial_divider"], profile)
     return dict(version=version, profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
                 watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
@@ -421,6 +429,42 @@ def decode_divider(raw, vector):
 def count_half(tap):
     half = elapsed(tap[1], tap[0]) - 1
     return half if half in (0, 1) and elapsed(tap[2], tap[0]) == 3 else None
+
+
+def clock_choices(taps, origin):
+    half = count_half(taps)
+    base = 2 * elapsed(taps[0], origin)
+    return (base, base + 1) if half is None else (base + half,)
+
+
+def decode_first_read(raw, vector, divider, profile):
+    delay = FIRST_READ_TAPS.unpack_from(raw, PACKET.size + VECTOR_SIZE + DIVIDER_SIZE)
+    first = divider["early"]["cuts"][0]
+    reset = vector["reset"]
+    origin = divider["epoch"]
+    grids = []
+    for train in (divider["pre"], divider["early"]):
+        choices = set(range(SERIAL_PERIOD))
+        for cut in train["cuts"]:
+            choices &= {t % SERIAL_PERIOD for t in clock_choices(cut["close"], origin)}
+        grids.append(sorted(choices))
+    restart = None
+    if vector["region"] == 2 and reset["issue_half"] is not None:
+        restart = 2 * elapsed(reset["issue"][2], origin) + reset["issue_half"] + vector["slots"]
+    watch = clock_choices(reset["vector"], origin)
+    issue = tuple(t + 9 for t in clock_choices(first["open"], origin))
+    close = clock_choices(first["close"], origin)
+    fitted_close = [] if restart is None else [t - restart for t in close if (t - restart) % SERIAL_PERIOD == 0]
+    return dict(delay_taps=delay, extra_clocks=((profile - 0xE0) // 2) * 6 * SERIAL_PERIOD,
+                runway_clocks=tap_clocks(delay, first["open"]),
+                pre_grid=grids[0], early_grid=grids[1],
+                common_grid=sorted(set(grids[0]) & set(grids[1])),
+                restart_residue=None if restart is None else restart % SERIAL_PERIOD,
+                watch_to_issue=sorted({t - w for t in issue for w in watch}),
+                watch_to_dependent_close=sorted({t - w for t in close for w in watch}),
+                inferred_restart_to_issue=None if restart is None else [t - restart for t in issue],
+                inferred_restart_to_close=None if restart is None else [t - restart for t in close],
+                inferred_restart_to_grid_close=fitted_close)
 
 
 def decode_retrap(raw, first, first_ipl3):
@@ -1092,7 +1136,18 @@ def check_vector(packet):
 
 def check_divider(packet):
     divider = packet["serial_divider"]
-    reverse = packet["profile"] & 2
+    first_read = packet.get("first_read")
+    reverse = first_read is None and packet["profile"] & 2
+    if first_read is not None and first_read["runway_clocks"] != 13 + first_read["extra_clocks"]:
+        raise ValueError("RIT1 first-read delay misses its cached runway")
+    if first_read is not None and first_read["restart_residue"] is not None:
+        if first_read["restart_residue"] not in first_read["common_grid"]:
+            raise ValueError("RIT1 first-read trains do not share the clean restart grid")
+        close, = first_read["inferred_restart_to_grid_close"]
+        issue, = first_read["inferred_restart_to_issue"]
+        if close < FIRST_READ_RELEASE or (issue <= FIRST_READ_RELEASE - FIRST_READ_EARLY_LEAD
+                                          and close != FIRST_READ_RELEASE):
+            raise ValueError("RIT1 first read misses the warm recovery edge")
     epoch = divider["epoch"]
     for trace, mask in zip((divider["pre"], divider["early"]), divider["masks"], strict=True):
         if (trace["done"] != DIVIDER_READS or (trace["pre_si"] | trace["post_si"]) & 3
@@ -1106,7 +1161,8 @@ def check_divider(packet):
             low = divider_phase(cut["close"][0], 0, epoch)
             half = cut["return_half"]
             possible &= {low, (low + 1) % 6} if half is None else {(low + half) % 6}
-            if (cut["issue_half"] is None or not 8192 <= elapsed(cut["open"][0], previous) <= 8448
+            delay = first_read["extra_clocks"] // 2 if first_read and trace is divider["early"] and not i else 0
+            if (cut["issue_half"] is None or not 8192 <= elapsed(cut["open"][0], previous) - delay <= 8448
                     or not 16 <= elapsed(cut["close"][0], cut["open"][2]) <= 65536
                     or not 0 < elapsed(cut["close"][1], cut["close"][0]) < elapsed(cut["close"][2], cut["close"][0]) < 8192
                     or i and divider_phase(cut["open"][0], cut["issue_half"], anchor) != (6-i if reverse else i-1)):
