@@ -107,6 +107,15 @@ slot. They leave SP DMA idle and CPU interrupt delivery disabled.
 The fixture restores the saved IMEM words if the probe returns or
 traps through the guard.
 
+#1299 uses SYSCALL code `0x10000` so the unclaimed application code
+reaches the RDK's general exception handler. The ROM requires ExcCode
+8, EPC at the patched instruction and Cause.BD clear.
+[VR4300 User's Manual §6.4.10](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=191)
+
+Cold selection #1299/0
+publishes an SLX1 packet with the SP status, the two IMEM words, the
+RDRAM LD result, opcode, slot PC, Cause and EPC.
+
 `MEMMAPARM` precedes the usual `MEMMAPTRY` line. It contains the
 test ID, target address, CPU access PC, instruction, SP_STATUS, IMEM
 LW result and the two RDRAM LD halves in that order. A qualified

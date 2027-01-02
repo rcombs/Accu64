@@ -108,6 +108,26 @@ independent evidence.
 
 [Fixture and result fields](../memory-map.md#canonical-sp-imem-doubleword-load)
 
+### Current RDK syscall control
+
+On Accu64 `85a794518` with RDK `db6698d2`, the original #1299 cold
+selection reached startup without publishing a mailbox. The
+interactive control reached `MEMMAPARM` with SP_STATUS `00000001`,
+IMEM LW `91a2b3c4`, RDRAM LD `2e3d4c5ba4b3c2d1`, and syscall
+instruction `0000000c`. The run produced no completion marker.
+The pinned RDK routes code zero into the thread scheduler before
+consulting the general exception callback.
+
+Using application code `0x10000` (`0040000c`) preserved both load
+controls. The repaired cold selection published `MATCH_EXPECTED`
+and an SLX1 packet with Cause `00000020`, EPC equal to the actual
+slot at `801178e0`, and BD clear. A separate interactive boot
+published the same result and packet CRC. Scorer replay rejected a
+wrong EPC, BD set, the wrong ExcCode, an absent exception, and incorrect
+SP state or load data. This qualification uses the returning #1299
+control. The earlier #1298 and #1300 stall observations retain their
+original ROM provenance.
+
 ## Canonical SP DMEM doubleword load
 
 The exact candidate ROM
