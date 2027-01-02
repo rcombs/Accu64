@@ -1909,6 +1909,55 @@ Selectors `0x04` and `0x07` retain the original independent cuts.
 [VR4300 User's Manual §§6.3.3, 6.3.12, 6.4.6 and 6.4.17](https://hack64.net/docs/VR43XX.pdf#page=179)
 · [IPL1 SP accesses](https://github.com/decompals/N64-IPL/blob/main/src/pifrom.s#L47-L65)
 
+#### Same-read retraps through IPL1
+
+On-demand selectors `0xd0`–`0xd7` take the same initial Watch at
+`0xbfc00018` and use the original vector's first Count instruction.
+An installed handler preserves the live application registers and
+rearms the same read through a bounded train. It records an initial
+reference return, then seven returns with 0 through 6 independent NOP
+slots before the shared leave stamp. The last same-read hit arms the
+selected downstream Watch. The terminal handler disarms Watch and
+returns to the stock IPL1 instruction. Any unexpected EPC, Cause,
+or excess hit disarms Watch before return.
+
+| Selector | Closing store in the sweep | Pad order | Downstream Watch |
+| --- | --- | --- | --- |
+| `0xd0` / `0xd1` | Uncached | Forward / reverse | First SP_STATUS store |
+| `0xd2` / `0xd3` | Cached | Forward / reverse | First SP_STATUS store |
+| `0xd4` / `0xd5` | Uncached | Forward / reverse | First SP_DMA_BUSY read |
+| `0xd6` / `0xd7` | Cached | Forward / reverse | First SP_DMA_BUSY read |
+
+The two store aliases have the same physical word and instruction
+positions. Both visitors prime its cached line. The next handler reads
+the closing stamp through the chosen alias and retains a separate
+uncached read of the backing word. The initial and terminal handlers
+publish their stamps to uncached records.
+
+The packet records the actual Count at each vector and before each
+exit store, the selected NOP address, raw Watch and exception state,
+and a three-tap local Count half-phase witness. The cold handler's
+triplet can span an instruction refill. The hot triplet witnesses the
+CPU Count half before the restore sequence. The sweep does not have
+an independent PIF grant or SP_STATUS completion timestamp.
+
+A same-read return ends on a fresh Watch at the original read EPC.
+It measures the closing store, synchronization, ERET, resumed IPL1
+instruction supply and Watch entry. The downstream interval also
+includes the reissued read and the intervening stock instructions.
+Use the original `0x90`–`0x92` selectors as separate references for
+the old handler's exit and early MMIO progression.
+
+The ROM checks the seven hot returns against a three-Count grid
+anchored to the first same-read return of each Reset. The cached
+store also checks 358–361 Count to the next vector. At the measured
+boundary residue both 358 and 361 land on the grid. Absolute
+uncached and downstream intervals remain observational.
+
+[`check_reset_timing.py`](../tools/check_reset_timing.py) decodes both
+families. Each run uses a selected ROM and one attended physical Reset.
+[Console qualification](qualification/boot.md#ipl1-sp_status-same-read-phase-sweep)
+
 ### IPL2 progress cuts
 
 Selectors `0x07` through `0x0f` use the same first-instruction Count

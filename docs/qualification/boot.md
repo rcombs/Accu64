@@ -2450,6 +2450,45 @@ fetches. The ROM grades the warm, generation and Watch checks.
 [Fixture](../boot.md#reset-entry-and-early-ipl1-mmio) ·
 [Exact ROMs, physical packets and signed native comparisons](</Volumes/TAS-Mini External/Accu64Validation/runs/reset-entry-count-bracket-7019498935d0-scoped/README.md>)
 
+### IPL1 SP_STATUS same-read phase sweep
+
+The eight reciprocal #4057 selectors `0xd0`–`0xd7` use independent
+direct SC64 cold boots, neutral four-port input and one physical Reset
+per visit. Every sweep recovered through the warm loader with ten
+valid Watch hits and its own generation nonce. The original first
+Watch, first SP_STATUS store and SP_DMA_BUSY selectors
+`0x90`–`0x92` ran from the same cartridge.
+
+Across the eight visits, all 56 hot returns landed on a three-Count
+grid relative to the first same-read return on that boot. The cached
+closing store kept each stamp in the warmed line while the uncached
+backing read showed the sentinel. Its hot returns took 358–361 Count.
+At the boundary phase the console returned at both 358 and 361.
+The other two phases each admit one Count value in that interval.
+The ROM checks both the grid and the cached interval.
+
+The uncached closing store published the stamp to the same backing
+word and returned in 363–366 Count on the same grid. The cadence
+survives when external publication of the closing stamp is removed.
+The interval includes the local store, SYNC, ERET, resumed instruction
+supply and Watch entry. A separate aperture retains the downstream
+Watch after the stock SP_STATUS load resumes.
+
+| Closing observer | Leave to SP_STATUS store | Leave to SP_DMA_BUSY |
+| --- | ---: | ---: |
+| Original `0x91` and `0x92` | 1,287 | 1,644 |
+| Retrapping handler with uncached closing store | 1,260–1,262 | 1,617–1,619 |
+| Retrapping handler with cached closing store | 1,257 | 1,613–1,614 |
+
+Replay of the in-ROM scorer rejects constant-duration and off-grid
+alternatives, plus one full period of extra latency throughout a
+cached sweep. The archived per-hit records keep the realized leave
+phase, the cold and hot Count taps, the original controls and the
+signed differences for both downstream endpoints.
+
+[Fixture](../boot.md#same-read-retraps-through-ipl1) ·
+[Qualification, ROMs and packets](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-first-retrap-phase-2985ce0d815b-scoped/README.md>)
+
 ### IPL2 no-call progress cuts
 
 [Progress selectors and packet](../boot.md#ipl2-progress-cuts)
