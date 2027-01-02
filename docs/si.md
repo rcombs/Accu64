@@ -4243,6 +4243,11 @@ the actual transmit and receive bytes and adjacent guards. Video is
 quiet and refresh remains enabled. The signed spacing is measured from
 raw completion before the ACK, with CPU interrupts masked.
 
+EPR1 records the inherited SI DMA-error bit before preflight. It
+checks that the bit is preserved at every DMA completion, after every
+ACK, and after fixture restoration. Busy-write tests can leave this
+bit set until reset.
+
 Default crosses the three STATUS shapes at short and long gaps in
 all six phases on direct NTSC SummerCart64 with 4 Kbit EEPROM.
 Parameters 1 and 2 expand the matrix in opposite orders. Parameters

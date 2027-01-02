@@ -8,6 +8,7 @@
 #define EPR_BANK_HI    12
 #define EPR_RI_END     16
 #define EPR_COMPLETED  20
+#define EPR_SI_ERROR   24
 #define EPR_ACTIONS    32
 
 #define EPR_ADDRESS     0

@@ -11,9 +11,8 @@ try:
 except ImportError:
     from scope_mailbox import decode as decode_mailbox
 
-HEADER = Struct(">4s26I")
-PLAN = Struct(">8I")
-ACTION = Struct(">17I")
+HEADER_PREFIX = Struct(">4s7I")
+HEADERS = {1: Struct(">4s26I"), 2: Struct(">4s27I")}
 ROW = Struct(">142I")
 MASK = 0xffffffff
 SHAPES = ("padded", "plain", "unaddressed", "read", "no-download")
@@ -27,12 +26,15 @@ def span(end, start):
 def decode(raw):
     if raw.startswith(b"ASMB"):
         _, raw = decode_mailbox(raw)
-    magic, version, id_, profile, count, planned, failed, cart, *setup = HEADER.unpack_from(raw)
-    if ((magic, version, id_) != (b"EPR1", 1, 4168) or profile not in (0, 1, 2, 3, 4)
-            or not 0 <= count <= planned or len(raw) != HEADER.size + count * ROW.size):
+    magic, version, id_, profile, count, planned, failed, cart = HEADER_PREFIX.unpack_from(raw)
+    header = HEADERS.get(version)
+    if (magic != b"EPR1" or id_ != 4168 or header is None or profile not in (0, 1, 2, 3, 4)
+            or not 0 <= count <= planned or len(raw) != header.size + count * ROW.size):
         raise ValueError("Invalid EPR1 header")
+    setup = header.unpack_from(raw)[8:]
+    si_error = setup[19] if version == 2 else None
     rows = []
-    for w in ROW.iter_unpack(raw[HEADER.size:]):
+    for w in ROW.iter_unpack(raw[header.size:]):
         shape, errors, origin, phase, bank_lo, bank_hi, ri_end, complete = w[:8]
         transfers = []
         for i in range(4):
@@ -53,9 +55,10 @@ def decode(raw):
         forward = span(transfers[2]["irq"], prior["irq"])
         rows.append(dict(shape=SHAPES[shape], flags=errors, origin=origin, phase=phase, bank=[bank_lo, bank_hi],
                          ri_end=ri_end, complete=complete, opening=opening, gap=gap, turnaround=forward,
+                         si_error=w[8] if version == 2 else None,
                          transfers=transfers, packets=packets))
     return dict(id=id_, profile=profile, count=count, planned=planned, failed=failed, cart=cart,
-                source=setup[:2], saved_pif=setup[2:18], restored=setup[18], rows=rows)
+                source=setup[:2], saved_pif=setup[2:18], restored=setup[18], si_error=si_error, rows=rows)
 
 
 def main():
@@ -67,6 +70,8 @@ def main():
     result = decode(args.packet.read_bytes())
     print(f"EPR1 #{result['id']} /{result['profile']}, {result['count']}/{result['planned']} visits, "
           f"flags {result['failed']:#x}, restored {result['restored']}")
+    if result["si_error"] is not None:
+        print(f"Inherited SI DMA-error bit: {result['si_error']:#x}")
     for i, row in enumerate(result["rows"]):
         write = row["transfers"][2]
         reply = row["packets"][1][:28]

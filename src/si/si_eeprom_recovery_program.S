@@ -133,6 +133,8 @@ epr_image:
     sw      $t2,EPR_ACK_HI($s1)
     sw      $t3,EPR_CLEARED($s1)
     sw      $t4,EPR_ACK_MI($s1)
+    lw      $t0,EPR_SI_ERROR($s0)
+    xor     $t3,$t3,$t0
     andi    $t3,$t3,0x100b
     andi    $t4,$t4,2
     or      $t3,$t3,$t4

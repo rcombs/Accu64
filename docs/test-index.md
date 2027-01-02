@@ -2076,7 +2076,7 @@ ID | Test | Run | Registration
 4164 | sp.store-width-dependent-use (CPU clocks) | [`store_use`](../src/sp/sp_store_width_turn.c#L288) → [`run`](../src/sp/sp_store_width_turn.c#L227) | [`sp_store_width_turn.c`](../src/sp/sp_store_width_turn.c#L304)
 4166 | rcp.word-consumers (CPU clocks) | [`test`](../src/sp/sp_word_consumers.c#L190) | [`sp_word_consumers.c`](../src/sp/sp_word_consumers.c#L263)
 4167 | pi.rom-read-start-lanes | [`prl_test`](../src/pi/cart_read_lanes.inc#L169) | [`pi.c`](../src/pi/pi.c#L562)
-4168 | si.eeprom-status-reply-recovery (Count) | [`epr_scope`](../src/si/si_eeprom_recovery.inc#L229) | [`si_eeprom_recovery.inc`](../src/si/si_eeprom_recovery.inc#L331)
+4168 | si.eeprom-status-reply-recovery (Count) | [`epr_scope`](../src/si/si_eeprom_recovery.inc#L232) | [`si_eeprom_recovery.inc`](../src/si/si_eeprom_recovery.inc#L336)
 4169 | ri.first-blank-observer | [`first_blank`](../src/rdram/ri_first_blank.c#L271) | [`ri_first_blank.c`](../src/rdram/ri_first_blank.c#L333)
 
 ## 65500–65599

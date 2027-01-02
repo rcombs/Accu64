@@ -29,7 +29,7 @@ struct epr_action {
     uint32_t issue[3], issue_hi, irq[2], irq_mi, status, cursor, ack[2], cleared, ack_mi;
 };
 struct epr_plan {
-    uint32_t origin, phase, bank[2], ri_end, completed, reserved[2];
+    uint32_t origin, phase, bank[2], ri_end, completed, si_error, reserved;
     struct epr_action action[EPR_TRANSFERS];
 };
 struct epr_row {
@@ -39,13 +39,14 @@ struct epr_row {
 };
 struct epr_capture {
     uint32_t magic, version, id, profile, count, planned, failed, cart;
-    uint32_t source[2], saved_pif[WORDS], restored;
+    uint32_t source[2], saved_pif[WORDS], restored, si_error;
     struct epr_row rows[EPR_FULL_ROWS];
 };
 struct epr_buffer { uint32_t words[WORDS], guard[WORDS]; };
 #define EPR_PLAN (*(struct epr_plan *)(accu_scratch + EPR_PLAN_OFFSET))
 #define EPR_CAPTURE (*(struct epr_capture *)ACCU_SCRATCH(probe_packet))
 _Static_assert(offsetof(struct epr_plan, action) == EPR_ACTIONS &&
+               offsetof(struct epr_plan, si_error) == EPR_SI_ERROR &&
                offsetof(struct epr_action, ack_mi) == EPR_ACK_MI &&
                sizeof(struct epr_action) == EPR_ACTION_BYTES && sizeof(EPR_PLAN) <= 320 &&
                EPR_CODE_OFFSET + EPR_CODE_BYTES <= EPR_PLAN_OFFSET &&
@@ -81,7 +82,7 @@ static void epr_packet(volatile uint32_t *words, unsigned shape, bool read)
     b[63] = 1;
 }
 
-static bool epr_baseline(volatile uint32_t *work, bool read)
+static bool epr_baseline(volatile uint32_t *work, bool read, uint32_t error)
 {
     epr_packet(work, EPR_STATUS_PADDED, read);
     if (!write_packet(work))
@@ -94,7 +95,8 @@ static bool epr_baseline(volatile uint32_t *work, bool read)
     if (!wait_completion())
         return false;
     acknowledge();
-    return !(*mi_irq & MI_SI);
+    return (si[SI_STATUS] & (SI_BUSY | SI_INTERRUPT | SI_ERROR)) == error &&
+           !(*mi_irq & MI_SI);
 }
 
 static bool epr_action_valid(const struct epr_plan *p, unsigned i)
@@ -111,9 +113,9 @@ static bool epr_action_valid(const struct epr_plan *p, unsigned i)
            delay <= 96 && a->issue_hi - open <= 96 &&
            a->irq[0] - open <= a->irq[1] - open && a->irq[1] - a->irq[0] <= 96 &&
            a->irq[1] - open < WINDOW_COUNT && (a->irq_mi & MI_SI) &&
-           (a->status & 0x101f) == SI_INTERRUPT && a->cursor == a->address + 56 &&
+           (a->status & 0x101f) == (SI_INTERRUPT | p->si_error) && a->cursor == a->address + 56 &&
            hold - a->ack_wait <= 256 && a->ack[1] - a->ack[0] <= 96 &&
-           !(a->cleared & 0x101f) && !(a->ack_mi & MI_SI);
+           (a->cleared & 0x101f) == p->si_error && !(a->ack_mi & MI_SI);
 }
 
 static bool epr_reply_valid(const uint32_t tx[WORDS], const uint32_t rx[WORDS],
@@ -140,11 +142,11 @@ static bool epr_reply_valid(const uint32_t tx[WORDS], const uint32_t rx[WORDS],
 }
 
 static void epr_visit(struct epr_row *r, unsigned phase, unsigned gap, unsigned status_gap, unsigned ack_wait,
-                      uint32_t origin, bool eeprom)
+                      uint32_t origin, bool eeprom, uint32_t error)
 {
     volatile struct epr_buffer *const dma = UncachedAddr(accu_scratch + EPR_DMA_OFFSET);
     struct epr_plan *const p = &EPR_PLAN;
-    *p = (struct epr_plan){.origin = origin, .phase = phase};
+    *p = (struct epr_plan){.origin = origin, .phase = phase, .si_error = error};
     const bool predecessor_read = r->shape == EPR_READ_PREDECESSOR;
     const bool no_download = r->shape == EPR_NO_DOWNLOAD;
     epr_packet(dma[0].words, r->shape, predecessor_read);
@@ -208,7 +210,8 @@ static void epr_finish(struct accu_result *result)
 {
     struct epr_capture *const p = &EPR_CAPTURE;
     bool restored = (si[SI_DRAM] == saved_dram) && !!(*mi_mask & MI_SI) == saved_mask &&
-                    !(*mi_irq & MI_SI) && !(si[SI_STATUS] & (SI_BUSY | SI_INTERRUPT));
+                    !(*mi_irq & MI_SI) &&
+                    (si[SI_STATUS] & (SI_BUSY | SI_INTERRUPT | SI_ERROR)) == p->si_error;
     for (unsigned i = 0; i < WORDS; ++i)
         restored &= pif_ram[i] == p->saved_pif[i];
     p->restored = restored;
@@ -244,11 +247,13 @@ static void epr_scope(struct accu_result *result)
     const bool eeprom = profile <= 2;
     memset(p, 0, offsetof(struct epr_capture, rows) + count * sizeof p->rows[0]);
     p->magic = EPR_MAGIC;
-    p->version = 1;
+    p->version = 2;
     p->id = EPR_ID;
     p->profile = profile;
     p->planned = count;
     p->cart = usb_getcart();
+    /* Earlier busy-write tests can leave DMA error set until reset. */
+    p->si_error = si[SI_STATUS] & SI_ERROR;
     for (unsigned i = 0; i < WORDS; ++i)
         p->saved_pif[i] = uncached_scratch()->saved[i];
     accu_after_cleanup(epr_finish);
@@ -261,7 +266,7 @@ static void epr_scope(struct accu_result *result)
     volatile uint32_t *const work = uncached_scratch()->packet;
     volatile const uint8_t *const data = (const void *)work;
     changed_packet = true;
-    if (!epr_baseline(work, false)) {
+    if (!epr_baseline(work, false, p->si_error)) {
         p->failed = EPR_BAD_SETUP;
         return;
     }
@@ -270,7 +275,7 @@ static void epr_scope(struct accu_result *result)
         return;
     }
     if ((eeprom && (data[6] != 3 || data[8] || data[9] != 0x80 || data[10])) ||
-        !epr_baseline(work, true) || data[5] != (eeprom ? 8 : 0x88)) {
+        !epr_baseline(work, true, p->si_error) || data[5] != (eeprom ? 8 : 0x88)) {
         p->failed = EPR_BAD_SETUP;
         return;
     }
@@ -310,12 +315,12 @@ static void epr_scope(struct accu_result *result)
         }
         struct epr_row *const r = &p->rows[p->count++];
         r->shape = shape;
-        epr_visit(r, phase, gap, status_gap, ack_wait, origin, eeprom);
+        epr_visit(r, phase, gap, status_gap, ack_wait, origin, eeprom, p->si_error);
         p->failed |= r->failed;
         if (r->plan.completed != EPR_TRANSFERS)
             break;
     }
-    if (p->count != p->planned || !epr_baseline(work, true) || data[5] != (eeprom ? 8 : 0x88) ||
+    if (p->count != p->planned || !epr_baseline(work, true, p->si_error) || data[5] != (eeprom ? 8 : 0x88) ||
         work[2] != p->source[0] || work[3] != p->source[1])
         p->failed |= EPR_BAD_RESTORE;
 }
