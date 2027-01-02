@@ -7,7 +7,7 @@
     .set noat
     .section .rodata.uncached_timer,"a",@progbits
     .balign 32
-    .globl utr_image, utr_stream, utr_vector, utrd_image, utrf_image
+    .globl utr_image, utr_stream, utr_vector, utrd_image, utrf_image, utrg_image
 
 /* a0 is the fixed live record, a1 masked Status, a2 the stream alias,
    and a3 the launch residue (and the masked-control bit). */
@@ -28,7 +28,7 @@
     .endif
     addiu   $s2,$t0,.Lexit\@-\image
     addiu   $t8,$t0,.Ltrap\@-\image
-    .if \redirect == 2
+    .if \redirect >= 2
     addiu   $s3,$t0,UTR_STREAM_OFFSET + UTRD_BODY_WORDS * 4
     .elseif \redirect
     addiu   $s3,$a2,UTRD_BODY_WORDS * 4
@@ -163,6 +163,14 @@
 .Lpad_start\@:
     .space UTR_PAD_SLOTS * 4
 .Lpad_end\@:
+    .if \redirect == 3
+    /* Give every target stamp an independent destination. The closing
+       triplet and all tap values stay in registers until the hot exit. */
+    xori    $t3,$s4,UTRG_POISON_BIT
+    move    $t4,$t3
+    move    $t5,$t3
+    move    $t6,$t3
+    .endif
     b       .Lopening\@
      nop
 .Lpad_branch_end\@:
@@ -250,6 +258,12 @@
     nop
     nop
     mfc0    $v0,$9
+    .if \redirect == 3
+    sw      $t3,UTRG_TAPS+0($a0)
+    sw      $t4,UTRG_TAPS+4($a0)
+    sw      $t5,UTRG_TAPS+8($a0)
+    sw      $t6,UTRG_TAPS+12($a0)
+    .endif
     mfc0    $t3,$12
     mfc0    $t4,$13
     sw      $t0,UTR_OPEN($a0)
@@ -285,7 +299,7 @@
      ld     $s5,40($a0)
 
     .if \redirect
-    .if \redirect == 2
+    .if \redirect >= 2
     /* Enter at either of these words to add one or two independent
        markers without moving the original body, JR or delay slot. */
     .org \image+UTR_STREAM_OFFSET-8
@@ -344,4 +358,5 @@ utr_vector:
 
     utr_worker utrd_image,1
     utr_worker utrf_image,2
+    utr_worker utrg_image,3
     .set pop

@@ -72,7 +72,7 @@ static unsigned sync_inspect(const struct redirect_packet *p, const struct sync_
     const unsigned work = sync_work(exception, arm);
     const unsigned even = (work & EVEN_BITS) | (lead == 2 ? TRF_EXTRA_EVEN : 0);
     const unsigned odd = (work & ODD_BITS) | (lead ? TRF_EXTRA_ODD : 0);
-    unsigned flags = redirect_opening(p, r, false);
+    unsigned flags = redirect_opening(p, s, r->phase, r->ticks, &r->exit_clocks, false);
     r->retired = s->retire[0] | s->retire[1];
     if (s->done != 1 || s->final_work[0] != even || s->final_work[1] != odd ||
         s->final_status != status || ((s->final_cause | s->ack_cause) & UTR_IP7))

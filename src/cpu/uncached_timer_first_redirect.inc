@@ -93,15 +93,9 @@ static void first_cleanup(void)
     }
 }
 
-static bool first_install_target(unsigned route, unsigned kind, uintptr_t pc)
+static bool first_write_target(uintptr_t pc, const uint32_t *image, bool sp_target)
 {
-    const uint32_t *const code = utrf_image + UTRD_TARGET_OFFSET / 4;
-    uint32_t image[TRF_TARGET_WORDS];
-    memcpy(image, code, sizeof image);
-    if (kind == TRF_SYSCALL_FIRST || kind == TRF_SYSCALL_NEXT)
-        image[kind - TRF_SYSCALL_FIRST] = TRF_SYSCALL;
-
-    if (route == TRF_IMEM || route == TRF_DMEM) {
+    if (sp_target) {
         volatile uint32_t *const target = (void *)pc;
         for (unsigned i = 0; i < TRF_TARGET_WORDS; ++i)
             target[i] = image[i];
@@ -110,9 +104,20 @@ static bool first_install_target(unsigned route, unsigned kind, uintptr_t pc)
             if (target[i] != image[i])
                 return false;
     } else {
-        accu_install_code((void *)(UTR_CODE + UTRD_TARGET_OFFSET), image, sizeof image);
+        accu_install_code((void *)(UTR_CODE + UTRD_TARGET_OFFSET), image, TRF_TARGET_WORDS * sizeof *image);
     }
     return true;
+}
+
+static bool first_install_target(unsigned route, unsigned kind, uintptr_t pc)
+{
+    const uint32_t *const code = utrf_image + UTRD_TARGET_OFFSET / 4;
+    uint32_t image[TRF_TARGET_WORDS];
+    memcpy(image, code, sizeof image);
+    if (kind == TRF_SYSCALL_FIRST || kind == TRF_SYSCALL_NEXT)
+        image[kind - TRF_SYSCALL_FIRST] = TRF_SYSCALL;
+
+    return first_write_target(pc, image, route == TRF_IMEM || route == TRF_DMEM);
 }
 
 static unsigned first_timing(unsigned route, const struct row *r, struct first_case cell)
@@ -164,7 +169,7 @@ static unsigned first_inspect(const struct redirect_packet *p, struct row *r, st
     const unsigned syscall_word = cell.kind == TRF_SYSCALL_NEXT;
     const unsigned final_markers = syscall ? UTRD_BODY_WORDS + 1 + syscall_word : UTRD_MARKERS;
     const unsigned final_mask = (1u << final_markers) - 1;
-    unsigned flags = redirect_opening(p, r, paused);
+    unsigned flags = redirect_opening(p, s, r->phase, r->ticks, &r->exit_clocks, paused);
     if (s->done != 1 || s->final_work[0] != ((final_mask & EVEN_BITS) | even) ||
         s->final_work[1] != ((final_mask & ODD_BITS) | odd) ||
         s->final_status != masked || (s->ack_cause & UTR_IP7))

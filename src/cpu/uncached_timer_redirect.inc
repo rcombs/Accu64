@@ -130,11 +130,21 @@ struct redirect_live {
     uint32_t target;
 };
 
+struct fetch_row {
+    uint32_t phase, lead, pattern, direct, flags, clocks;
+    struct sample time;
+    uint32_t tap[UTRD_TARGET_WORDS];
+};
+enum { FETCH_MAX_ROWS = 252 };
+
 struct redirect_packet {
     uint32_t magic, version, id, profile, count, expected, flags, origin, source, target;
     uint32_t status, compare, restored_status, restored_compare;
     uint32_t mi_before, mi_after, sp_state[4], sp_after[4];
-    struct row row[MAX_ROWS];
+    union {
+        struct row row[MAX_ROWS];
+        struct fetch_row fetch[FETCH_MAX_ROWS];
+    };
 };
 
 static volatile const uint32_t *const redirect_mi = (void *)0xa4300000u;
@@ -192,17 +202,17 @@ static unsigned redirect_prefix(const struct redirect_packet *p, struct row *r)
            s->epc == pc && (!(s->cause & TRD_BD) || at_jump) ? 0 : BAD_PREFIX;
 }
 
-static unsigned redirect_opening(const struct redirect_packet *p, struct row *r, bool paused)
+static unsigned redirect_opening(const struct redirect_packet *p, const struct sample *s,
+                                 unsigned phase, unsigned ticks, uint32_t *clocks, bool paused)
 {
-    const struct sample *const s = &r->time;
     const unsigned open_half = s->open[1] - s->open[0] - 1;
     const unsigned age = UTR_BANK_AGE + (p->profile == 2 ? UTR_AGE_STEP : 0) +
                          (paused ? UTR_PAUSE_LEAD : 0);
     const uint32_t expected_ri = paused ? RI_CONFIG & ~RI_ENABLE : RI_CONFIG;
     unsigned flags = 0;
-    if (!interval(s->open, s->exit, &r->exit_clocks) ||
-        accu_count_phase_elapsed(s->open[2], p->origin, open_half) != r->phase ||
-        s->open[2] != s->goal || s->compare - s->open[2] != r->ticks ||
+    if (!interval(s->open, s->exit, clocks) ||
+        accu_count_phase_elapsed(s->open[2], p->origin, open_half) != phase ||
+        s->open[2] != s->goal || s->compare - s->open[2] != ticks ||
         s->compare != s->readback || (s->arm_cause & UTR_IP7) ||
         s->bank[1] - s->bank[0] > 96 || s->open[2] - s->bank[1] - age > 2 ||
         (s->ri_before & ~BANK) != expected_ri || (!paused && !(s->ri_before & BANK)) ||
@@ -215,7 +225,7 @@ static unsigned redirect_inspect(const struct redirect_packet *p, struct row *r)
 {
     const struct sample *const s = &r->time;
     const uint32_t masked = p->status & ~STATUS_IM_IE;
-    unsigned flags = redirect_opening(p, r, p->id == TRD_DRAM_HOT_ID);
+    unsigned flags = redirect_opening(p, s, r->phase, r->ticks, &r->exit_clocks, p->id == TRD_DRAM_HOT_ID);
     const uint32_t armed_status = r->masked ? masked : masked | UTR_IP7 | 1;
     if (s->done != 1 || s->final_work[0] != (TRD_MARK_MASK & EVEN_BITS) ||
         s->final_work[1] != (TRD_MARK_MASK & ODD_BITS) ||
