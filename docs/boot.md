@@ -2134,11 +2134,19 @@ without reading the payload. The two destination guards check
 for a write outside the transfer area.
 
 The guest grades the offer aperture, BUSY-to-completion
-transition, ACK and restoration. The decoder calculates
-elapsed service from the actual offer, and projects the same
-events onto the inferred restart when the wait runway supplies
-it. The warm transfer durations and the proposed firmware
-release interval remain observational.
+transition, ACK and restoration. The BUSY-clear and MI.SI
+brackets must admit a common effective service start at the
+later of the actual offer and the recovery gate. The guest
+compares each bracket with the corresponding settled service
+on the same boot. It uses the checkpoint and Count runway
+when they establish the restart, or a wider interval from the
+first Watch when the restart is ambiguous.
+
+The following PIF RAM load has its own service check against
+the settled reference. The decoder also reports its close
+phase when the restart is known. The recorded taps cannot
+rule out an interruption before the first close tap, so the
+exact close phase remains diagnostic.
 
 [SI register definitions](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm) ·
 [VR4300 Count register, §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164) ·

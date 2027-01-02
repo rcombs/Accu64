@@ -2651,11 +2651,36 @@ unresolved. The BUSY-clear and IRQ brackets overlap.
 The ROM grades the idle preflight, offer aperture, BUSY and IRQ
 witnesses, and SI recovery. C replay rejects a missing BUSY,
 an inherited IRQ, a wrong offer aperture, an overwritten
-guard and incomplete cleanup. The measured service durations
-remain observations.
+guard and incomplete cleanup.
+
+The service check admits a recovery gate at 22,656–23,040 CPU
+clocks from a known restart. The outer bands for the settled
+RD64B and following PIF RAM load are 12,864–14,016 and
+1,728–2,400 clocks, respectively. Each warm response is also
+checked against its same-boot settled reference, with 384
+clocks of allowance. The guest accounts for both edges of each
+poll bracket and both Count halves when using a Watch-relative
+gate.
+
+Replay of the C grade accepts all three original console packets
+and all three corrected native packets. It rejects all three
+overlong native packets at the effective service-start check,
+including `0xed`, where the late offer defines that start. The
+same classifications hold when replayed with an ambiguous
+restart. Altered packets check missing and excessive hold,
+individually plausible but incompatible BUSY and IRQ brackets,
+and too-short and too-long following RAM service. The exact
+RAM-close phase remains diagnostic.
+
+A fresh direct boot of `0xeb` passed the new ROM verdict. From
+restart, BUSY cleared at 36,158–36,233 clocks, MI.SI asserted at
+36,180–36,245 clocks, and the following RAM load closed at 47,136.
+The original `0xec` and `0xed` captures cover the later offers
+because the change uses the same sampler and packet layout.
 
 [Fixture](../boot.md#warm-si-rd64b-after-the-first-watch) ·
-[Scoped qualification and raw packets](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-first-ram-warm-ec1185ec7308-scoped/README.md>)
+[Original scoped qualification and raw packets](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-first-ram-warm-ec1185ec7308-scoped/README.md>) ·
+[Warm service score qualification and replays](</Volumes/TAS-Mini External/Accu64Validation/runs/warm-dma-late-bound-153c81c2deda-scoped/README.md>)
 
 ### IPL1 SP_STATUS same-read phase sweep
 
