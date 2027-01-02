@@ -24,15 +24,21 @@ void accu_probe_save_video(void)
         saved_vi[i] = vi[i];
 }
 
-void accu_probe_restore_video(void)
+static void restore_video(bool acknowledge_vi)
 {
     accu_vi_stop_scanout();
     for (unsigned i = 1; i < sizeof saved_vi / sizeof *saved_vi; ++i)
         if (i != 4)
             vi[i] = saved_vi[i];
-    vi[4] = 0;
+    if (acknowledge_vi)
+        vi[4] = 0;
     vi[0] = saved_vi[0];
     __asm__ volatile("sync" ::: "memory");
+}
+
+void accu_probe_restore_video(void)
+{
+    restore_video(true);
 }
 
 bool accu_probe_quiet_video(void)
@@ -113,7 +119,7 @@ bool accu_probe_claim_rdp_ai_video(struct accu_result *result)
     return true;
 }
 
-static void restore_sp_video(bool restore_dma_addresses)
+static void restore_sp_video(bool restore_dma_addresses, bool acknowledge_vi)
 {
     sp[4] = SP_WSTATUS_SET_HALT;
     const uint32_t start = TICKS_READ();
@@ -127,12 +133,17 @@ static void restore_sp_video(bool restore_dma_addresses)
         }
     }
     accu_overlap_sp_restore();
-    accu_probe_restore_video();
+    restore_video(acknowledge_vi);
 }
 
 void accu_probe_restore_sp_video(void)
 {
-    restore_sp_video(true);
+    restore_sp_video(true, true);
+}
+
+void accu_probe_restore_sp_video_preserve_vi_irq(void)
+{
+    restore_sp_video(true, false);
 }
 
 bool accu_probe_claim_sp_video(struct accu_result *result)
@@ -151,7 +162,7 @@ bool accu_probe_claim_sp_video(struct accu_result *result)
 static void restore_rdp_sp_video(bool restore_dma_addresses)
 {
     accu_rdp_restore();
-    restore_sp_video(restore_dma_addresses);
+    restore_sp_video(restore_dma_addresses, true);
     uint32_t mask = 0;
     for (unsigned i = 0; i < 6; ++i)
         mask |= (saved_mi_mask & (1u << i) ? 2u : 1u) << (2 * i);

@@ -14,6 +14,7 @@ bool accu_probe_claim_rdp_video(struct accu_result *);
 bool accu_probe_claim_rdp_ai_video(struct accu_result *);
 bool accu_probe_claim_sp_video(struct accu_result *);
 void accu_probe_restore_sp_video(void);
+void accu_probe_restore_sp_video_preserve_vi_irq(void);
 bool accu_probe_claim_rdp_sp_video(struct accu_result *);
 bool accu_probe_claim_rdp_sp_ram_video(struct accu_result *);
 void accu_probe_restore_rdp_sp_video(void);

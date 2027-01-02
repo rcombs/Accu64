@@ -71,7 +71,7 @@ enum {
     PWS_REG_VI_LINE = 0x3fe,
     PWS_BANKS = 2, PWS_WORDS = 3, PWS_WORD = 1,
     PWS_DEPTH_GUARD = 128, PWS_BANK_BIT = PRR_RI_BANK, PWS_BAD_RESTORE = 64, PWS_REG_EDGE_BRACKET = 96,
-    PWS_SP_MASK = 1, PWS_MI_MASK = PWS_SP_MASK | PRR_MI_SI,
+    PWS_SP_MASK = 1, PWS_VI_PENDING = 8, PWS_MI_MASK = PWS_SP_MASK | PRR_MI_SI,
 };
 
 struct pws_trace {
@@ -710,6 +710,10 @@ PWS_TEXT static void pws_run(struct accu_result *result, unsigned profile, bool 
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     if (registers) {
         p->reg.original = pws_register_state();
+        /* VI_CURRENT acknowledges pending VI. The parked compare
+           leaves an inherited request intact for the owner. */
+        if (p->reg.original.mi & PWS_VI_PENDING)
+            accu_on_cleanup(accu_probe_restore_sp_video_preserve_vi_irq);
         /* Park the compare outside the NTSC field before crossing the
            empty field. Stopping scanout also halts CURRENT. The
            register visits qualify their aperture against RI BANK. */
