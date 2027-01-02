@@ -1,13 +1,17 @@
 #include "sp_cpu_timing_layout.h"
+#include "sp_word_consumers_layout.h"
 #include "cpu/count_phase_gate.inc"
 #include "rdram/sru_refresh_poll.inc"
 
     .set noreorder
     .set noat
-    .section .rodata.sp_cpu_clock,"a",@progbits
+    /* The ordinary sampler keeps its 32-bit packet exactly. The wide
+       output uses the same placement and instructions through the close
+       triplet, with a seed in the first opening triplet's existing slot. */
+    .macro clock_runner name,wide=0
     .balign 32
-    .globl sp_cpu_clock
-sp_cpu_clock:
+    .globl \name
+\name:
     addiu $sp,$sp,-80
     sd    $ra,0($sp)
     sd    $s0,8($sp)
@@ -25,6 +29,15 @@ sp_cpu_clock:
     lw    $a1,SCT_DATA($a0)
     lw    $t3,SCT_SPAN($a0)
     lw    $a0,SCT_SEED($a0)
+    .if \wide
+    lui   $t0,(MWC_FPR_SEED >> 16)
+    ori   $t0,$t0,(MWC_FPR_SEED & 0xffff)
+    mtc1  $t0,$f12
+    lui   $t0,(MWC_GPR_HIGH >> 16)
+    ori   $t0,$t0,(MWC_GPR_HIGH & 0xffff)
+    dsll32 $t0,$t0,0
+    or    $a0,$a0,$t0
+    .endif
     move  $s4,$a2
     addiu $t2,$a2,SCT_RUNNER_BYTES
 1:  cache 0x14,0($a2)
@@ -53,25 +66,29 @@ sp_cpu_clock:
     sru_refresh_poll 1024
     move  $s6,$v0
     move  $s7,$t7
-    beqz  $v1,.Ldone
+    beqz  $v1,.Ldone\@
      addiu $s5,$t7,SCT_RI_AGE
 1:  mfc0  $t0,$9
     subu  $t0,$t0,$s5
     bltz  $t0,1b
      nop
     move  $a3,$s2
-    addiu $t9,$s4,.Lpad-sp_cpu_clock+20
+    addiu $t9,$s4,.Lpad\@-\name+20
     accu_count_phase_jump $s1
-.Lpad:
+.Lpad\@:
     .space 20,0
-    b     .Lstamps
+    b     .Lstamps\@
      nop
-.Lstamps:
+.Lstamps\@:
     /* 3/5 clocks before and 3/3 after. VR4300 UM §6.3.3 gives the
        half-rate Count. No SP MMIO or RDRAM access between the stamps
        apart from the selected body. */
     mfc0  $t0,$9
+    .if \wide
+    or    $v0,$a0,$zero
+    .else
     nop
+    .endif
     nop
     mfc0  $t1,$9
     nop
@@ -96,8 +113,16 @@ sp_cpu_clock:
     sw    $t8,12($s3)
     sw    $t9,16($s3)
     sw    $a3,20($s3)
+    .if \wide
+    /* Both result registers are observed after the complete close triplet. */
+    mfc1  $t2,$f12
+    sd    $v0,SCT_VALUE($s3)
+    sw    $t6,MWC_WITNESS($s3)
+    sw    $t2,MWC_FPR_RESULT($s3)
+    .else
     sw    $v0,SCT_VALUE($s3)
-.Ldone:
+    .endif
+.Ldone\@:
     sw    $s6,SCT_EDGE($s3)
     sw    $s7,SCT_EDGE+4($s3)
     ld    $ra,0($sp)
@@ -111,7 +136,13 @@ sp_cpu_clock:
     ld    $s7,64($sp)
     jr    $ra
      addiu $sp,$sp,80
-    .org sp_cpu_clock + SCT_RUNNER_BYTES
+    .org \name + SCT_RUNNER_BYTES
+    .endm
+
+    .section .rodata.sp_cpu_clock,"a",@progbits
+    clock_runner sp_cpu_clock
+    .section .rodata.sp_cpu_clock_wide,"a",@progbits
+    clock_runner sp_cpu_clock_wide,1
 
     # Position independent guest CPU instructions. The driver copies each
     # complete span to every execution address. Both sizes start on a line.
