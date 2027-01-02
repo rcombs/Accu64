@@ -2560,6 +2560,7 @@ static void owner_trial(struct owner_trial *r, struct owner_bank *bank, bool nts
 #include "si_pif_write_crossover.inc"
 #include "si_settled_store.inc"
 #include "si_rd64_steered.inc"
+#include "si_idle_descriptor.inc"
 #include "si_rd64_row.inc"
 #include "si_wr64_refresh.inc"
 #include "si_write_status.inc"

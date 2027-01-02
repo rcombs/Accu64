@@ -453,7 +453,7 @@ ID | Test | Run | Registration
 556 | si.read.burst-four | [`si_burst_read_4`](../src/si/si.c#L1661) → [`si_burst_case`](../src/si/si.c#L1552) | [`si.c`](../src/si/si.c#L2085)
 557 | si.reset.burst-one | [`si_reset_one_scope`](../src/si/si_startup.inc#L276) | [`si.c`](../src/si/si.c#L2086)
 558 | si.reset.burst-four | [`si_reset_four_profile`](../src/si/si_startup.inc#L537) | [`si.c`](../src/si/si.c#L2087)
-559 | si.pif.completion-ownership | [`si_completion_owner`](../src/si/si.c#L2575) | [`si.c`](../src/si/si.c#L2110)
+559 | si.pif.completion-ownership | [`si_completion_owner`](../src/si/si.c#L2576) | [`si.c`](../src/si/si.c#L2110)
 570 | si.pif.read-timing-3us.p1 | [`short_timing_p1`](../src/si/si.c#L1914) → [`controller_timing`](../src/si/si.c#L1039) | [`si.c`](../src/si/si.c#L2088)
 571 | si.pif.read-timing-3us.p2 | [`short_timing_p2`](../src/si/si.c#L1914) → [`controller_timing`](../src/si/si.c#L1039) | [`si.c`](../src/si/si.c#L2089)
 572 | si.pif.read-timing-3us.p3 | [`short_timing_p3`](../src/si/si.c#L1914) → [`controller_timing`](../src/si/si.c#L1039) | [`si.c`](../src/si/si.c#L2090)
@@ -2107,6 +2107,7 @@ ID | Test | Run | Registration
 4196 | cpu.fetch.first-imem | [`fetch_imem`](../src/cpu/first_fetch_without_vector.inc#L170) → [`fetch_run`](../src/cpu/first_fetch_without_vector.inc#L92) | [`first_fetch_without_vector.inc`](../src/cpu/first_fetch_without_vector.inc#L181)
 4197 | cpu.fetch.first-dmem | [`fetch_dmem`](../src/cpu/first_fetch_without_vector.inc#L171) → [`fetch_run`](../src/cpu/first_fetch_without_vector.inc#L92) | [`first_fetch_without_vector.inc`](../src/cpu/first_fetch_without_vector.inc#L183)
 4198 | cpu.fetch.first-uncached-dram | [`fetch_dram`](../src/cpu/first_fetch_without_vector.inc#L172) → [`fetch_run`](../src/cpu/first_fetch_without_vector.inc#L92) | [`first_fetch_without_vector.inc`](../src/cpu/first_fetch_without_vector.inc#L185)
+4199 | si.joybus.idle-descriptors | [`si_idle_descriptors`](../src/si/si_idle_descriptor.inc#L170) | [`si_idle_descriptor.inc`](../src/si/si_idle_descriptor.inc#L263)
 
 ## 65500–65599
 

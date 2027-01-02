@@ -1942,6 +1942,7 @@
     {"id": 4196, "name": "cpu.fetch.first-imem", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4197, "name": "cpu.fetch.first-dmem", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4198, "name": "cpu.fetch.first-uncached-dram", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4199, "name": "si.joybus.idle-descriptors", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

@@ -1,0 +1,26 @@
+#ifndef ACCU64_SI_IDLE_DESCRIPTOR_LAYOUT_H
+#define ACCU64_SI_IDLE_DESCRIPTOR_LAYOUT_H
+
+#include "si_parser_rd64_layout.h"
+
+#define JID_CODE PUC_CODE
+#define JID_CODE_BYTES PUC_CODE_BYTES
+#define JID_GATE_CLOCKS (11 * 96)
+#define JID_POLL_CLOCKS (144 * 96)
+#define JID_LIMIT 60000
+#define JID_RECOVERY_LEAD 2
+#define JID_OPEN 0
+#define JID_REFERENCE 12
+#define JID_OFFER 24
+#define JID_POLL 36
+#define JID_LOAD_OPEN 48
+#define JID_LOAD_CLOSE 60
+#define JID_GUARD 72
+#define JID_VALUE 76
+#define JID_FIRST_POLL 80
+#define JID_DRAM 84
+#define JID_EDGES 88
+#define JID_ACK 120
+#define JID_TRACE_BYTES 144
+
+#endif
