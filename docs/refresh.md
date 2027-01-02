@@ -1694,6 +1694,45 @@ the same arms in reciprocal order.
 [RCP Video Interface registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L476)
 [Scope decoder](../tools/check_ri_bank_observer.py)
 
+### First BANK observer after disabling VI output
+
+RFP1 (#4169) starts with RVB1's NTSC empty raster. Three
+preceding BANK brackets project the target opportunity. The
+fixture writes either zero or the unchanged VI_CONTROL value
+at an early or late Count gate and reads the control back before
+the timed shot. A later stopped control confirms the three
+intervening opportunities with distant reads. Each mode is
+also measured with an eight-pair RI_REFRESH/VI_CURRENT prefix
+or its VI/VI counterpart before the store.
+
+The warmed sampler holds the shot and reply timestamps in
+registers. It compares an empty shot, one RI or VI read, and
+three tightly spaced RI or VI reads. Adjacent Count samples
+recover the half-Count at each individual reply. The ROM
+validates each duration against the measured DPC-relative
+phase. A slow RI read of the old BANK bit requires an omitted
+toggle. A slow read of the new bit retains the ordinary toggle.
+Distant samples beyond the shot and at the midpoint separate
+the stable BANK state from a single readback. The two next
+ordinals must still fit the preceding train. A matched
+VI_CONTROL readback bounds acceptance of the posted store.
+
+Default visits all five modes and all five shot arms with
+both prefixes at the central cut. Scoped pairs 1–4 and 5–8
+keep the raster running through the early and late gates.
+Pairs 9–12 and 13–16 blank early or late before the first
+target. Parameters 17–20 target a later stopped opportunity.
+Each group covers the two prefix treatments. Even parameters
+reverse the matching odd schedule. The expanded cuts move the
+opening by individual CPU clocks from −32 through +32, with
+wider cuts at −96 and +96 and both BANK directions.
+[Console qualification](qualification/timing-state.md#rfp1-first-bank-observer-after-vi-blanking)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 first-blank.z64 4169 9
+python3 -B tools/check_ri_first_blank.py mailbox.bin --check
+```
+
 ## RI read at a BANK opportunity with a cold refill
 
 ID 2497 (RCS1) uses NTSC H_SYNC 3093 and equal LEAP with automatic

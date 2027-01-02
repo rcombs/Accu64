@@ -3395,6 +3395,51 @@ The full scoped ROM SHA-256 is
 | Ares 896dc9b1 rebuilt | `56d4b03383b70793e3657b6785c29a523d61c945b341e57343c4d36ed8a17408` |
 | Mupen d08e65ec rebuilt | `e91b0a84e7268be6308533464b4bfaf6e154bdab50589d8f8057c4743a2144f4` |
 
+## RFP1 first BANK observer after VI blanking
+
+The console can omit the first visible BANK toggle after
+VI_CONTROL becomes zero. Omission is associated with an
+RI read that returns the old BANK bit in the slow duration
+class for its measured RCP phase. Slow reads returning the
+new bit still show the ordinary toggle. The same conditional
+relation holds at both blank gates, for the unchanged store,
+and at the later stopped opportunity. The ROM does not require
+any particular number of overlaps.
+
+Adjacent Count stamps recover each read duration in CPU
+clocks. For the three phase residues the quiet sets are
+{26, 27}, {25, 26}, and {25, 27}. The slow sets add three
+CPU clocks. An empty slot costs exactly three CPU clocks.
+An old-bit return without the slow duration still requires
+the ordinary toggle. A slow RI old-bit return requires the
+omission to persist through the midpoint. The two later
+toggles keep their projected ordinals. A rational period must
+fit the surrounding brackets within two Count ticks of the
+nominal 2,979 Count period. In the omission case, the fitted
+opportunity must intersect the qualifying poll aperture.
+
+The comparison measures visible BANK state and enclosing
+timing windows. Its readback and ordinal witnesses leave
+refresh service and the exact intra-transaction strobe
+unresolved. Both prefixes and all BANK directions use the
+same verdict. [Fixture and decoder](../refresh.md#first-bank-observer-after-disabling-vi-output)
+
+All 13,400 reciprocal visits pass on the original console.
+The observed omissions are 114 for the early first edge
+and 112 for the late first edge, across both prefixes and
+directions. Running and later stopped controls also omit
+the toggle under the same measured relation. The projected
+target follows the early store acceptance bracket by
+2,230–2,248 Count ticks and the late one by 500–518 ticks.
+
+Cold Default takes 105.474 ms. The warm Default reruns
+take 107.833 and 102.638 ms around both #2493 profiles and
+#4007 Default. Cold #4004/2 passes at 35 CPU clocks.
+The two pinned ares revisions pass the early and late
+RFP1 scopes. Their archived #2493/1 packets retain the
+two-period first-edge cadence failures at visits 3, 5
+and 8.
+
 ## SWB1 adjacent SP DMA service across BANK
 
 Both independent NTSC SummerCart64 cold boots passed all 960
