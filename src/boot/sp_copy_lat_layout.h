@@ -10,5 +10,8 @@
 #define SCL_EDGE      44
 #define SCL_RI        52
 #define SCL_DONE      60
+#define SCL_END_RI    64
+#define SCL_END_STAMP 68
 #define SCL_LEAD      192
+#define SCL_PORTABLE_ENTRY 0x100
 #endif

@@ -6,7 +6,7 @@
     .set noat
     .section .rodata.sp_copy_lat,"a",@progbits
     .balign 32
-    .globl scl_image,scl_end
+    .globl scl_image,scl_end,scl_entry,scl_short_entry
 scl_image:
     /* a0 capture, a1 installed base, a2 Count origin, a3 phase. */
     daddiu  $sp,$sp,-64
@@ -74,6 +74,7 @@ scl_image:
     mfc0    $s7,$9
     lui     $a1,0xa400
     addiu   $t7,$a1,0x40
+scl_entry:
     addiu   $t9,$a1,0x3c
     move    $t4,$zero
     jr      $t9
@@ -86,6 +87,12 @@ scl_image:
     nop
     nop
     mfc0    $t7,$9
+    /* The short profile scores this witness outside the timed stamps. */
+    lui     $t8,0xa470
+    lw      $v1,16($t8)
+    mfc0    $t9,$9
+    sw      $v1,SCL_END_RI($a0)
+    sw      $t9,SCL_END_STAMP($a0)
     sw      $s5,SCL_OPEN($a0)
     sw      $s6,SCL_OPEN+4($a0)
     sw      $s7,SCL_OPEN+8($a0)
@@ -116,4 +123,6 @@ scl_image:
      daddiu $sp,$sp,64
     .balign 32
 scl_end:
+scl_short_entry:
+    addiu   $t9,$a1,SCL_PORTABLE_ENTRY
     .set pop
