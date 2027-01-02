@@ -3261,3 +3261,36 @@ The scope addresses
 `45ce56eef0b905fca608464ca8aaa387c60dbb556b910154be3ae2f9dbd2c417`.
 [Fixture](../boot.md#transfer-of-the-bank-cutoff-to-a-short-dpc-reissue) ·
 [Exact cartridges, packets and fits](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-bank-phase-transfer-45ce56eef0b9-scoped/README.md>)
+
+## SCL1 same-boot PI LAT copy contrasts
+
+On original hardware, both reciprocal #4153 profiles passed all
+96 visits with the normal ROM and both LAT orders in each boot.
+Compact passed all 16 visits. Cold Default took 125.687 ms and
+the warm Default visits took 109.072–125.682 ms. The ordinary
+PWL1 and #1355 holdouts passed in the same warm sequence.
+
+| Contrast | CPU clocks across both reciprocal profiles |
+| --- | ---: |
+| LAT `0x50` minus `0x40`, 504 words | 12,078–12,108 |
+| LAT `0x50` minus `0x40`, 1,008 words | 24,177–24,210 |
+| Length difference at LAT `0x40` | 184,455–184,494 |
+| Length difference at LAT `0x50` | 196,560–196,581 |
+| LAT effect on the additional 504 words | 12,075–12,117 |
+
+The signed contrast is consistent with an additional 24 CPU clocks
+per word. The result uses both tap/sham settings, resolved Count
+halves, six DPC-relative opening phases and overlapping rising-BANK
+brackets. The realized brackets shared at least 26 Count within
+each eight-visit cohort. The raw samples retain the absolute copy
+and drain variation. This comparison measures the post-boot copy
+slope. The original boot epoch needs its own observation.
+
+The ROM grades five bounded timing contrasts per matched cohort.
+Exact launch, PI readback and data guards apply on every visit.
+Scorer replay rejects a length-independent LAT displacement in all
+24 cohorts per reciprocal profile and all four in Compact. A
+24-clock perturbation remains inside the timing aperture. The
+request SHA-256 is
+`d487cc00108991ce3b245110762742e41b1605e42d577e8d317a90ef0701d965`.
+[Fixture and decoder](../boot.md#same-boot-pi-lat-copy-contrasts)
