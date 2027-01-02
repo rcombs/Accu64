@@ -1456,6 +1456,44 @@ reverse order.
 python3 -B tools/scope_mailbox.py select accu64.z64 ip7-vector-scope.z64 4174 1
 ```
 
+### Timer interrupt retirement during an uncached fetch
+
+**UTR1** uses the same sixteen straight-line integer instructions in
+halted SP IMEM (#4175), warm cached RDRAM (#4176) and uncached RDRAM
+(#4177). Each word toggles its own register bit. Two alternating
+destinations keep adjacent writes independent. The hot exception vector
+stamps Count before the handler reads both marker registers, EPC,
+Cause and Status. After acknowledging IP7, the handler resumes at the
+captured EPC. The completed bit pattern exposes skipped or repeated
+words on that return. With IP7 masked, the same stream runs to completion
+and the caller verifies that Compare asserted IP7.
+
+The guarded DPC origin defines six CPU opening residues. A fresh rising
+RI BANK bracket and the free-running Count set the absolute opening.
+Count samples spaced 3/5 CPU clocks before launch and 3/3 at the vector
+recover both halves. This lets the ROM tie the match slot to the marked
+prefix and grade the vector timestamp in individual CPU clocks.
+[VR4300 User's Manual §§6.3.3–6.3.7](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+On original hardware the halted-SP retirement plateaus are 30 CPU
+clocks apart. Within each plateau the next unretired word is restartable
+and the vector stamp stays fixed as Compare moves. The cached control
+retires at one clock per word, with the vector six clocks after the
+match. The uncached RDRAM sweep grades the 33-clock plateaus of the
+refresh-paused control. Automatic refresh moved individual RDRAM
+cutoffs during calibration. The shared guard drains and resumes refresh
+around each RDRAM visit, while both other streams keep refresh enabled.
+All three run with VI stopped after an empty field.
+
+Default visits both sides and the interior of four uncached transitions
+at each opening residue, plus the masked control. The cached row checks
+four deadlines at each residue. Parameters 1 and 2 run contiguous
+Compare sweeps in forward and reverse order at two BANK-relative ages.
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 sp-timer-scope.z64 4175 1
+```
+
 ### RI BANK sampling versus the raw VI interrupt
 
 **#2855 BSC1** compares the result of one `RI_REFRESH` load, one
