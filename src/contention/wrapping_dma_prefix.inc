@@ -210,43 +210,28 @@ static WRP_CODE void wrp_capture(struct accu_result *result)
 }
 
 static inline __attribute__((always_inline)) const struct max_edge *
-wrp_point(const struct wrp_packet *p, unsigned visit, unsigned source, unsigned arm, unsigned cut)
+wrp_full_point(const struct wrp_packet *p, unsigned visit, unsigned source, unsigned arm)
 {
-    const unsigned slot = source * WRP_DIM_SOURCE + arm * WRP_CUTS + cut;
+    const unsigned slot = source * WRP_DIM_SOURCE + arm * WRP_CUTS + WRP_FULL;
     return &p->rows_data[visit * WRP_DIM_VISIT + (visit ? WRP_DIM_VISIT - 1 - slot : slot)].prefix;
 }
 
 static WRP_CODE void wrp_score(const struct wrp_packet *p)
 {
-    /* The lower-source prefixes and both full spans survived the
-       controlled cold-slot captures and warm replay. The upper-source
-       short cuts varied across overlapping release brackets. */
-    static const struct {
-        unsigned cut;
-        uint16_t lo, hi;
-    } cold[] = {
-        {WRP_vi_RETURN,          42, 51},
-        {WRP_status_RETURN,      85, 98},
-        {WRP_dram_before_RETURN, 128, 145},
-        {WRP_current_RETURN,     283, 308},
-    };
+    /* Prefix durations include trace allocation and the realized bus
+       phase of separate launches. Keep those stamps for comparison.
+       Grade the independently witnessed shift and residency controls. */
     for (unsigned visit = 0; visit < MAX_REPEATS; ++visit)
         for (unsigned source = 0; source < MATCH_SOURCES; ++source) {
-            const struct max_edge *const nominal = wrp_point(p, visit, source, WRP_NOMINAL, WRP_FULL);
-            const struct max_edge *const shifted = wrp_point(p, visit, source, WRP_SHIFTED, WRP_FULL);
-            const struct max_edge *const resident = wrp_point(p, visit, source, WRP_RESIDENT, WRP_FULL);
+            const struct max_edge *const nominal = wrp_full_point(p, visit, source, WRP_NOMINAL);
+            const struct max_edge *const shifted = wrp_full_point(p, visit, source, WRP_SHIFTED);
+            const struct max_edge *const resident = wrp_full_point(p, visit, source, WRP_RESIDENT);
             /* The +96 control advances at least one 128-byte packet at
                the same beam. The cached loop returns at least twice as
                many words as either uncached interval. */
             accu_timing_at_least(shifted->first - nominal->first, WRP_PACKET_BYTES);
             accu_timing_at_least(resident->loads, 2 * nominal->loads);
             accu_timing_at_least(resident->loads, 2 * shifted->loads);
-            accu_timing_in_range(nominal->hi - nominal->lo, source ? 436 : 332, source ? 469 : 358);
-            if (!source)
-                for (unsigned i = 0; i < sizeof cold / sizeof *cold; ++i) {
-                    const struct max_edge *const e = wrp_point(p, visit, source, WRP_NOMINAL, cold[i].cut);
-                    accu_timing_in_range(e->hi - e->lo, cold[i].lo, cold[i].hi);
-                }
         }
 }
 

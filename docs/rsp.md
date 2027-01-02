@@ -3578,11 +3578,10 @@ grade includes the original phase and payload guards, live DMA cursor
 checks, and two full-train controls. The shift must advance the first
 sampled cursor by at least 128 bytes at the same halfline, and the
 resident loop must complete at least twice as many CPU loads as either
-uncached loop. The nominal cold arm also grades the complete train
-at both sources and the VI, STATUS, first DRAM_ADDR and DPC_CURRENT
-returns at `24F0E8`. Comparing separately launched prefixes requires
-checking their opening apertures and cursor placement. The difference
-between two prefix widths includes variation between those launches.
+uncached loop. The absolute return and full-train stamps are diagnostic.
+They include trace-line allocation and the realized bus phase.
+Comparing separately launched prefixes requires checking their opening
+apertures and cursor placement.
 
 ```sh
 python3 -B tools/scope_mailbox.py select accu64.z64 wrp1.z64 1037 1
