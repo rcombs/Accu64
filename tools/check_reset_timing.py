@@ -26,6 +26,12 @@ RELOCATION = (0x04000001, 0xa4000048)
 REPLY_RELAY_HIT = Struct(">5I")
 PHASE = Struct(">28I")
 ENTRY = Struct(">20I")
+RETRAP_CASES = range(0xD0, 0xD8)
+RETRAP_TRACE = Struct(">8I")
+RETRAP_HIT = Struct(">16I")
+RETRAP_SITES = Struct(">2I")
+RETRAP_HITS = 10
+RETRAP_SIZE = ENTRY.size + RETRAP_TRACE.size + RETRAP_HITS * RETRAP_HIT.size + RETRAP_SITES.size
 CADENCE = Struct(">70I")
 TAIL_GRID_SETTLED = Struct(">29I")
 TAIL_GRID_EPOCH = Struct(">5I")
@@ -157,6 +163,7 @@ def decode(raw):
     tail_grid = profile in TAIL_GRID_CASES or profile in STORE_GRID_DWELLS or profile in STORE_GRID_STATUS
     timer_case = profile in TIMER_CASES
     entry_case = profile in ENTRY_CASES
+    retrap_case = profile in RETRAP_CASES
     cadence_case = profile in CADENCE_DWELLS
     long_case = profile in LONG_CASES
     split_case = SPLIT_CASES.get(profile)
@@ -164,7 +171,7 @@ def decode(raw):
     bank_ordinals = bool(bank_age and version >= 3)
     bank_train = profile in BANK_TRAIN_CASES
     early_watch = (profile in (4, 5, 6) or progress or reply_case or phase_case or pair_case or
-                   entry_case or cadence_case or long_case or split_case or tail_grid or timer_case)
+                   entry_case or retrap_case or cadence_case or long_case or split_case or tail_grid or timer_case)
     if (magic != b"RIT1" or version not in (1, 2, 3, 4) or (version == 3 and not bank_ordinals)
             or (version == 4) != bank_train
             or not (profile in range(1, 7) or early_watch)
@@ -172,6 +179,7 @@ def decode(raw):
             or len(raw) != PACKET.size + (CALL.size if call else SI.size if staged_si else
                                           REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
                                           PHASE.size if phase_case or pair_case else ENTRY.size if entry_case else
+                                          RETRAP_SIZE if retrap_case else
                                           PHASE.size + TAIL_GRID_EPOCH.size + 2 * TAIL_GRID_SETTLED.size if tail_grid else
                                           PHASE.size + TAIL_GRID_EPOCH.size + TIMER_HEADER.size + 2 * TIMER_TRAIN.size if timer_case else
                                           CADENCE.size if cadence_case else LONG_CADENCE.size if long_case else
@@ -323,12 +331,35 @@ def decode(raw):
                               checkpoint_words=[[a, inv_a], [b, inv_b]], latest_checkpoint=latest,
                               watch_lo=armed_watch, guard=guard),
                 result=mailbox["result"] if mailbox else None, **phase_payload,
-                **({"entry": decode_entry(raw, trap["first_count"])} if entry_case else {}))
+                **({"entry": decode_entry(raw, trap["first_count"])} if entry_case else {}),
+                **({"retrap": decode_retrap(raw, trap["first_count"], first)} if retrap_case else {}))
 
 
 def count_half(tap):
     half = elapsed(tap[1], tap[0]) - 1
     return half if half in (0, 1) and elapsed(tap[2], tap[0]) == 3 else None
+
+
+def decode_retrap(raw, first, first_ipl3):
+    entry = ENTRY.unpack_from(raw, PACKET.size)
+    offset = PACKET.size + ENTRY.size
+    count, error, options, epc, watch, alias, *_ = RETRAP_TRACE.unpack_from(raw, offset)
+    offset += RETRAP_TRACE.size
+    keys = ("entry", "cause", "epc", "status", "error_epc", "live", "committed", "watchlo",
+            "leave", "backing", "pad", "phase_a", "phase_b", "phase_c", "close_pc", "reserved")
+    hits = [
+        dict(zip(keys, RETRAP_HIT.unpack_from(raw, offset + i * RETRAP_HIT.size), strict=True))
+        for i in range(min(count, RETRAP_HITS))
+    ]
+    runway_end, eret = RETRAP_SITES.unpack_from(raw, offset + RETRAP_HITS * RETRAP_HIT.size)
+    for i, hit in enumerate(hits):
+        next_entry = hits[i+1]["entry"] if i+1 < len(hits) else first_ipl3
+        hit.update(phase_half=count_half((hit["phase_a"], hit["phase_b"], hit["phase_c"])),
+                   body_count=elapsed(hit["leave"], hit["entry"]),
+                   leave_to_next_count=elapsed(next_entry, hit["leave"]))
+    return dict(count=count, error=error, options=options, terminal_epc=epc, terminal_watchlo=watch,
+                alias=alias, runway_end=runway_end, eret=eret, hits=hits, first_leave=entry[3],
+                first_observation=decode_entry_observation(entry[:3] + entry[13:], first))
 
 
 def tap_clocks(begin, end):
@@ -884,6 +915,8 @@ def check(packet, nonce):
             raise ValueError("RIT1 early Watch failed a guard")
         if profile in ENTRY_CASES:
             check_entry(packet)
+        if profile in RETRAP_CASES:
+            check_retrap(packet)
         if profile in PROGRESS:
             progress = packet["progress"]
             initial_watchlo = 0x04000ffa if profile == 16 else watchlo
@@ -932,6 +965,46 @@ def check_entry(packet):
                   or not body < next_age < elapsed(following["leave"], first) < to_ipl3):
         raise ValueError("RIT1 rearmed entry Watch failed a guard")
     check_entry_observation(packet, entry, first)
+
+
+def check_retrap(packet):
+    r = packet["retrap"]
+    hits = r["hits"]
+    options = packet["profile"] - RETRAP_CASES.start
+    busy = options & 4
+    cached = options & 2
+    terminal_epc, terminal_watch = (0xbfc00038, 0x0404001a) if busy else (0xbfc00030, 0x04040011)
+    if (r["count"] != RETRAP_HITS or r["error"] or r["options"] != options
+            or r["terminal_epc"] != terminal_epc or r["terminal_watchlo"] != terminal_watch
+            or r["alias"] != (0x801a0a80 if cached else 0xa01a0a80)
+            or r["eret"] != r["runway_end"] + 20):
+        raise ValueError("RIT1 retrap trace header or exit geometry differs")
+    first = hits[0]
+    if (tuple(first[k] for k in ("entry", "cause", "epc", "status"))
+            != tuple(packet["reset_watch"]["trap"][k] for k in ("first_count", "cause", "epc", "status"))
+            or r["first_leave"] != first["leave"]):
+        raise ValueError("RIT1 retrap first hit does not match the original vector latch")
+    span = elapsed(packet["ipl3"]["first"], first["entry"])
+    for i, hit in enumerate(hits):
+        pad = (7-i if options & 1 else i-1) if 1 <= i <= 7 else 0
+        epc = terminal_epc if i == 9 else 0xbfc00018
+        rearm = (terminal_watch if i == 8 else 0) if i >= 8 else 0x04040012
+        if (hit["epc"] != epc or hit["cause"] & 0x8000007c != 0x5c
+                or hit["status"] & 0x00400006 != 2 or hit["error_epc"] != packet["error_epc"]
+                or hit["watchlo"] != rearm or hit["pad"] != pad
+                or hit["close_pc"] != r["runway_end"] - 4 * pad or (i and hit["phase_half"] is None)
+                or not (0 < elapsed(hit["phase_a"], hit["entry"]) < elapsed(hit["phase_b"], hit["entry"])
+                        < elapsed(hit["phase_c"], hit["entry"]) < hit["body_count"] < span)
+                or not 0 < hit["leave_to_next_count"] < span
+                or i < 9 and hit["backing"] != (0x7ac52196 if i and cached else hit["leave"])
+                or i <= 8 and (hit["live"], hit["committed"]) != (first["live"], first["committed"])):
+            raise ValueError(f"RIT1 retrap hit {i} failed a Watch, phase or publication guard")
+        if 1 <= i <= 7:
+            next_entry = hits[i+1]["entry"]
+            if (elapsed(next_entry, hits[1]["entry"]) % 3
+                    or cached and not 358 <= hit["leave_to_next_count"] <= 361):
+                raise ValueError(f"RIT1 retrap hit {i} left the measured return grid")
+    check_entry_observation(packet, r["first_observation"], first["entry"])
 
 
 def check_entry_observation(packet, entry, first):

@@ -6,6 +6,7 @@
 #include "rdram_fixtures.h"
 #include "refresh.h"
 #include "reset_timing_layout.h"
+#include "reset_retrap_layout.h"
 #include "reset_timing_train.h"
 #include "scope_mailbox.h"
 #include "scratch_code.h"
@@ -225,6 +226,22 @@ struct rit_entry_record {
     struct rit_entry_observation observation;
 };
 
+struct rit_retrap_hit {
+    uint32_t trap[4], error_epc, live, committed, rearm;
+    uint32_t leave, backing, pad, phase[3], close_pc, unused;
+};
+
+struct rit_retrap_trace {
+    uint32_t count, error, options, terminal_epc, terminal_watch, alias, unused[2];
+    struct rit_retrap_hit hit[RRT_HITS];
+};
+
+struct rit_retrap_record {
+    struct rit_entry_record first;
+    struct rit_retrap_trace trace;
+    uint32_t runway_end, eret_pc;
+};
+
 struct rit_split_record {
     struct rit_phase_record phase;
     struct rit_live_count count;
@@ -344,6 +361,7 @@ struct rit_packet {
         struct rit_reply_record reply;
         struct rit_phase_record phase;
         struct rit_entry_record entry;
+        struct rit_retrap_record retrap;
         struct rit_split_record split;
         struct rit_bank_record bank;
         struct rit_bank_train_record bank_train;
@@ -384,6 +402,7 @@ struct rit_early_record {
 #define RIT_LONG_TRACE (*(volatile struct rit_long_trace *)RIT_CADENCE_RECORD)
 #define RIT_TIMER_TRACE (*(volatile struct rit_timer_trace *)RIT_TIMER_RECORD)
 #define RIT_BANK_META_RECORD ((volatile struct rit_bank_meta *)RIT_BANK_META)
+#define RIT_RETRAP_TRACE (*(volatile struct rit_retrap_trace *)RRT_TRACE)
 #define RIT_BANK_PRE (*(volatile struct rit_bank_cut *)RIT_BANK_LAUNCH)
 #define RIT_BANK_POST (*(volatile struct rit_bank_cut *)RIT_BANK_TERMINAL)
 
@@ -494,6 +513,18 @@ _Static_assert(RIT_WAIT_CODE == ACCU_SCRATCH_BASE + ACCU_semantic_code_OFFSET &&
                RIT_PHASE_PLAN + sizeof(struct rit_phase_program) <= RIT_REPLY_DISPATCH,
                "RIT1 copied application code and handler record fit in scratch");
 
+_Static_assert(sizeof(struct rit_retrap_hit) == RRT_RECORD_BYTES &&
+               offsetof(struct rit_retrap_trace, hit) == RRT_RECORDS &&
+               offsetof(struct rit_retrap_hit, error_epc) == RRT_ERROR_EPC &&
+               offsetof(struct rit_retrap_hit, leave) == RRT_LEAVE &&
+               offsetof(struct rit_retrap_hit, phase) == RRT_PHASE &&
+               offsetof(struct rit_retrap_hit, close_pc) == RRT_CLOSE_PC &&
+               sizeof(struct rit_retrap_trace) <= RIT_BANK_TRAIN_STRIDE &&
+               RRT_SAVE + 9 * sizeof(uint64_t) <= RRT_CLOSE_UNCACHED,
+               "Retained retrap trace and isolated cached publication line");
+
+extern const uint32_t rit_retrap_runner[], rit_retrap_runner_end[];
+extern const uint32_t rit_retrap_runway_end[], rit_retrap_eret[];
 extern const uint32_t rit_wait[], rit_wait_end[], rit_watch_vector[], rit_watch_load[];
 extern const uint32_t rit_wait_sample[], rit_wait_update[], rit_wait_store[], rit_wait_update_end[];
 extern const uint32_t rit_watch_epc[], rit_watch_load_end[], rit_watch_handler[], rit_watch_handler_end[];
@@ -538,6 +569,11 @@ static bool rit_call_profile(unsigned profile)
 static bool rit_entry_profile(unsigned profile)
 {
     return profile >= RIT_ENTRY_FIRST && profile <= RIT_ENTRY_DPC;
+}
+
+static bool rit_retrap_profile(unsigned profile)
+{
+    return profile >= RRT_FIRST && profile <= RRT_LAST;
 }
 
 /* Rearm only for stock MMIO, preserving all interrupted instructions.
@@ -980,7 +1016,8 @@ static bool rit_cookie(const struct rit_record *record)
            (record->profile == RIT_RESET || record->profile == RIT_SDK_PRENMI ||
             (record->profile >= RIT_RESET_WATCH && record->profile <= RIT_PROGRESS_SI_SHAM) ||
             rit_reply_profile(record->profile) || rit_phase_profile(record->profile) ||
-            rit_entry_profile(record->profile) || rit_cadence_profile(record->profile));
+            rit_entry_profile(record->profile) || rit_retrap_profile(record->profile) ||
+            rit_cadence_profile(record->profile));
 }
 
 static void rit_check_call(struct rit_packet *p)
@@ -1428,6 +1465,8 @@ static void rit_read_entry(struct rit_packet *p, const struct rit_early_record *
     rit_observe_entry(p, &latch->count, first, &record->observation);
 }
 
+#include "reset_retrap.inc"
+
 static void rit_read_split(struct rit_packet *p, const struct rit_early_record *early)
 {
     rit_read_phase(p, early);
@@ -1549,7 +1588,9 @@ static void rit_read_reset_watch(struct rit_packet *p)
         p->si.tail_watchlo = early.progress_watchlo;
         rit_check_si(p);
     }
-    if (rit_entry_profile(p->profile))
+    if (rit_retrap_profile(p->profile))
+        rit_read_retrap(p, &early);
+    else if (rit_entry_profile(p->profile))
         rit_read_entry(p, &early);
 }
 
@@ -1605,16 +1646,17 @@ static void rit_wait_reset_watch(struct rit_packet *p)
     const bool bank = rit_bank_profile(p->profile);
     const bool si = rit_si_profile(p->profile);
     const bool entry = rit_entry_profile(p->profile);
+    const bool retrap = rit_retrap_profile(p->profile);
     const bool cadence = rit_cadence_profile(p->profile);
     const bool grid = rit_tail_grid_profile(p->profile);
-    const uint32_t *const runner = entry ? rit_entry_runner : reply ? rit_reply_runner : si ? rit_si_runner :
+    const uint32_t *const runner = retrap ? rit_retrap_runner : entry ? rit_entry_runner : reply ? rit_reply_runner : si ? rit_si_runner :
                                    progress ? rit_progress_runner : rit_reset_runner;
-    const uint32_t *const runner_end = entry ? rit_entry_runner_end : reply ? rit_reply_runner_end :
+    const uint32_t *const runner_end = retrap ? rit_retrap_runner_end : entry ? rit_entry_runner_end : reply ? rit_reply_runner_end :
                                      si ? rit_si_runner_end :
                                      progress ? rit_progress_runner_end : rit_reset_runner_end;
-    const uint32_t *const vector = cadence ? rit_cadence_vector : grid ? rit_grid_vector : entry ? rit_entry_vector : phase ? rit_phase_vector :
+    const uint32_t *const vector = cadence ? rit_cadence_vector : grid ? rit_grid_vector : (entry || retrap) ? rit_entry_vector : phase ? rit_phase_vector :
                                   reply_dispatch ? rit_reply_vector : rit_reset_vector;
-    const uint32_t *const vector_end = cadence ? rit_cadence_vector_end : grid ? rit_grid_vector_end : entry ? rit_entry_vector_end : phase ? rit_phase_vector_end :
+    const uint32_t *const vector_end = cadence ? rit_cadence_vector_end : grid ? rit_grid_vector_end : (entry || retrap) ? rit_entry_vector_end : phase ? rit_phase_vector_end :
                                       reply_dispatch ? rit_reply_vector_end : rit_reset_vector_end;
     const size_t bytes = (vector_end - vector) * sizeof(uint32_t);
     const size_t runner_bytes = (runner_end - runner) * sizeof(uint32_t);
@@ -1651,6 +1693,8 @@ static void rit_wait_reset_watch(struct rit_packet *p)
     };
     if (si)
         RIT_EARLY.si = (struct rit_si_record){0};
+    if (retrap)
+        rit_prepare_retrap(p->profile - RRT_FIRST);
     if (entry)
         RIT_EARLY.entry = (struct rit_entry_latch){.next_watch = entry_cuts[p->profile - RIT_ENTRY_FIRST].watchlo};
     if (reply)
@@ -1870,6 +1914,8 @@ static void reset_timing(struct accu_result *result)
         bytes += sizeof p->tail_grid;
     else if (rit_phase_profile(p->profile))
         bytes += sizeof p->phase;
+    else if (rit_retrap_profile(p->profile))
+        bytes += sizeof p->retrap;
     else if (rit_entry_profile(p->profile))
         bytes += sizeof p->entry;
     else if (rit_long_profile(p->profile))
@@ -1907,6 +1953,7 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_TIMER_ACTIVE, RIT_TIMER_SHAM, 1, "96 post-exchange PIF loads at MODE clear and annulled control"},
     {RIT_TIMER_ORIGIN_BASE, RIT_TIMER_ORIGIN_SHAM, 1, "Last-store Watch with warm MODE-clear launch shifts and sham"},
     {RIT_TIMER_CARRY, RIT_TIMER_CARRY_SHAM, 1, "Warm MODE-clear timer carry and neighboring launches with sham"},
+    {RRT_FIRST, RRT_LAST, 1, "IPL1 SP_STATUS retrap phase train and matched terminal Watches"},
 };
 static const struct accu_parameters reset_parameters = {
     .ranges = reset_ranges, .range_count = sizeof(reset_ranges) / sizeof(reset_ranges[0]),
