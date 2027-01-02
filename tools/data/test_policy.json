@@ -1917,6 +1917,7 @@
     {"id": 4171, "name": "si.pif-register-read-turn", "flags": 16385, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4172, "name": "sp.product-return-cached-rdram (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4173, "name": "sp.product-return-uncached-rdram (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4174, "name": "cpu.ip7.vector-clock", "flags": 1, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

@@ -2082,6 +2082,7 @@ ID | Test | Run | Registration
 4171 | si.pif-register-read-turn | [`prx_test`](../src/memory/pif_register_read.inc#L217) | [`pif_register_read.inc`](../src/memory/pif_register_read.inc#L312)
 4172 | sp.product-return-cached-rdram (CPU clocks) | [`cached`](../src/sp/sp_rdram_product_return.c#L292) → [`scope`](../src/sp/sp_rdram_product_return.c#L247) | [`sp_rdram_product_return.c`](../src/sp/sp_rdram_product_return.c#L301)
 4173 | sp.product-return-uncached-rdram (CPU clocks) | [`uncached`](../src/sp/sp_rdram_product_return.c#L293) → [`scope`](../src/sp/sp_rdram_product_return.c#L247) | [`sp_rdram_product_return.c`](../src/sp/sp_rdram_product_return.c#L303)
+4174 | cpu.ip7.vector-clock | [`test`](../src/cpu/irq_vector_clock.c#L168) | [`irq_vector_clock.c`](../src/cpu/irq_vector_clock.c#L222)
 
 ## 65500–65599
 
