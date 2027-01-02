@@ -1199,19 +1199,20 @@ def check_divider(packet):
                                           and close != FIRST_READ_RELEASE):
             raise ValueError("RIT1 first read misses the warm recovery edge")
 
-    phase = first_read if first_read is not None else resource
-    if phase is not None and phase["restart_residue"] is not None:
-        if phase["restart_residue"] not in phase["common_grid"]:
+    if first_read is not None and first_read["restart_residue"] is not None:
+        if first_read["restart_residue"] not in first_read["common_grid"]:
             raise ValueError("RIT1 first-read trains do not share the clean restart grid")
-        if first_read is not None:
-            check_recovery(first_read)
-        elif resource["target"] == 0xBFC007C0:
-            check_recovery(resource["first"])
-        else:
-            check_recovery(resource["following_ram"])
+        check_recovery(first_read)
+    if resource is not None and resource["restart_residue"] is not None:
+        ram_first = resource["target"] == 0xBFC007C0
+        ram = resource["first"] if ram_first else resource["following_ram"]
+        if max(ram["inferred_restart_to_close"]) <= FIRST_READ_RELEASE - SERIAL_PERIOD:
+            raise ValueError("RIT1 PIF RAM returns on an earlier recovery period")
+        if not ram_first:
             fast = resource["first"]
             issue, = fast["inferred_restart_to_issue"]
-            if issue <= FIRST_READ_RELEASE - FIRST_RESOURCE_FAST_LEAD and min(fast["inferred_restart_to_close"]) >= FIRST_READ_RELEASE:
+            if (issue <= FIRST_READ_RELEASE - FIRST_RESOURCE_FAST_LEAD
+                    and min(fast["inferred_restart_to_close"]) >= FIRST_READ_RELEASE):
                 raise ValueError("RIT1 ROM-address or MI read waits for the RAM recovery edge")
     epoch = divider["epoch"]
     for trace, mask in zip((divider["pre"], divider["early"]), divider["masks"], strict=True):
@@ -1241,7 +1242,7 @@ def check_divider(packet):
                     or i and divider_phase(cut["open"][0], cut["issue_half"], anchor) != (6-i if reverse else i-1)):
                 raise ValueError("RIT1 divider trace has a missing realized issue phase")
             previous = cut["close"][0]
-        if not possible or mask != sum(1 << v for v in possible):
+        if (not possible and resource is None) or mask != sum(1 << v for v in possible):
             raise ValueError("RIT1 divider close phases have no matching grid")
     pre_last = divider["pre"]["cuts"][-1]["close"][2]
     early_start = divider["early"]["quiet_start"]

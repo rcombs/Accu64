@@ -145,7 +145,7 @@ static unsigned rvd_grade_trace(const struct rvd_trace *t, bool reverse, uint32_
         previous = cut->close[0];
     }
     *mask = possible;
-    if (!possible)
+    if (!possible && !plan)
         failed |= RIT_BAD_COUNT;
     return failed;
 }
@@ -171,9 +171,9 @@ enum {
     RVQ_FAST_LEAD = 8 * RVF_PERIOD,
 };
 
-static bool rvf_grid(const struct rvd_trace *train, unsigned first, uint32_t epoch, unsigned restart_phase)
+static bool rvf_grid(const struct rvd_trace *train, uint32_t epoch, unsigned restart_phase)
 {
-    for (unsigned i = first; i < RVD_READS; ++i) {
+    for (unsigned i = 0; i < RVD_READS; ++i) {
         const uint32_t *const close = train->cut[i].close;
         const int half = rvw_half(close);
         const unsigned phase = 2 * ((close[0] - epoch) % (RVF_PERIOD / 2));
@@ -184,11 +184,11 @@ static bool rvf_grid(const struct rvd_trace *train, unsigned first, uint32_t epo
     return true;
 }
 
-static bool rvf_trains_on_grid(const struct rvd_record *r, unsigned first, uint32_t last, unsigned restart)
+static bool rvf_trains_on_grid(const struct rvd_record *r, uint32_t last, unsigned restart)
 {
     const uint32_t epoch = r->train[0].cut[0].open[0];
     const unsigned phase = (2 * ((last - epoch) % (RVF_PERIOD / 2)) + restart) % RVF_PERIOD;
-    return rvf_grid(&r->train[0], first, epoch, phase) && rvf_grid(&r->train[1], first, epoch, phase);
+    return rvf_grid(&r->train[0], epoch, phase) && rvf_grid(&r->train[1], epoch, phase);
 }
 
 static bool rvf_runway(const uint32_t begin_taps[3], const uint32_t open[3], unsigned delay)
@@ -223,7 +223,7 @@ static unsigned rvf_grade(const struct rvd_record *r, unsigned delay)
 
     const uint32_t last = hit->issue[2];
     const unsigned restart = last_half + r->vector.slots;
-    if (!rvf_trains_on_grid(r, 0, last, restart) || !rvf_recovery(first, last, restart))
+    if (!rvf_trains_on_grid(r, last, restart) || !rvf_recovery(first, last, restart))
         return RIT_BAD_COUNT;
     return 0;
 }
@@ -235,9 +235,6 @@ static unsigned rvq_grade(const struct rvd_record *r, const struct rvq_plan *pla
     if (!rvf_runway(r->pre_delay, r->train[0].cut[0].open, 0) ||
         !rvf_runway(r->delay, r->train[1].cut[0].open, 0))
         return RIT_BAD_COUNT;
-    if (plan->target == RVD_PIF_DATA)
-        return rvf_grade(r, 0);
-
     const struct rvw_hit *const hit = &r->vector.reset;
     const int last_half = rvw_half(hit->issue);
     if (r->vector.region != RVW_CLEAN || last_half < 0)
@@ -246,13 +243,24 @@ static unsigned rvq_grade(const struct rvd_record *r, const struct rvq_plan *pla
     const uint32_t last = hit->issue[2];
     const unsigned restart = last_half + r->vector.slots;
     const struct rvd_cut *const first = &r->train[1].cut[0];
+    const bool ram_first = plan->target == RVD_PIF_DATA;
+    const struct rvd_cut *const ram = first + !ram_first;
+    /* Settled CPU-visible closes can move within a serial period. The
+       clean restart independently places the preceding opportunity.
+       Reject an earlier RAM return without assigning a half or a grid
+       to any of the incidental settled close samples. */
+    const uint32_t ram_close = 2 * (ram->close[0] - last) + (rvw_half(ram->close) != 0) - restart;
+    if (ram_close <= RVF_RELEASE - RVF_PERIOD)
+        return RIT_BAD_COUNT;
+    if (ram_first)
+        return 0;
+
     const uint32_t issue = 2 * (first->open[0] - last) + rvw_half(first->open) + RVF_LOAD_SLOT - restart;
     const uint32_t close = 2 * (first->close[0] - last) + (rvw_half(first->close) == 1) - restart;
     /* The ROM-address and MI paths can return while RAM is still held.
        Leave eight periods of issue lead for this ordering check. The
        next RAM read still faces the original release edge. */
-    if (!rvf_trains_on_grid(r, 1, last, restart) || !rvf_recovery(first + 1, last, restart) ||
-        (issue <= RVF_RELEASE - RVQ_FAST_LEAD && close >= RVF_RELEASE))
+    if (issue <= RVF_RELEASE - RVQ_FAST_LEAD && close >= RVF_RELEASE)
         return RIT_BAD_COUNT;
     return 0;
 }
