@@ -2051,8 +2051,8 @@ ID | Test | Run | Registration
 4146 | pi.dma-busy-cart-reads | [`dma_busy_test`](../src/pi/pi_busy_opcode.c#L402) → [`run`](../src/pi/pi_busy_opcode.c#L314) | [`pi_busy_opcode.c`](../src/pi/pi_busy_opcode.c#L409)
 4147 | sp.imem-call-predecessor | [`pcp_test`](../src/sp/sp_return_caller_phase.inc#L85) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L423)
 4148 | sp.imem-return-lsu | [`lsf_test`](../src/sp/sp_return_lsu_followers.inc#L114) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L426)
-4149 | sp.resident-local-turn-halted (CPU clocks) | [`rsl_halted`](../src/sp/sp_local_resident.inc#L281) → [`rsl_test`](../src/sp/sp_local_resident.inc#L227) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L429)
-4150 | sp.resident-local-turn-running (CPU clocks) | [`rsl_running`](../src/sp/sp_local_resident.inc#L282) → [`rsl_test`](../src/sp/sp_local_resident.inc#L227) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L432)
+4149 | sp.resident-local-turn-halted (CPU clocks) | [`rsl_halted`](../src/sp/sp_local_resident.inc#L397) → [`rsl_test`](../src/sp/sp_local_resident.inc#L339) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L429)
+4150 | sp.resident-local-turn-running (CPU clocks) | [`rsl_running`](../src/sp/sp_local_resident.inc#L398) → [`rsl_test`](../src/sp/sp_local_resident.inc#L339) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L432)
 4151 | sp.prebranch-fetch-window (CPU clocks) | [`pbw_test`](../src/sp/sp_prebranch_window.inc#L177) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L417)
 4152 | sp.imem-consumer-endpoint (CPU clocks) | [`cep_test`](../src/sp/sp_consumer_endpoint.inc#L176) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L435)
 
