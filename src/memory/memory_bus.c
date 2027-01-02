@@ -1,4 +1,5 @@
 #include "memory_map.h"
+#include "probe_capture.h"
 #include "rdp/rdp_test.h"
 #include <rdk.h>
 
@@ -243,7 +244,12 @@ void accu_map_pi_double_stall(struct accu_result *r)
 
 enum {
     SP_LOAD_OFFSET = 0x240,
-    SLOT_LW = 0x8c820000u, SLOT_LD = 0xdc820000u, SLOT_SYSCALL = 0x0000000cu,
+    SLOT_LW = 0x8c820000u, SLOT_LD = 0xdc820000u,
+    /* RDK reserves code 0 for scheduling and codes below 0x10000 for
+       its own handlers. An unclaimed application code reaches the
+       critical exception handler with the original Cause and EPC. */
+    SLOT_SYSCALL = (0x10000u << 6) | 0x0c,
+    SP_LOAD_MAGIC = 0x534c5831, /* SLX1 */
     RAM_HIGH = 0x2e3d4c5b, RAM_LOW = 0xa4b3c2d1u,
     SP_IDLE_MASK = SP_STATUS_HALTED | SP_STATUS_DMA_BUSY | SP_STATUS_DMA_FULL,
 };
@@ -251,6 +257,9 @@ enum {
 static _Alignas(32) uint32_t sp_load_code[8];
 static volatile uint32_t *sp_load_target;
 static uint32_t sp_load_saved[2];
+static struct sp_load_report {
+    uint32_t magic, version, address, slot, opcode, status, word, peer, ram_hi, ram_lo, cause, epc;
+} sp_load_report;
 typedef uint64_t (*sp_load_slot)(volatile uint32_t *);
 
 static void restore_sp_load_words(void)
@@ -273,12 +282,17 @@ static sp_load_slot stage_sp_load_slot(uint32_t opcode)
 
 static void verify_sp_load_syscall(struct accu_result *r)
 {
-    if (r->kind != ACCU_EXPECTED_FAULT && r->kind != ACCU_FAULT)
-        return;
-    accu_memory_map_record(MAP_SP_IMEM_LD_CONTROL, r->lower, r->value, r->upper,
-                          (uintptr_t)sp_load_code);
+    if (r->kind == ACCU_EXPECTED_FAULT || r->kind == ACCU_FAULT) {
+        sp_load_report.cause = r->value;
+        sp_load_report.epc = r->lower;
+        accu_memory_map_record(MAP_SP_IMEM_LD_CONTROL, r->lower, r->value, r->upper,
+                              (uintptr_t)sp_load_code);
+    }
+    /* VR4300 UM §6.4.10. The guard checks ExcCode. The slot has no
+       preceding branch, so require its exact EPC and a clear BD bit. */
     if (r->kind == ACCU_EXPECTED_FAULT)
         accu_exact(r, (r->value & 0x80000000u) || r->lower != (uintptr_t)sp_load_code, 0);
+    accu_probe_capture(MAP_SP_IMEM_LD_CONTROL, &sp_load_report, sizeof sp_load_report);
 }
 
 __attribute__((noinline)) static void sp_load_probe(struct accu_result *r, unsigned id, uint32_t address)
@@ -286,7 +300,15 @@ __attribute__((noinline)) static void sp_load_probe(struct accu_result *r, unsig
     const bool syscall = id == MAP_SP_IMEM_LD_CONTROL;
     volatile uint32_t *const status = bus_word(SP_STATUS_ADDRESS);
     irq_off();
-    if ((*status & SP_IDLE_MASK) != SP_STATUS_HALTED) {
+    const uint32_t initial_status = *status;
+    if (syscall) {
+        sp_load_report = (struct sp_load_report){
+            .magic = SP_LOAD_MAGIC, .version = 1, .address = address,
+            .slot = (uintptr_t)sp_load_code, .status = initial_status,
+        };
+        accu_after_cleanup(verify_sp_load_syscall);
+    }
+    if ((initial_status & SP_IDLE_MASK) != SP_STATUS_HALTED) {
         accu_skip(r, 1);
         return;
     }
@@ -306,10 +328,18 @@ __attribute__((noinline)) static void sp_load_probe(struct accu_result *r, unsig
     const uint32_t word = stage_sp_load_slot(SLOT_LW)(local);
     const uint64_t ram_pair = stage_sp_load_slot(SLOT_LD)(ram);
     const uint32_t sp_status = *status;
-    if (word != FIRST_WORD || local[1] != SECOND_WORD ||
+    const uint32_t peer = local[1];
+    if (syscall) {
+        sp_load_report.status = sp_status;
+        sp_load_report.word = word;
+        sp_load_report.peer = peer;
+        sp_load_report.ram_hi = ram_pair >> 32;
+        sp_load_report.ram_lo = ram_pair;
+    }
+    if (word != FIRST_WORD || peer != SECOND_WORD ||
             ram_pair != ((uint64_t)RAM_HIGH << 32 | RAM_LOW) ||
             (sp_status & SP_IDLE_MASK) != SP_STATUS_HALTED) {
-        accu_memory_map_record(id, address, sp_status, word, local[1]);
+        accu_memory_map_record(id, address, sp_status, word, peer);
         accu_memory_map_record(id, (uintptr_t)ram, 0, (uint32_t)(ram_pair >> 32), (uint32_t)ram_pair);
         accu_exact(r, 2, 0);
         return;
@@ -318,8 +348,8 @@ __attribute__((noinline)) static void sp_load_probe(struct accu_result *r, unsig
     const uint32_t opcode = syscall ? SLOT_SYSCALL : SLOT_LD;
     const sp_load_slot access = stage_sp_load_slot(opcode);
     if (syscall) {
+        sp_load_report.opcode = opcode;
         accu_expect_exception(8);
-        accu_after_cleanup(verify_sp_load_syscall);
     }
     accu_memory_map_sp_load_armed(id, address, (uintptr_t)access, opcode, sp_status, word, ram_pair);
     const uint64_t value = access(local);
