@@ -334,6 +334,35 @@ python3 -B tools/check_pif_zero_fetch.py forward/mailbox.bin reverse/mailbox.bin
 
 [Original-console qualification](qualification/memory-map.md#pzf1-post-boot-pif-zero-window-fetch)
 
+### Count stamps inside a PIF RAM return
+
+[#4178](test-index.md) starts in cached code and calls a checked stub in
+PIF RAM with a register-held JALR target. PRS1 compares the original
+two-word tagged return with a Count read in the JR delay slot and a
+four-word arm that reads Count before JR. Matched cached stubs execute
+the same instructions. Each stamped arm crosses cached landing gaps
+of zero, one, and two independent instructions. The return address
+and the cached stub addresses stay fixed.
+
+The settled PIF RAM control-word read and its dependent consumer
+establish the serial phase. Count triplets verify the actual opening
+and resolve the first cached stamp after the landing gap. The interior
+read has one Count tick of resolution. Its two possible CPU-clock
+positions are paired with their respective remaining clocks to the
+cached sample. The ROM checks the resulting pair along with the
+exact closing phase. A fresh BANK bracket and a horizontal line
+bracket guard the interval while refresh stays enabled.
+
+Default runs four openings per arm. Select parameters `1` and `2`
+for both orders of the complete 96-opening sweep or `3` for the
+reverse compact schedule. The fixture restores PIF RAM and SI state
+and preserves inherited pending VI interrupts. The ROM uses ordinary
+post-boot PIF RAM access and masks CPU interrupts during the timed call.
+Use `tools/check_pif_return_stamp.py MAILBOX --check` to decode a scope.
+
+[VR4300 User's Manual §§4.6.7 and 6.3.3 and chapter 19](https://hack64.net/docs/VR43XX.pdf) ·
+[Original-console qualification](qualification/memory-map.md#prs1-pif-ram-return-stamps)
+
 ### Posted SP stores between PIF ROM reads
 
 #1286 selectors `0x05` and `0x06` run PWS1 in opposite

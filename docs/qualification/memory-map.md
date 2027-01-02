@@ -414,6 +414,46 @@ The version 2 packets, exact ROMs, old-packet comparisons and
 PRR1 and compact Default holdouts are under
 `Accu64Validation/runs/pif-fetch-close-phase-57b1fe3db49a-scoped/`.
 
+## PRS1 PIF RAM return stamps
+
+[#4178](../memory-map.md#count-stamps-inside-a-pif-ram-return)
+adds an interior Count read to the zero-prefix PZF1 return. The
+dependent PIF RAM read establishes the reference. The opening and
+closing triplets, a fresh RI BANK bracket and blank VI line clearance
+separately check the sample geometry.
+
+On original hardware the cached close is exactly at residue zero
+modulo 96 after accounting for the landing gap in every PIF arm.
+The cached controls take 5 CPU clocks for the tagged and delay-slot
+arms and 7 for the straight-line arm, plus the programmed gap.
+
+| PIF stamp position | Anchor half 0 alternatives | Anchor half 1 alternatives | Common pair |
+| --- | --- | --- | --- |
+| JR delay slot | (94, 2) or (95, 1) | (95, 1) or (0, 0) | (95, 1) |
+| Straight-line MFC0 before JR | (92, 4) or (93, 3) | (93, 3) or (94, 2) | (93, 3) |
+
+Each pair gives the interior phase and the remaining CPU clocks after
+removing the programmed gap. The ROM requires the common pair to be
+consistent with the recorded Count. A single capture still has
+one Count tick of resolution at the interior tap.
+
+The scoped ROMs reject a one-clock-early PIF close in 672 visits
+per reciprocal order and 28 in Default. Moving the interior value
+one Count early rejects 576 visits per full order and 24 in Default.
+The grade accepts an additional whole serial period when moving
+the interior and cached endpoints together within the aperture.
+
+The same-ROM ares and Mupen64Plus comparisons retain the early
+close across the three landing gaps and match the cached controls.
+The emulator's delay-slot phase alternatives include the hardware
+position 95 and the one-clock-early position 94, so the emulator
+side of the split remains ambiguous. For the
+straight-line read, the emulators leave thousands of CPU clocks
+between the interior and cached stamps. Hardware leaves two or
+three after removing the gap. That difference survives the
+landing-gap change and makes the observable placement of the
+straight-line stamp an independent emulator discriminator.
+
 ## PWS1 posted SP stores between PIF ROM reads
 
 Direct SummerCart64 NTSC Expansion Pak boots passed all 180 visits
