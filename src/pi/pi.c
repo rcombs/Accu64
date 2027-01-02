@@ -539,6 +539,7 @@ const struct accu_test_meta accu_meta_608 = {
 #include "pi_read_source.inc"
 #include "pi_read_admission.inc"
 #include "pi_read_chunks.inc"
+#include "cart_read_lanes.inc"
 
 ACCU_TEST_TABLE(accu_pi_tests) = {
     {600, "pi.dma.dram-addr-while-busy", dram_addr_while_busy},
@@ -558,5 +559,7 @@ ACCU_TEST_TABLE(accu_pi_tests) = {
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
     {PCC_ID, "pi.outbound-source-chunks (CPU clocks)", pcc_default,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI},
+    {PRL_ID, "pi.rom-read-start-lanes", prl_test,
+     .flags = ACCU_TEST_QUIET, .meta = &accu_meta_4167},
     {0},
 };

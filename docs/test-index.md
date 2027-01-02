@@ -478,17 +478,17 @@ ID | Test | Run | Registration
 
 ID | Test | Run | Registration
 ---:|---|---|---
-600 | pi.dma.dram-addr-while-busy | [`dram_addr_while_busy`](../src/pi/pi.c#L253) | [`pi.c`](../src/pi/pi.c#L544)
-601 | pi.rom-header.title.0 | [`cart_title_0`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L545)
-602 | pi.rom-header.title.1 | [`cart_title_1`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L546)
-603 | pi.rom-header.title.2 | [`cart_title_2`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L547)
-604 | pi.rom-header.title.3 | [`cart_title_3`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L548)
-605 | pi.rom-header.title.4 | [`cart_title_4`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L549)
-606 | pi.rom-header.product-code | [`cart_code`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L550)
-607 | pi.rom-header.region | [`cart_region`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L551)
-608 | pi.rom-header.revision | [`cart_revision`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L552)
-609 | pi.rom-header.crc1 | [`cart_crc1`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L553)
-610 | pi.rom-header.crc2 | [`cart_crc2`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L554)
+600 | pi.dma.dram-addr-while-busy | [`dram_addr_while_busy`](../src/pi/pi.c#L253) | [`pi.c`](../src/pi/pi.c#L545)
+601 | pi.rom-header.title.0 | [`cart_title_0`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L546)
+602 | pi.rom-header.title.1 | [`cart_title_1`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L547)
+603 | pi.rom-header.title.2 | [`cart_title_2`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L548)
+604 | pi.rom-header.title.3 | [`cart_title_3`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L549)
+605 | pi.rom-header.title.4 | [`cart_title_4`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L550)
+606 | pi.rom-header.product-code | [`cart_code`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L551)
+607 | pi.rom-header.region | [`cart_region`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L552)
+608 | pi.rom-header.revision | [`cart_revision`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L553)
+609 | pi.rom-header.crc1 | [`cart_crc1`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L554)
+610 | pi.rom-header.crc2 | [`cart_crc2`](../src/pi/pi.c#L488) → [`observe_header`](../src/pi/pi.c#L460) | [`pi.c`](../src/pi/pi.c#L555)
 699 | COP1 packing FR mode pairs | [`cop1_fr`](../src/cop1/cop1_edges.c#L298) | [`cop1_edges.c`](../src/cop1/cop1_edges.c#L340)
 
 ## 700–799
@@ -1694,7 +1694,7 @@ ID | Test | Run | Registration
 2521 | vi.sparse-admission-drain (CPU clocks) | [`vsd_test`](../src/vi/vi_drain_release.inc#L255) | [`vi_compare_sample.c`](../src/vi/vi_compare_sample.c#L457)
 2522 | vi.dirty-allocation-horizontal-phase (CPU clocks) | [`dtx_default`](../src/dcache/dcache_dense_word_translation.inc#L227) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L25)
 2523 | si.write.source-read-window | [`sww_test`](../src/si/si_write_window.inc#L178) | [`si.c`](../src/si/si.c#L2116)
-2524 | pi.ram-source-contention (CPU clocks) | [`prc_test`](../src/pi/pi_read_source.inc#L304) | [`pi.c`](../src/pi/pi.c#L555)
+2524 | pi.ram-source-contention (CPU clocks) | [`prc_test`](../src/pi/pi_read_source.inc#L304) | [`pi.c`](../src/pi/pi.c#L556)
 2525 | rsp.dma.active-address-retention | [`active_address`](../src/sp/sp_active_address.c#L226) | [`sp_active_address.c`](../src/sp/sp_active_address.c#L284)
 2526 | cpu.single-refill-guarded-return (CPU clocks) | [`guarded_refill`](../src/memory/single_refill_guarded.inc#L115) | [`single_refill.c`](../src/memory/single_refill.c#L282)
 2527 | vi.dirty-stream-first-passing-line (Count) | [`dvt_default`](../src/dcache/dcache_dirty_vertical_transition.inc#L332) → [`dvt_run`](../src/dcache/dcache_dirty_vertical_transition.inc#L275) | [`dcache_zero_victim.c`](../src/dcache/dcache_zero_victim.c#L35)
@@ -1869,8 +1869,8 @@ ID | Test | Run | Registration
 2863 | cpu.branch.hot-annulled-load (CPU clocks) | [`hot_annul_load`](../src/cpu/hot_annul_load.c#L202) | [`hot_annul_load.c`](../src/cpu/hot_annul_load.c#L279)
 2864 | pi.terminal-destination-prime (CPU clocks) | [`ptb_test`](../src/pi/pi_terminal_bank_prime.inc#L128) | [`pi_staging.c`](../src/pi/pi_staging.c#L574)
 2865 | pi.refresh-guard-admission (CPU clocks) | [`prg_default`](../src/pi/pi_refresh_guard.inc#L224) | [`pi_staging.c`](../src/pi/pi_staging.c#L576)
-2866 | pi.outbound-source-admission (CPU clocks) | [`pra_default`](../src/pi/pi_read_admission.inc#L314) | [`pi.c`](../src/pi/pi.c#L557)
-2867 | pi.outbound-source-chunks (CPU clocks) | [`pcc_default`](../src/pi/pi_read_chunks.inc#L566) | [`pi.c`](../src/pi/pi.c#L559)
+2866 | pi.outbound-source-admission (CPU clocks) | [`pra_default`](../src/pi/pi_read_admission.inc#L314) | [`pi.c`](../src/pi/pi.c#L558)
+2867 | pi.outbound-source-chunks (CPU clocks) | [`pcc_default`](../src/pi/pi_read_chunks.inc#L566) | [`pi.c`](../src/pi/pi.c#L560)
 2868 | rsp.cpu-overlap.vi-bank-spacing | [`bbv_default`](../src/rsp/rsp_beam_scanout.inc#L173) | [`rsp.c`](../src/rsp/rsp.c#L6128)
 2869 | vi.cpu-read.parked-bank-prefix (CPU clocks) | [`bbr_default`](../src/rsp/rsp_beam_release.inc#L281) | [`rsp.c`](../src/rsp/rsp.c#L6130)
 2871 | si.serial-busy-refill | [`si_serial_refill`](../src/si/si_serial_refill.inc#L297) | [`si.c`](../src/si/si.c#L2104)
@@ -2075,6 +2075,7 @@ ID | Test | Run | Registration
 4163 | sp.store-width-load-turn (CPU clocks) | [`store_load`](../src/sp/sp_store_width_turn.c#L283) → [`run`](../src/sp/sp_store_width_turn.c#L227) | [`sp_store_width_turn.c`](../src/sp/sp_store_width_turn.c#L302)
 4164 | sp.store-width-dependent-use (CPU clocks) | [`store_use`](../src/sp/sp_store_width_turn.c#L288) → [`run`](../src/sp/sp_store_width_turn.c#L227) | [`sp_store_width_turn.c`](../src/sp/sp_store_width_turn.c#L304)
 4166 | rcp.word-consumers (CPU clocks) | [`test`](../src/sp/sp_word_consumers.c#L190) | [`sp_word_consumers.c`](../src/sp/sp_word_consumers.c#L263)
+4167 | pi.rom-read-start-lanes | [`prl_test`](../src/pi/cart_read_lanes.inc#L169) | [`pi.c`](../src/pi/pi.c#L562)
 
 ## 65500–65599
 
