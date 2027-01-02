@@ -1837,6 +1837,38 @@ for #4155. The replay also checks removed and invented interactions
 and verifies that changes confined to the other contrast preserve
 each row's independent verdict.
 
+### SRJ1 uncached RDRAM successor after a delay-slot LW
+
+The guarded IMEM LW adds 27 CPU clocks when the first independent
+successor comes from IMEM and 30 when it comes from uncached RDRAM.
+Moving the JR and LW instruction fetches between IMEM and uncached
+RDRAM leaves that destination contrast intact. Both straight-line
+controls have the same absolute timing and LW increment as their
+homogeneous JR controls at each phase.
+
+| LW instruction source | Independent successor | Sham by phase modulo three, CPU clocks | LW increment |
+| --- | --- | ---: | ---: |
+| IMEM | IMEM | 182, 181, 183 | +27 |
+| IMEM | Uncached RDRAM | 195, 194, 196 | +30 |
+| Uncached RDRAM | IMEM | 188, 190, 189 | +27 |
+| Uncached RDRAM | Uncached RDRAM | 201, 203, 202 | +30 |
+
+The three clocks follow incoming instruction service after the LW in
+this fixture. This supports a post-load turnaround interpretation.
+The Count brackets leave the internal SP operand release and RI fetch
+grant times unresolved. The incoming opcode source still affects
+absolute timing, as the sham rows show.
+
+The native SRC1 a40 and m40 comparisons reproduced the store-free
+uncached-target LW increment of 27 clocks against 30 on the console.
+The SRJ1 scorer rejects erasing the corresponding three clocks on
+18 load visits in each reciprocal and Default capture. Assigning the
+extra clocks to the issuer changes the two crossed routes at six
+phases, 12 affected visits. The full and compact paths grade the same
+72 observations with exact absolute clocks and exact signed increments.
+The controlled opening reference is a bounded rising BANK age at an
+exact guarded DPC phase. Unobserved internal timing is diagnostic.
+
 ### PSR1 return-side reload controls
 
 Selectors `0x1e` and `0x1f` cross the original reload pair, two

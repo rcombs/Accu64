@@ -7699,6 +7699,27 @@ python3 -B tools/scope_mailbox.py select accu64.z64 src1.z64 4154 1
 python3 -B tools/check_sp_return_stream_cross.py mailbox.bin --check --json phases.json
 ```
 
+### SRJ1 uncached RDRAM successor after a delay-slot LW
+
+**#4158** independently places the issuing JR and its successor in
+IMEM or uncached RDRAM. A guarded IMEM LW at line +0x1c runs in the
+delay slot of JR at +0x18. The next instruction is an independent OR
+at a new line, followed by the XOR consumer. The register sham
+substitutes the same value for LW. The homogeneous straight-line
+controls replace JR with a register OR and fall through to the
+same-row successor line. All arms enter from and return to the same
+warm RDRAM sampler. See the VR4300 user manual §§4.2 and 4.6.5 for the
+branch slot and load-use interlock.
+
+The ROM matches rising BANK brackets across all six routes and both
+LW treatments at each guarded DPC phase. It checks the absolute sham
+and LW clocks and the signed LW increment. SP status, the data and
+guard words, the result and return marker, and saved IMEM are checked
+independently. Default covers all 72 visits. Parameters 1 and 2 run the
+same schedule in opposite orders. Use
+`tools/check_sp_return_stream_cross.py MAILBOX --check` for the SRJ1
+packet. [Console qualification](qualification/memory-map.md#srj1-uncached-rdram-successor-after-a-delay-slot-lw)
+
 ## Single dirty read victim during VI scanout
 
 [Test 4001](test-index.md) compares a cached word load replacing a
