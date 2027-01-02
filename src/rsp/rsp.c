@@ -12,6 +12,7 @@
 #include "rsp_active_mem.h"
 #include "rsp_beam_bank.h"
 #include "rsp_cache.h"
+#include "rsp_fc0_timing.h"
 #include "rsp_irq.h"
 #include "rsp_prefix.h"
 #include "rsp_progress.h"
@@ -2090,6 +2091,18 @@ struct fc0_sample {
     uint32_t release, lo, hi, beam, pending, ack, status, pc;
     uint32_t value, work, payload[2], local, dram;
 };
+_Static_assert(offsetof(struct fc0_sample, release) == FC0_RELEASE_COUNT &&
+               offsetof(struct fc0_sample, lo) == FC0_LAST_CLEAR &&
+               offsetof(struct fc0_sample, hi) == FC0_FIRST_SET &&
+               offsetof(struct fc0_sample, beam) == FC0_BEAM &&
+               offsetof(struct fc0_sample, pending) == FC0_PENDING,
+               "FC0 sampler record layout");
+_Static_assert(FC0_BEAM_LINE == BRANCH_PHASE &&
+               FC0_RELEASE_COMMAND == (SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_SET_BREAK_IRQ | SP_ACK_IRQ),
+               "FC0 beam line and release command");
+extern const uint32_t accu_fc0_timing[], accu_fc0_timing_end[];
+typedef bool (*fc0_sampler)(struct fc0_sample *, const void *, uint32_t, uint32_t);
+
 static struct fc0_sample fc0_samples[FC0_PAIRS][2]
     __attribute__((section(".gnu.linkonce.b.accu64_fc0_samples")));
 
@@ -2110,13 +2123,20 @@ __attribute__((cold)) static void fc0_scheduler(struct accu_result *result)
     };
     const unsigned words = sizeof code / sizeof *code;
     const uint32_t dram = scratch_address();
-    const uint32_t limit = TICKS_FROM_MS(4);
+    const uint32_t poll_limit = TICKS_FROM_MS(4), beam_limit = TICKS_FROM_MS(40);
+    void *const sampler_code = ACCU_SCRATCH(grant_release_code);
+    const size_t sampler_bytes = (accu_fc0_timing_end - accu_fc0_timing) * sizeof(uint32_t);
+    const fc0_sampler sample = (fc0_sampler)sampler_code;
     volatile uint32_t *source = scratch_uncached(dram);
     volatile uint32_t *mailbox = sp_dmem + OBSERVATION_OFFSET / 4;
     volatile uint32_t *payload = sp_dmem + DMA_OFFSET / 4;
 
     volatile uint32_t *fc0 = sp_dmem + FC0_OFFSET / 4;
     memset(fc0_samples, 0, sizeof fc0_samples);
+    if (sampler_bytes > ACCU_grant_release_code_BYTES) {
+        accu_exact(result, 1, 0);
+        return;
+    }
     if (!claim_rsp(result, &restore.state))
         return;
     save_dma_addresses();
@@ -2133,6 +2153,7 @@ __attribute__((cold)) static void fc0_scheduler(struct accu_result *result)
     source[0] = 0xe71964a3;
     source[1] = 0x9f50bc8a;
     write_program(code, words);
+    accu_install_code(sampler_code, accu_fc0_timing, sampler_bytes);
 
     uint32_t failed = 0;
     for (unsigned pair = 0; pair < FC0_PAIRS; ++pair) {
@@ -2147,24 +2168,10 @@ __attribute__((cold)) static void fc0_scheduler(struct accu_result *result)
             payload[1] = 0;
             *sp_pc = PROGRAM_OFFSET;
             sync_access();
-            if (!wait_beam_line(BRANCH_PHASE - 2) || !wait_beam_line(BRANCH_PHASE)) {
+            if (!sample(t, sampler_code, beam_limit, poll_limit)) {
                 accu_exact(result, failed | (1u << 5), 0);
                 return;
             }
-            t->beam = vi_control[4];
-            uint32_t start = TICKS_READ();
-            sp_registers[STATUS] = SP_RELEASE | SP_CLEAR_BROKE | SP_CLEAR_STEP | SP_SET_BREAK_IRQ | SP_ACK_IRQ;
-            sync_access();
-            t->release = TICKS_READ() - start;
-            do {
-                uint32_t before = TICKS_READ() - start;
-                t->pending = *mi_irq;
-                if (t->pending & 1u) {
-                    t->hi = TICKS_READ() - start;
-                    break;
-                }
-                t->lo = before;
-            } while (t->lo < limit);
             t->status = sp_registers[STATUS];
             t->pc = *sp_pc;
             t->value = *fc0;

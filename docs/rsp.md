@@ -961,8 +961,12 @@ value to store and never reads FC0. Each arm checks the final FC0
 word, loop checksum, DMA payload and both terminal cursors.
 
 The CPU sets a fixed blanked NTSC VI mode, brackets the release
-write and polls raw MI.SP with CPU interrupt dispatch masked. It verifies the terminal BREAK and ACK
-and reports the signed completion contrast for four pairs, with arm
+write and polls raw MI.SP with CPU interrupt dispatch masked. The
+sampler warms its fixed scratch code before aligning to VI_CURRENT
+and keeps the release stamp and poll bounds in registers. It writes
+the sample after the final MI.SP read so trace storage cannot delay
+the next observation. The test verifies terminal BREAK and ACK and
+reports the signed completion contrast for four pairs, with arm
 order reversed on alternating pairs. This tests the effect of the
 scratch word on the CPU-visible RSP completion under this schedule.
 The absolute window is 30,650–30,850 Count in each arm. The paired

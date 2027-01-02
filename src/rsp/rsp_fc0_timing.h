@@ -1,0 +1,12 @@
+#ifndef ACCU64_RSP_FC0_TIMING_H
+#define ACCU64_RSP_FC0_TIMING_H
+
+#define FC0_RELEASE_COUNT 0
+#define FC0_LAST_CLEAR 4
+#define FC0_FIRST_SET 8
+#define FC0_BEAM 12
+#define FC0_PENDING 16
+#define FC0_BEAM_LINE 192
+#define FC0_RELEASE_COMMAND 0x12d
+
+#endif
