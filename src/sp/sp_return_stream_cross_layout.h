@@ -12,6 +12,9 @@
 #define SRC_MARK        0x4629
 #define SRC_LEAD        192
 
+#define SRC_DYNAMIC_SINK   -8
+#define SRC_DYNAMIC_SOURCE -4
+
 #define SRC_ORIGIN      0
 #define SRC_OPEN        4
 #define SRC_CLOSE       16

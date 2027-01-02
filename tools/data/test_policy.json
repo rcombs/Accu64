@@ -1900,6 +1900,8 @@
     {"id": 4153, "name": "pi.sp-copy-lat (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4154, "name": "sp.return-stream-store-load (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4155, "name": "sp.return-stream-dependent-use (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4156, "name": "sp.local-return-bank-store-load (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4157, "name": "sp.local-return-bank-dependent-use (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4158, "name": "sp.ri-delay-slot-load-turnaround (CPU clocks)", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]

@@ -9,7 +9,8 @@
     .globl src_runner,src_runner_end,src_body,src_body_end
     .globl src_store_sham,src_load_sham,src_fallthrough
 
-src_runner:
+    .macro return_sampler name,dynamic=0
+\name:
     /* a0 trace, a1 departing PC, a2 arriving PC, a3 desired phase.
        The launch lives in the header of the copied cached image. */
     daddiu  $sp,$sp,-80
@@ -26,11 +27,16 @@ src_runner:
     lw      $s1,SRC_ORIGIN($s0)
     move    $s4,$a1
     move    $s7,$a2
+    .if \dynamic
+    /* Read data addresses from the row before any cache warming. */
+    lw      $a0,SRC_DYNAMIC_SINK($s0)
+    lw      $a1,SRC_DYNAMIC_SOURCE($s0)
+    .endif
     bal     1f
      nop
-1:  addiu   $t0,$ra,src_runner-1b
-    addiu   $s5,$t0,.Lclose-src_runner
-    addiu   $s2,$t0,.Lrunway-src_runner+20
+1:  addiu   $t0,$ra,\name-1b
+    addiu   $s5,$t0,.Lclose\@-\name
+    addiu   $s2,$t0,.Lrunway\@-\name+20
     addiu   $t1,$t0,SRC_RUN_BYTES+SRC_BODY_BYTES
 2:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
@@ -41,7 +47,7 @@ src_runner:
     /* The last uncached access before launch samples BANK. Keep the
        bracket and the open/close stamps in registers until return. */
     sru_refresh_poll
-    beqz    $v1,.Lrestore
+    beqz    $v1,.Lrestore\@
      move   $k0,$v0
     move    $s6,$t7
     lw      $k1,16($t9)
@@ -52,15 +58,21 @@ src_runner:
      nop
     move    $t9,$s2
     accu_count_phase_jump $s1
-.Lrunway:
+.Lrunway\@:
     .space 20,0
-    b       .Lopen
+    b       .Lopen\@
      nop
-.Lopen:
+.Lopen\@:
     /* Twelve fixed instructions prepare data operands without changing
        the selected phase of the final opening Count. */
+    .if \dynamic
+    .rept 4
+    nop
+    .endr
+    .else
     li      $a0,SRC_SINK
     li      $a1,SRC_SOURCE
+    .endif
     li      $t2,SRC_STORE_WORD
     li      $t4,SRC_WORD
     li      $t5,SRC_KEY
@@ -77,7 +89,7 @@ src_runner:
     mfc0    $s3,$9
     jr      $s4
      nop
-.Lclose:
+.Lclose\@:
     mfc0    $t0,$9
     nop
     nop
@@ -105,7 +117,7 @@ src_runner:
     sw      $t7,SRC_MARKER($s0)
     ori     $t0,$zero,1
     sw      $t0,SRC_DONE($s0)
-.Lrestore:
+.Lrestore\@:
     ld      $ra,0($sp)
     ld      $s0,8($sp)
     ld      $s1,16($sp)
@@ -117,8 +129,11 @@ src_runner:
     ld      $s7,64($sp)
     jr      $ra
      daddiu $sp,$sp,80
-    .org src_runner + SRC_RUN_BYTES
-src_runner_end:
+    .org \name + SRC_RUN_BYTES
+\name\()_end:
+    .endm
+
+    return_sampler src_runner
 
     /* Run JR at line +0x18 and enter a nonconsecutive line at +0x00.
        See VR4300 UM §§4.2 and 4.6.5 for the delay and load-use slots. */
@@ -159,3 +174,10 @@ src_turn_body:
     .org src_turn_body + SRC_TARGET
     src_turn_target
     .org src_turn_body + SRC_BODY_BYTES
+
+    .globl srb_runner,srb_runner_end,src_gap_slot
+src_gap_slot:
+    or      $t3,$t5,$zero
+
+    .balign 32
+    return_sampler srb_runner,1

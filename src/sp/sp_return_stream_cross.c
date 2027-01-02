@@ -1,5 +1,4 @@
 #include "accu64.h"
-#include "cpu/count_phase.h"
 #include "fault.h"
 #include "probe_capture.h"
 #include "probe_devices.h"
@@ -7,7 +6,7 @@
 #include "refresh.h"
 #include "report.h"
 #include "scratch_code.h"
-#include "sp_return_stream_cross_layout.h"
+#include "sp_return_stream_cross_trace.h"
 #include "test_policy.h"
 
 #include <rdk.h>
@@ -23,7 +22,6 @@ enum {
     PHASES = 6, COMPACT_ROUTES = 4, ROUTES = 8, CELLS = MODES * 2 * PHASES,
     MAX_ROWS = ROUTES * CELLS,
     SP_BODY = 0xa4001100u, GUARD = 0xaac3ec9d, SEED = 0xcbf0692a,
-    BANK = 0x10000, RI_CONFIG = 0x007e3634,
     DEPART = 6, STORE_SLOT = DEPART + 1, LOAD_SLOT = SRC_TARGET / 4, USE_SLOT = LOAD_SLOT + 1,
     BAD_SETUP = 1, BAD_PHASE = 2, BAD_DATA = 4, BAD_TIMING = 8,
 };
@@ -41,9 +39,6 @@ static const struct route routes[ROUTES] = {
     {WARM, UNCACHED, false}, {IMEM, UNCACHED, false}, {WARM, WARM, true}, {IMEM, IMEM, true},
 };
 
-struct src_trace {
-    uint32_t origin, stamp[6], edge[2], ri[2], ri_stamp, loaded, result, alu, marker, done;
-};
 struct src_row {
     uint32_t route, store, mode, phase, clocks, flags, sp, words[5];
     struct src_trace trace;
@@ -100,13 +95,7 @@ static unsigned check_row(const struct src_packet *p, struct src_row *r)
 {
     const struct src_trace *const t = &r->trace;
     unsigned error = 0;
-    if (!t->done || !accu_count_phase_cycles(t->stamp, &r->clocks) ||
-        accu_count_phase_elapsed(t->stamp[2], p->origin, t->stamp[1] - t->stamp[0] - 1) != r->phase ||
-        t->edge[1] - t->edge[0] > 96 ||
-        t->stamp[2] - t->edge[1] < SRC_LEAD || t->stamp[2] - t->edge[1] > SRC_LEAD + 96 ||
-        /* This RI configuration repeats BANK edges about every 2979 Count. */
-        t->ri_stamp - t->edge[0] >= 2400 || t->ri[0] != (RI_CONFIG | BANK) ||
-        t->ri[1] != t->ri[0])
+    if (!src_phase_valid(t, r->phase, &r->clocks))
         error |= BAD_PHASE;
     if (r->sp != p->initial_sp || t->loaded != SRC_WORD || t->result != (SRC_WORD ^ SRC_KEY) ||
         t->alu != SRC_KEY || t->marker != SRC_MARK ||
