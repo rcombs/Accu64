@@ -175,11 +175,11 @@ def decode(raw):
     bank_age = BANK_CASES.get(profile)
     bank_ordinals = bool(bank_age and version >= 3)
     bank_train = profile in BANK_TRAIN_CASES
-    early_watch = (vector_case or profile in (4, 5, 6) or progress or reply_case or phase_case or pair_case or
+    early_watch = (profile in (4, 5, 6) or progress or reply_case or phase_case or pair_case or
                    entry_case or retrap_case or cadence_case or long_case or split_case or tail_grid or timer_case)
     if (magic != b"RIT1" or version not in (1, 2, 3, 4) or (version == 3 and not bank_ordinals)
             or (version == 4) != bank_train
-            or not (profile in range(1, 7) or early_watch)
+            or not (profile in range(1, 7) or early_watch or vector_case)
             or stage >= len(STAGES)
             or len(raw) != PACKET.size + (VECTOR_SIZE if vector_case else CALL.size if call else SI.size if staged_si else
                                           REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
@@ -314,14 +314,14 @@ def decode(raw):
                 application_watch=dict(start=watch_start, end=watch_end, target=watch_site,
                                        read=watch_read, vector=watch_vector, restored=watch_restored,
                                        trap=trap, handler_from_open=elapsed(trap["first_count"], watch_start))
-                if not early_watch else None,
+                if not (early_watch or vector_case) else None,
                 reset_watch=dict(armed=watch_start, target=watch_site & ~7, config=watch_read,
                                  vector=watch_vector, disarmed=bool(watch_restored), trap=trap,
                                  branch_delay=branch_delay, instruction_pc=trap["epc"] + (4 if branch_delay else 0),
                                  from_latest_checkpoint=elapsed(trap["first_count"], latest)
                                  if latest is not None and trap["epc"] else None,
                                  to_first_ipl3=elapsed(first, trap["first_count"]) if trap["epc"] else None)
-                if early_watch else None,
+                if early_watch or vector_case else None,
                 progress=dict(watchlo=watch_site, access={1: "write", 2: "read"}.get(watch_site & 3),
                               handler_leave=watch_end, handler_body=elapsed(watch_end, trap["first_count"]),
                               to_first_ipl3_after_body=elapsed(first, watch_end) if trap["epc"] else None,

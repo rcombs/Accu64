@@ -1866,6 +1866,46 @@ fetch and publication stores. Its elapsed Count is an observation
 under the fixture's documented setup. It does not time the original
 boot call or the IMEM copy. [IPL1 and IPL2 sequencing and arithmetic ABI](https://github.com/decompals/N64-IPL/blob/main/src/pifrom.s)
 
+### First IPL1 Watch vector residency
+
+#4057 selectors `0xd8`–`0xdb` observe the first SP_STATUS read at
+`0xbfc00018` after an attended Reset. Both arms use the same bytes
+and address at the regular Watch vector. `0xd8` and `0xda` invalidate
+the first instruction line. `0xd9` and `0xdb` leave it filled.
+Selectors `0xda` and `0xdb` invert the order of the two ordinary
+Watch controls that run before the Reset.
+
+The fixed primer records the vector tag and a separate guard tag
+immediately before the timed path. The warm wait and handler use
+disjoint instruction-cache indices. The handler reads both tags again
+after the vector's Count taps. The post-entry vector tag includes any
+fill during redirection. The independent guard line checks whether its
+fill survived the bootstrap to the Watch. [VR4300 cache states and refill](https://hack64.net/docs/VR43XX.pdf#page=281)
+
+The no-IRQ wait retains alternating Count/complement checkpoints.
+Its warmed straight-line path takes three Count samples three
+instruction slots apart before a branch-free run. At an aligned
+ErrorEPC in that run, the third sample and its Count half give the
+last issue witness. The fixed instruction distance gives the restart
+epoch relative to that sample. The first vector instruction reads
+Count, followed by two additional taps. An undisturbed vector
+triplet resolves the final half. A disturbed triplet leaves a
+one-clock bracket.
+
+Restart sites near a Count sample or loop branch keep their raw
+witnesses. The packet separately classifies the checkpoint prepare,
+store and commit regions and retains their raw stamps. The first
+vector Count remains the endpoint for every
+arm. [VR4300 ErrorEPC](https://hack64.net/docs/VR43XX.pdf#page=179) ·
+[VR4300 NMI behavior](https://hack64.net/docs/VR43XX.pdf#page=185)
+
+The ordinary control uses a matched watched SP_STATUS load at a
+known three-slot distance from the last issue sample. The guest
+checks that the invalidated line takes longer, that the load resumes,
+and that the Reset arms preserve their tags, Watch address, nonce
+and qualified checkpoint. The Reset duration remains observational.
+[Console qualification](qualification/boot.md#first-ipl1-watch-vector-residency)
+
 ### Reset entry and early IPL1 MMIO
 
 #4057 selectors `0x90`–`0x93` keep the original Count loop at

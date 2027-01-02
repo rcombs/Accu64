@@ -2411,6 +2411,39 @@ The addressed request SHA-256 is
 See the scoped `reset-ipl1-watch-count` archive for exact selector ROMs,
 token-matched packets and full Count and boot records.
 
+### First IPL1 Watch vector residency
+
+Four direct SC64 boots crossed a primed or invalidated first vector
+line with the order of two ordinary Watch controls. Each boot used
+the same cartridge, a neutral four-port receiver and one attended
+Reset. Each new selector recovered through the stock warm loader
+with the matching nonce. The original `0x90` and `0x91` controls
+also passed.
+
+| First vector line | Inferred restart to first vector Count | Ordinary Watch interval |
+| --- | ---: | ---: |
+| Invalidated | 2,884 CPU clocks on both boots | 53–54 CPU clocks across all four local controls |
+| Primed | 2,841 CPU clocks on both boots | 4–6 CPU clocks across all four local controls |
+
+The four Reset apertures landed in the branch-free wait and had
+intact checkpoints and complete triplets at issue and vector entry.
+The reverse pair also matched the inferred restart Count half.
+The independent guard tag survived to the handler in every Reset.
+Priming shortened the Reset interval by 43 clocks in both orders
+and shortened the ordinary Watch interval by 48–50 clocks. The
+Reset interval includes early IPL1, its redirect and vector entry.
+The exact external Reset and PIF grant edges stay outside the
+measurement.
+
+The ROM grades the prepared and retained tags, ordinary Watch
+contrast and readback, warm recovery, and the clean restart witness.
+The individual Reset durations remain observational. Scorer replay
+rejects a lost primer or a flattened local contrast, and rejects
+a clean interval with a broken Count triplet or stale checkpoint.
+
+[Fixture](../boot.md#first-ipl1-watch-vector-residency) ·
+[Qualification, signed intervals and raw packets](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-first-vector-residency-fe6aea12c848-scoped/README.md>)
+
 ### Reset entry and rearmed early MMIO
 
 The reciprocal direct-SC64 runs of #4057 `0x90`–`0x93` recovered
