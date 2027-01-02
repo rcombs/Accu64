@@ -1906,6 +1906,34 @@ and that the Reset arms preserve their tags, Watch address, nonce
 and qualified checkpoint. The Reset duration remains observational.
 [Console qualification](qualification/boot.md#first-ipl1-watch-vector-residency)
 
+#### Read-only PIF divider witness
+
+Selectors `0xdc`–`0xdf` use the matching invalidated and primed
+Watch vectors. The mode bits retain the local Watch controls and
+select forward or reverse serial openings. One resident sampler
+runs before the no-IRQ PRE-NMI wait. The same body runs again after
+the first IPL1 Watch has captured the original Count triplet and
+cache tags. The handler preserves the live registers and reissues
+the original SP_STATUS read.
+
+Each train reads the non-command PIF RAM word at `0xbfc007c0`.
+The first dependent close anchors the shared Count phase gate.
+Six subsequent reads sweep the six realized CPU-clock opening
+phases. Each quiet gap is at least 8,192 Count. The sampler keeps
+the opening and dependent-close triplets and the surrounding SI
+and MI state. It discards the load data.
+
+The grader intersects the close phases using the measured Count
+halves. An unresolved half contributes its two adjacent phases.
+The decoder projects the last wait sample, clean restart and
+first vector onto both observed grids in the original Count epoch.
+It retains joint alternatives and the signed restart-to-vector
+interval. Grid agreement is observational across Reset. The
+reference is the CPU-visible dependent close, which includes the
+fixed measurement-path offset from the underlying serial edge.
+
+[Console qualification](qualification/boot.md#first-ipl1-watch-pif-divider-witness)
+
 ### Reset entry and early IPL1 MMIO
 
 #4057 selectors `0x90`–`0x93` keep the original Count loop at

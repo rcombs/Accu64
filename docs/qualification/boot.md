@@ -2444,6 +2444,37 @@ a clean interval with a broken Count triplet or stale checkpoint.
 [Fixture](../boot.md#first-ipl1-watch-vector-residency) ·
 [Qualification, signed intervals and raw packets](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-first-vector-residency-fe6aea12c848-scoped/README.md>)
 
+### First IPL1 Watch PIF divider witness
+
+The four direct SC64 divider selectors each resolved both seven-read
+trains to a single six-CPU-clock phase. The pre-wait and early Watch
+grids agreed in each boot, and the four clean ErrorEPC restart
+apertures landed at residue 0 relative to their early grids.
+
+| Selector | Vector | Restart residue | First vector residue | Restart to vector, CPU clocks |
+| --- | --- | ---: | ---: | ---: |
+| `0xdc` | Invalidated | 0 | 4 | 2,884 |
+| `0xdd` | Primed | 0 | 3 | 2,841 |
+| `0xde` | Invalidated | 0 | 5 | 2,885 |
+| `0xdf` | Primed | 0 | 3 | 2,841 |
+
+Between the invalidated arms the first vector and the measured
+interval moved by one clock while the restart stayed on the same
+residue. The first PIF RAM read after Watch remains visible in the
+service ledger separately from the six paced reads. The observed
+grid is the CPU-facing dependent close. Timing relative to the
+external Reset pin or the electrical SI edge remains unresolved.
+
+The ROM checks both trains independently, including their realized
+opening phases, shared close-phase candidates and SI/MI guards. It
+also retains the original vector grade. Moving one close off the
+grid or substituting fixed read latency failed scorer replay in
+all four visits. Moving an entire train to a different grid across
+Reset remains a legal observation.
+
+[Fixture](../boot.md#read-only-pif-divider-witness) ·
+[Console qualification, matched original controls and exact ROMs](</Volumes/TAS-Mini External/Accu64Validation/runs/ipl-first-vector-divider-661748a4c438-scoped/README.md>)
+
 ### Reset entry and rearmed early MMIO
 
 The reciprocal direct-SC64 runs of #4057 `0x90`–`0x93` recovered
