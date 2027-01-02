@@ -308,6 +308,35 @@ static unsigned irq_value(unsigned word)
     return CCE_VALUE + word % 4;
 }
 
+static bool irq_count_taps_valid(const uint32_t taps[3])
+{
+    const uint32_t first_gap = taps[1] - taps[0];
+    return (first_gap == 1 || first_gap == 2) && taps[2] - taps[0] == 3;
+}
+
+static void grade_irq_timing(struct semantic_log *log, const struct irq_sample *s,
+                             unsigned visit, bool pending)
+{
+    const bool open_valid = irq_count_taps_valid(s->open);
+    const bool entry_valid = irq_count_taps_valid(s->clock);
+    semantic_check(log, visit, 28, open_valid, 1);
+    semantic_check(log, visit, 29, entry_valid, 1);
+    if (!open_valid || !entry_valid)
+        return;
+
+    /* Each triplet spaces its Count reads by three CPU clocks. The
+     * first gap identifies the half of a Count tick at the first read
+     * and again at the third read. */
+    const int open_half = (int)(s->open[1] - s->open[0]) - 1;
+    const int entry_half = (int)(s->clock[1] - s->clock[0]) - 1;
+    const int64_t match = 2 * (int64_t)(int32_t)(s->compare - s->open[2]) - open_half;
+    const int64_t slot = pending ? 1 : match - 4;
+    const bool in_runway = slot >= 0 && slot < CCEI_WORDS;
+    semantic_check(log, visit, 30, in_runway && s->irq.epc == CCE_CODE + CCEI_RUNWAY + 4 * slot, 1);
+    const int64_t entry = 2 * (int64_t)(s->clock[0] - s->open[0]) + entry_half - open_half;
+    semantic_check(log, visit, 31, entry == slot + 18, 1);
+}
+
 static void irq_visit(struct irq_sample *s, struct irq_case cell, uint32_t status, unsigned visit)
 {
     uint32_t image[CCEI_IMAGE_BYTES / 4];
@@ -383,6 +412,7 @@ static void grade_irq(struct semantic_log *log, const struct irq_sample *s, stru
         semantic_check(log, visit, 26, s->irq.before_eret & CE, ce);
         semantic_check(log, visit, 27, s->returned & CE, ce);
     }
+    grade_irq_timing(log, s, visit, pending != 0);
 }
 
 static void run_irq_visits(struct packet *p, uint32_t status)
