@@ -9,10 +9,14 @@
 enum {
     ID = 4083, MAGIC = 0x43434531, /* CCE1 */
     CU1 = 1u << 29, CU2 = 1u << 30, EXL = 2, INT_MASK = 0xff00,
-    SOFT_IP = 0x300, CE = 0x30000000, FRAME = 0x8000007c,
+    SOFT_IP = 0x300, IP7 = 0x8000, CE = 0x30000000, FRAME = 0x8000007c,
+    IRQ_FORWARD = ACCU_RECIPROCAL_FORWARD, IRQ_REVERSE = ACCU_RECIPROCAL_REVERSE,
+    IRQ_COMPACT_CASES = 3, IRQ_CASES = 8,
+    IRQ_GROUPS = 8, IRQ_PENDING_TICKS = 8, IRQ_MIDDLE_TICKS = 24,
 };
 enum fault { NO_FAULT, BREAK, SYSCALL, COP1, COP2 };
 enum successor { CAUSE_SAMPLE, ALU_SUCCESSOR, COP1_SUCCESSOR, SUCCESSORS };
+enum irq_runway { INTEGER_RUNWAY, COP1_RUNWAY, INTEGER_FIRST, COP1_FIRST };
 
 static const struct {
     uint8_t first, second;
@@ -40,13 +44,26 @@ struct sample {
     uint32_t after_write, second_before, second_out, marker;
     uint32_t visit, input_status, final_status, fallback_hits, fallback_cause, fallback_epc, normal, restored_cause;
 };
+struct irq_sample {
+    uint32_t start;
+    struct frame first;
+    uint32_t arm, compare, readback, pending, open[3], clock[3];
+    struct frame irq;
+    uint32_t prefix, returned, returned_status, final_marker, ack;
+    uint32_t visit, input_status, fallback_hits, normal, final_status;
+};
+struct irq_packet {
+    uint32_t count, compare, restored_compare;
+    struct irq_sample samples[IRQ_GROUPS * IRQ_CASES];
+};
 struct packet {
     uint32_t magic, version, stride, count, selector, incoming, write_word, restored;
     struct semantic_log log;
     struct sample samples[VISITS];
+    struct irq_packet irq;
 };
 #define REPORT ((struct packet *)ACCU_SCRATCH(probe_packet))
-_Static_assert(CCE_CODE == SEM_CODE && CCE_IMAGE_BYTES + 16 <= SEM_CODE_BYTES &&
+_Static_assert(CCE_CODE == SEM_CODE && CCEI_IMAGE_BYTES + 16 <= SEM_CODE_BYTES &&
                CCE_FIRST_RETURN + 32 < CCE_SECOND_PC &&
                CCE_SECOND_RETURN + 20 < (CCE_VECTOR & 0x3fff) &&
                (CCE_VECTOR & 0x3fff) + 32 <= CCE_HANDLER_PC &&
@@ -71,8 +88,23 @@ _Static_assert(offsetof(struct sample, first) == CCE_FIRST_FRAME &&
                offsetof(struct frame, before_eret) == CCE_PRE_ERET &&
                sizeof(struct frame) == 20 && sizeof(struct sample) == 120,
                "CCE1 assembly and packet layout");
+_Static_assert(offsetof(struct irq_sample, first) == CCE_FIRST_FRAME &&
+               offsetof(struct irq_sample, arm) == CCEI_ARM &&
+               offsetof(struct irq_sample, compare) == CCEI_COMPARE &&
+               offsetof(struct irq_sample, readback) == CCEI_READBACK &&
+               offsetof(struct irq_sample, pending) == CCEI_PENDING &&
+               offsetof(struct irq_sample, open) == CCEI_OPEN &&
+               offsetof(struct irq_sample, clock) == CCEI_CLOCK &&
+               offsetof(struct irq_sample, irq) == CCEI_FRAME &&
+               offsetof(struct irq_sample, prefix) == CCEI_PREFIX &&
+               offsetof(struct irq_sample, returned) == CCEI_RETURN &&
+               offsetof(struct irq_sample, returned_status) == CCEI_STATUS &&
+               offsetof(struct irq_sample, final_marker) == CCEI_FINAL &&
+               offsetof(struct irq_sample, ack) == CCEI_ACK &&
+               sizeof(struct irq_sample) == 124, "CCE1 interrupt visit layout");
 
 extern const uint32_t cause_ce_image[CCE_IMAGE_BYTES / 4];
+extern const uint32_t cause_ce_interrupt_image[CCEI_IMAGE_BYTES / 4];
 extern void semantic_exception_vector(void);
 
 static uint32_t read_cause(void)
@@ -91,16 +123,31 @@ static uint32_t restore_software_pending(void)
 
 static void cleanup(void)
 {
+    if (REPORT->version == 2) {
+        C0_WRITE_COMPARE(REPORT->irq.compare);
+        REPORT->irq.restored_compare = C0_COMPARE();
+        semantic_cleanup_check(0xff0b, REPORT->irq.restored_compare, REPORT->irq.compare);
+    }
     REPORT->restored = restore_software_pending();
     semantic_cleanup_check(0xff0a, REPORT->restored & SOFT_IP, REPORT->incoming & SOFT_IP);
     semantic_cpu_end();
+}
+
+static unsigned irq_visits(unsigned selector)
+{
+    return IRQ_GROUPS * (selector == IRQ_FORWARD || selector == IRQ_REVERSE ? IRQ_CASES : IRQ_COMPACT_CASES);
 }
 
 static void finish(struct accu_result *result)
 {
     struct packet *const p = REPORT;
     semantic_check(&p->log, UINT32_MAX, 0, p->count, VISITS);
-    accu_probe_capture(ID, p, offsetof(struct packet, samples) + p->count * sizeof(struct sample));
+    size_t bytes = offsetof(struct packet, samples) + p->count * sizeof(struct sample);
+    if (p->version == 2) {
+        semantic_check(&p->log, UINT32_MAX, 1, p->irq.count, irq_visits(p->selector));
+        bytes = offsetof(struct packet, irq.samples) + p->irq.count * sizeof(struct irq_sample);
+    }
+    accu_probe_capture(ID, p, bytes);
     if (result->kind != ACCU_FAULT) {
         accu_exact(result, p->log.failures, 0);
         if (!p->log.failures)
@@ -231,6 +278,129 @@ static void grade_visit(struct packet *p, const struct sample *s, uint32_t enabl
     semantic_check(log, visit, 41, s->second_out & CE, second_ce);
 }
 
+struct irq_case {
+    enum fault seed;
+    enum irq_runway runway;
+    bool masked;
+    unsigned ticks;
+};
+
+static struct irq_case irq_case_for(unsigned selector, unsigned visit)
+{
+    const unsigned span = irq_visits(selector) / IRQ_GROUPS;
+    const unsigned group = visit / span;
+    const unsigned index = visit % span;
+    const unsigned arm = span == IRQ_CASES ? index : (const uint8_t[]){0, 2, 5}[index];
+    return (struct irq_case){group & 2 ? COP2 : COP1, (group & 1) | ((group & 4) >> 1), arm < 2,
+                             arm == 0 || arm == 2 ? IRQ_PENDING_TICKS :
+                             arm == 1 ? IRQ_MIDDLE_TICKS : 22 + arm - 3};
+}
+
+static bool irq_cop1(enum irq_runway runway, unsigned word)
+{
+    if (runway < INTEGER_FIRST)
+        return runway == COP1_RUNWAY;
+    return (word & 1) == (runway == INTEGER_FIRST);
+}
+
+static unsigned irq_value(unsigned word)
+{
+    return CCE_VALUE + word % 4;
+}
+
+static void irq_visit(struct irq_sample *s, struct irq_case cell, uint32_t status, unsigned visit)
+{
+    uint32_t image[CCEI_IMAGE_BYTES / 4];
+    memcpy(image, cause_ce_interrupt_image, sizeof image);
+    image[CCE_FIRST_PC / 4] = faults[cell.seed];
+    if (cell.masked)
+        image[CCEI_ENABLE / 4] &= ~1u;
+    for (unsigned i = 0; i < CCEI_WORDS; ++i)
+        image[CCEI_RUNWAY / 4 + i] = irq_cop1(cell.runway, i) ? 0x44030000u | ((i % 4) * 2 << 11) :
+                                                              SEM_I(13, 0, 3, irq_value(i));
+
+    struct semantic_cpu guest = semantic_cpu_init();
+    guest.status = cell.seed == COP1 ? status & ~CU1 : status;
+    guest.gpr[0] = (int32_t)(uintptr_t)s;
+    guest.gpr[1] = status;
+    guest.gpr[2] = cell.ticks;
+    guest.gpr[3] = (int32_t)(uintptr_t)semantic_exception_vector;
+    for (unsigned i = 0; i < 4; ++i)
+        guest.fp[i] = irq_value(i);
+    s->visit = visit;
+    s->input_status = guest.status;
+    semantic_cpu_run(&guest, image, sizeof image / sizeof *image);
+    s->normal = guest.normal;
+    s->fallback_hits = semantic_cpu_trap()->hits;
+    s->final_status = guest.status;
+}
+
+/* VR4300 UM §§6.3.3–7, 6.4.12 and 6.4.18 define Compare acknowledgement,
+ * interrupt eligibility and the exception frame. The qualified CE
+ * value is a separate silicon observation. In the alternating body it
+ * follows the retired word before EPC. At the first runway word, the
+ * predecessor is the Status write (COP0). */
+static void grade_irq(struct semantic_log *log, const struct irq_sample *s, struct irq_case cell,
+                      uint32_t status, uint32_t soft_ip)
+{
+    const unsigned visit = s->visit + VISITS;
+    const uint32_t seeded = exception_ce(cell.seed) | (11 << 2);
+    const uint32_t cause_mask = FRAME | CE | IP7 | SOFT_IP;
+    const uint32_t pending = cell.ticks == IRQ_PENDING_TICKS ? IP7 : 0;
+    const uint32_t active = status | IP7 | !cell.masked;
+    check_frame(log, visit, 0, &s->first, cell.seed, CCE_CODE + CCE_FIRST_PC,
+                false, s->input_status, soft_ip);
+    semantic_check(log, visit, 5, s->first.cause & CE, seeded & CE);
+    semantic_check(log, visit, 6, s->first.before_eret & CE, seeded & CE);
+    semantic_check(log, visit, 7, s->compare - s->arm, cell.ticks);
+    semantic_check(log, visit, 8, s->readback, s->compare);
+    semantic_check(log, visit, 9, s->pending & cause_mask, seeded | pending | soft_ip);
+    semantic_check(log, visit, 10, s->irq.hits, !cell.masked);
+    semantic_check(log, visit, 11, s->returned_status, cell.masked ? active : status);
+    semantic_check(log, visit, 12, s->final_marker, irq_value(CCEI_WORDS - 1));
+    semantic_check(log, visit, 13, s->ack & (cause_mask & ~CE), (cell.masked ? seeded & FRAME : 0) | soft_ip);
+    semantic_check(log, visit, 14, s->normal, 1);
+    semantic_check(log, visit, 15, s->fallback_hits, 0);
+    semantic_check(log, visit, 16, s->final_status, status);
+    if (cell.masked) {
+        semantic_check(log, visit, 17, s->returned & cause_mask, seeded | IP7 | soft_ip);
+        semantic_check(log, visit, 25, s->ack & CE, seeded & CE);
+        return;
+    }
+    const unsigned offset = s->irq.epc - (CCE_CODE + CCEI_RUNWAY);
+    const bool in_runway = offset < 4 * CCEI_WORDS && !(offset & 3);
+    semantic_check(log, visit, 18, in_runway, 1);
+    semantic_check(log, visit, 19, s->irq.cause & (FRAME | IP7 | SOFT_IP), IP7 | soft_ip);
+    semantic_check(log, visit, 20, s->irq.status, active | EXL);
+    const unsigned word = offset / 4;
+    semantic_check(log, visit, 23, s->irq.before_eret & (cause_mask & ~CE), soft_ip);
+    semantic_check(log, visit, 24, s->returned & (cause_mask & ~CE), soft_ip);
+    if (in_runway) {
+        const uint32_t ce = word && irq_cop1(cell.runway, word - 1) ? 1u << 28 : 0;
+        semantic_check(log, visit, 21, s->prefix, word ? irq_value(word - 1) : 0);
+        semantic_check(log, visit, 22, s->irq.cause & CE, ce);
+        semantic_check(log, visit, 25, s->ack & CE, ce);
+        semantic_check(log, visit, 26, s->irq.before_eret & CE, ce);
+        semantic_check(log, visit, 27, s->returned & CE, ce);
+    }
+}
+
+static void run_irq_visits(struct packet *p, uint32_t status)
+{
+    const unsigned count = irq_visits(p->selector);
+    const uint32_t vector[] = {semantic_jump(2, CCE_CODE + CCE_HANDLER_PC), 0x401a6800}; /* MFC0 k0,Cause. */
+    p->irq.compare = C0_COMPARE();
+    p->version = 2;
+    accu_install_code((void *)CCE_VECTOR, vector, sizeof vector);
+    for (unsigned i = 0; i < count; ++i) {
+        const unsigned visit = p->selector == IRQ_REVERSE ? count - 1 - i : i;
+        const struct irq_case cell = irq_case_for(p->selector, visit);
+        struct irq_sample *const sample = &p->irq.samples[p->irq.count++];
+        irq_visit(sample, cell, status, visit);
+        grade_irq(&p->log, sample, cell, status, p->incoming & SOFT_IP);
+    }
+}
+
 static void cause_ce_test(struct accu_result *result)
 {
     struct packet *const p = REPORT;
@@ -256,6 +426,8 @@ static void cause_ce_test(struct accu_result *result)
         run_visit(p, s, visit, status);
         grade_visit(p, s, status);
     }
+    if (p->selector <= ACCU_RECIPROCAL_COMPACT)
+        run_irq_visits(p, status);
 }
 
 ACCU_TEST_TABLE(accu_cause_ce_tests) = {

@@ -38,4 +38,23 @@
 #define CCE_ALU_MARKER 0x2fcd
 #define CCE_COMPLETE_MARKER 0x4ac1
 
+/* Interrupt variant at the same scratch and vector addresses. */
+#define CCEI_ENABLE 0x68
+#define CCEI_IMAGE_BYTES 0x380
+#define CCEI_RUNWAY 0x110
+#define CCEI_WORDS 24
+#define CCEI_END (CCEI_RUNWAY + 4 * CCEI_WORDS)
+#define CCEI_ARM 24
+#define CCEI_COMPARE 28
+#define CCEI_READBACK 32
+#define CCEI_PENDING 36
+#define CCEI_OPEN 40
+#define CCEI_CLOCK 52
+#define CCEI_FRAME 64
+#define CCEI_PREFIX 84
+#define CCEI_RETURN 88
+#define CCEI_STATUS 92
+#define CCEI_FINAL 96
+#define CCEI_ACK 100
+
 #endif
