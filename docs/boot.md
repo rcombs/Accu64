@@ -1025,14 +1025,29 @@ bracketed rising BANK edge. The two Count triplets resolve enclosing
 CPU clocks. The tap, exit and drain stamps retain the interior
 Count observations. [N64 programming manual, PI registers §27.1](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro27/27-01.html)
 
-The tested direct SummerCart64 setup grades bounded same-length LAT
+The original SummerCart64 profile grades bounded same-length LAT
 differences, length differences at each LAT, and their signed contrast.
-The absolute copy and internal drain times remain diagnostic. Default
-runs both orders at phase zero. Parameters 1 and 2 run all six launch
-phases starting in AB or BA order. [Original-console qualification](qualification/boot.md#scl1-same-boot-pi-lat-copy-contrasts)
+Default runs both orders at phase zero. Parameters 1 and 2 run all six
+launch phases starting in AB or BA order. On other carts the legacy
+packet still shows its functional checks and timing observations, and
+the guest verdict marks the timing ungraded.
+
+Parameters 3 and 4 opt in to the portable check for a direct cartridge
+with readback tuple `40/12/07/03` (hexadecimal). They use the same CPU
+word loop at four and five words with fixed cart and DMEM alignment,
+a common guard after the longest copy, and a closing RI sample in the
+same BANK interval. They check both orders at all six DPC phases.
+The ROM scores the two LAT differences, the one-word difference at
+each LAT, and their difference of differences exactly. The timing
+contract uses the PI tuple and measured opening and closing witnesses.
+Absolute copy and internal drain times remain diagnostic.
+
+[Original-console qualification](qualification/boot.md#scl1-same-boot-pi-lat-copy-contrasts) ·
+[Portable qualification](qualification/boot.md#scl1-portable-one-word-lat-contrast)
 
 ~~~sh
 python3 -B tools/scope_mailbox.py select accu64.z64 scl1.z64 4153 1
+python3 -B tools/scope_mailbox.py select accu64.z64 scl1-short.z64 4153 3
 python3 -B tools/check_sp_copy_lat.py raw.bin --check
 ~~~
 

@@ -2062,7 +2062,7 @@ ID | Test | Run | Registration
 4150 | sp.resident-local-turn-running (CPU clocks) | [`rsl_running`](../src/sp/sp_local_resident.inc#L398) → [`rsl_test`](../src/sp/sp_local_resident.inc#L339) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L432)
 4151 | sp.prebranch-fetch-window (CPU clocks) | [`pbw_test`](../src/sp/sp_prebranch_window.inc#L177) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L417)
 4152 | sp.imem-consumer-endpoint (CPU clocks) | [`cep_test`](../src/sp/sp_consumer_endpoint.inc#L176) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L435)
-4153 | pi.sp-copy-lat (CPU clocks) | [`sp_copy_lat`](../src/boot/sp_copy_lat.c#L215) | [`sp_copy_lat.c`](../src/boot/sp_copy_lat.c#L287)
+4153 | pi.sp-copy-lat (CPU clocks) | [`sp_copy_lat`](../src/boot/sp_copy_lat.c#L303) | [`sp_copy_lat.c`](../src/boot/sp_copy_lat.c#L402)
 
 ## 65500–65599
 
