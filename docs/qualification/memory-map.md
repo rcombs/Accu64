@@ -1869,6 +1869,55 @@ phases, 12 affected visits. The full and compact paths grade the same
 The controlled opening reference is a bounded rising BANK age at an
 exact guarded DPC phase. Unobserved internal timing is diagnostic.
 
+### SRB1 SP bank selection across a cached return
+
+#4156 and #4157 fix the departing JR in hot RDRAM. They cross
+the instruction fetch, delay-slot store and following read banks,
+with identical instructions and offsets within each gap. The
+second gap inserts an independent OR as the first arriving slot.
+SW × LW measures the change in delayed-use load cost due to
+the store. SW × use measures the change in immediate-minus-delayed
+load use due to the store.
+
+| Arrival | SW bank | Independent slots before LW | SW × LW, CPU clocks | SW × use, CPU clocks |
+| --- | --- | ---: | ---: | ---: |
+| Either SP bank | IMEM | 0 | 0 | +3 |
+| Either SP bank | DMEM | 0 | +3 | 0 |
+| Either SP bank | IMEM | 1 | 0 | 0 |
+| Either SP bank | DMEM | 1 | 0 | +3 |
+| Cached RDRAM | IMEM | 0 | +10, +11, +9 by phase modulo three | 0 |
+| Cached RDRAM | IMEM | 1 | +9 | 0 |
+
+Swapping the SP instruction or LW bank preserves the absolute
+clocks within each store bank and gap. The extra dependency moves
+from IMEM stores to DMEM stores when the target starts with the
+independent OR. The observable relationship depends on the store
+bank and instruction separation. The measurements leave the
+internal response and port grants unresolved.
+
+Each row checks code, guards, distinct source and sink words,
+ALU results, return marker, halted SP state and restoration.
+The six guarded DPC phases apply at the actual opening Count
+stamp. The upper rising RI BANK bracket precedes the opening
+by 230–234 Count ticks. The post-window RI read confirms the
+same BANK and refresh configuration within 392 Count ticks of
+the lower bracket on the cold scope runs.
+
+Both reciprocal orders and Default pass all 648 visits per
+row. The cold Default menu dispatch takes 182.416 ms for #4156
+and 182.577 ms for #4157. Both also pass before and after
+#4154 Default, #4155 Default and #4008/0x10 in one warm
+session. The two SRC1 captures match the earlier console
+timings and data throughout.
+
+The production scorer rejects missing target and consumer
+slots at 432 and 216 applicable substitutions respectively
+in each packet. It also rejects an assumed three-clock penalty
+on every SP arrival in 48 cases and a penalty limited to equal
+fetch, store and load banks in 48 cases. Pinned ares and
+Mupen64Plus runs reproduce an extra two-clock interaction
+on each of the six cached-target phases at zero gap.
+
 ### PSR1 return-side reload controls
 
 Selectors `0x1e` and `0x1f` cross the original reload pair, two

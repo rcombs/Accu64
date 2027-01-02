@@ -4583,6 +4583,37 @@ python3 -B tools/scope_mailbox.py select accu64.z64 sip-forward.z64 1457 12c
 
 [Original-console qualification](qualification/memory-map.md#sip1-sp-instruction-and-data-memory-turnaround)
 
+#### SP bank selection across a cached return
+
+SRB1 (#4156 and #4157) runs the same warmed RDRAM JR and its
+delay-slot SW or register sham. Three independent choices put the
+target instructions, SW destination and LW source in IMEM or DMEM.
+Both local target images start at bank offset +0x100. The load
+and store words are at +0xf00 and +0xf08 in their chosen
+banks. The cached-target control uses IMEM for both data words.
+
+The target begins at line +0x00, either with the LW or with an
+independent OR followed by the LW. The first form matches SRC1's
+return instruction sequence. A register replacement for the LW
+supplies a no-read control. Swapping the following independent
+OR and dependent XOR supplies the delayed-use control. The
+RSP stays halted. The installed code and both banks' data words
+and guards are verified after every visit and restored at cleanup.
+[VR4300 User's Manual §§4.2, 4.6.5 and 6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+
+#4156 grades the register and delayed-use absolute clocks and the
+signed SW × LW term. #4157 grades the two immediate-use increments
+and the signed SW × use term. Default and parameters 1 and 2
+run the same matrix across six phases from a guarded DPC origin,
+with parameter 2 reversing the complete schedule. Each comparison
+requires a shared rising RI BANK bracket. Refresh remains enabled.
+[Console qualification](qualification/memory-map.md#srb1-sp-bank-selection-across-a-cached-return)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 srb1.z64 4156 1
+python3 -B tools/check_sp_local_return_bank.py mailbox.bin --check
+```
+
 #### Single store and load at short separation
 
 SMT1 version 3 keeps the halted IMEM image at `0xa4001800` and the
