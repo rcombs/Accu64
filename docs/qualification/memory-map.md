@@ -1165,6 +1165,46 @@ The exact ROMs, original-console packets and native comparisons
 are in `Accu64Validation/runs/sp-consumer-spacing-221c267697b9-scoped/`.
 [Fixture and decoder](../memory-map.md#sp-load-consumer-spacing)
 
+### Fixed IMEM load-consumer endpoint
+
+#4152 CEP1 places three straight-line SW/LW groups at fixed IMEM
+PCs. Swapping the independent shift with the dependent XOR selects
+none, the first, middle, or last group alone, or all three groups.
+The DMEM SW immediately precedes the LW. The IMEM control inserts
+one independent slot between SW and LW. Each group uses a distinct
+guarded word. HI and LO retain the first two loaded values, and the
+accumulated result checks all three.
+
+One independent slot moves from before the three groups to just
+before the common SYNC and return, preserving total instruction
+count and the three group PCs. The guarded DPC origin identifies
+six measured openings, with both halves of the closing Count
+determined by the closing triplet. A fresh rising RI BANK bracket
+and closing RI read bound the quiet window. See the
+[VR4300 User's Manual §4.3](https://hack64.net/docs/VR43XX.pdf#page=95)
+for the load-delay condition.
+
+| Three groups, either pad placement | CPU clocks at phases 0 and 3 |
+| --- | ---: |
+| Store-free control, either bank | 1136 |
+| Active DMEM SW then immediate LW | 1154 |
+| Active IMEM SW then LW after one independent slot | 1163 |
+
+Subtract one CPU clock at phases 1 and 4 and two at phases 2
+and 5. Close-minus-spaced is zero for every individual group and
+for all three together. Both pad placements give the same closing
+phase and absolute timing. The result excludes a one-clock first-use,
+recurring, or last-use penalty in this fixture. The internal issue
+event responsible for the older native mismatch remains open.
+
+Reciprocal cold boots and cold and warm Default score all 240
+timing cells. The scorer replay rejects a one-clock penalty for
+any close DMEM use at all 48 applicable visits. A penalty restricted
+to the first, middle, or last group fails 24 visits for each
+model. A last-use penalty limited to one pad placement fails 12.
+Exact packets, ROMs, and signed comparisons are retained in
+`Accu64Validation/runs/sp-consumer-endpoint-cut-52f63508ae67-scoped/`.
+
 ## SP store timing after MULTU
 
 Both #4008 STP1 selectors `0x0c` and `0x0d` passed all 480
