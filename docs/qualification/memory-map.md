@@ -280,6 +280,55 @@ with all 48 matched single-read durations and phases and adds six
 clocks to all 48 pairs. The m942 duration set agrees for singles
 while every matched closing residue moves by two clocks modulo six.
 
+## PRX1 PIF data reads through a returning register
+
+PRX1 (#4171) passed 458 visits in each expanded direction and 122
+visits in each compact dispatch on the NTSC Expansion Pak console.
+The cached PIF RAM close fixes the six measured openings at 1,152
+through 1,157 CPU clocks. A guarded DPC response identifies the
+CPU/RCP residue. The reciprocal scouts placed the RI guard at +256
+and +600 Count after the warmed VI_CURRENT bracket. Both RI reads
+and the dependent reply stayed within one blank line.
+
+At opening phase `p`, the sham, first PIF and two-PIF control take
+14, `371 - p` and `723 - p` CPU clocks through their common closing PC.
+
+| Register read | Excess in register-only or truncated ending | Excess through the second PIF | Excess in reciprocal order, SI class 2 |
+| --- | ---: | ---: | ---: |
+| SP_STATUS | 22–23 | 24 | 22 |
+| SP_DMA_BUSY | 22–23 | 24 | 22 |
+| DPC_STATUS | 22–23 | 24 | 22 |
+| MI_VERSION | 11–12 | 12 | 11 |
+
+All times are CPU clocks. The register-only and first-PIF-plus-register
+endings agree on the register wait when compared at its actual CPU/RCP
+issue residue. The compound pair returns on a six-clock lattice. Across
+the six gaps, different register waits can reach the same PIF close.
+The reciprocal control retains the register wait after the second
+PIF, with no following serial observation. These enclosing intervals
+constrain the returning data path and leave the exact internal launch
+and overlap unresolved. [Fixture and decoder](../memory-map.md#returning-register-reads-between-two-pif-data-reads)
+
+The full class-0 and class-2 physical sweeps match the phase formula
+at every placement. The class-0 and class-2 ROM rules grade the
+joint timings exactly. Class-1 mixed timing is observational. The
+independent register timings, PIF control timings and device/value
+checks apply throughout. Phase, horizontal clearance and idle devices
+stay explicit witnesses for every visit.
+
+Both pinned emulators `4e588078` and `867299c9` match all 122 compact and
+458 expanded timings on the exact selected ROM, with SI close class 2.
+This evidence keeps the separate Reset reissue question open.
+
+The warm sequence also passed PCH1 #4087/1, PRR1 #1286/1 and PWS1
+#1286/5 and /0x15. Before the cleanup repair, all 146 PWS1 /0x15
+measurement rows passed with an inherited VI pending bit. Cleanup
+acknowledged that bit and failed the exact restoration check. The
+same warm sequence with the repair retained MI pending 0x08 from
+entry through restoration and passed the full register snapshot check.
+The scoped ROM SHA-256 is
+`749fe97dbcc649e11f33d4ec24f57827133f426a25627b01f112620c5d7b87aa`.
+
 ## PZF1 post-boot PIF zero-window fetch
 
 Both [#1286 PZF1 orders](../memory-map.md#instruction-fetch-through-the-post-boot-pif-zero-window)

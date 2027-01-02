@@ -241,6 +241,46 @@ python3 -B tools/scope_mailbox.py select accu64.z64 pif-chain-reverse.z64 4087 0
 python3 -B tools/check_pif_word_chain.py --check forward/mailbox.bin reverse/mailbox.bin
 ```
 
+### Returning register reads between two PIF data reads
+
+PRX1 (#4171) uses PCH1's warmed, cached sampler and ordinary post-boot
+zero-return words at `0xbfc00000` and `0xbfc007bc`. The two PIF load PCs
+and their adjacent dependent consumers are fixed. One of six independent
+slots can read halted SP_STATUS, idle SP_DMA_BUSY, local MI_VERSION or
+idle DPC_STATUS. Moving the read leaves zero through five independent
+instructions before the second PIF load. Register-only and first-word
+endings provide matched reference spans.
+
+The first-word-plus-register and register-only endings consume the
+register immediately after its load, with the remaining slots executing
+register-only through the common close. Those endings expose the
+register response independently of rounding at the later PIF return.
+The reciprocal arm puts the register read after the second PIF
+consumer and tests the first and last SI openings. The packet retains
+the full register and consumed values, both PIF zero witnesses, the
+unchanged PIF RAM anchor word, and the SI and MI state.
+
+A warmed VI_CURRENT bracket and equal RI BANK samples keep the
+measurement inside one empty NTSC scanline. The settled PIF RAM close
+defines the six openings spaced one CPU clock apart. The guarded DPC
+origin and Count triplet halves label the SI-to-RCP close class. The
+class-0 and class-2 console rows check the absolute pair and
+ending clocks. An external register adds 22 or 23 clocks to the truncated ending and
+24 to the full pair. MI_VERSION adds 11 or 12 clocks to the ending
+and 12 to the pair. The differential identifies a visible six-clock
+closing lattice. Internal issue, overlap and grant remain observational.
+
+Default covers both gap endpoints, all targets and six SI openings.
+Selectors 1 and 2 sweep every gap and ending in reciprocal visit
+orders. Selector 3 reverses the compact schedule.
+[Original-console qualification](qualification/memory-map.md#prx1-pif-data-reads-through-a-returning-register)
+[VR4300 User’s Manual §§4.6.7, 6.3.3 and 12.5.4](https://hack64.net/docs/VR43XX.pdf)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 pif-register-read.z64 4171 1
+python3 -B tools/check_pif_register_read.py mailbox.bin --rows
+```
+
 ### Instruction fetch through the post-boot PIF zero window
 
 Cold #1286 selectors `3` and `4` run PZF1 in opposite orders.
