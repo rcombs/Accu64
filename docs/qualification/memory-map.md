@@ -1888,6 +1888,31 @@ all six phases in Default and all 12 phase-age pairs in the full
 scope, including when an outer timing change is canceled after
 the first returned Count.
 
+### SSR1 short returns from halted SP memory
+
+The two-word JR and return takes 5 CPU clocks from warmed cached
+RDRAM. Its SP DMEM and IMEM timings are 62, 61, and 63 CPU
+clocks for realized phases 0, 1, and 2 modulo three. Each
+duration repeats in the second Count-half phase group. The ORI
+delay slot and the NOP control with the preloaded tag agree
+clock for clock. An eight-instruction prefix adds 8 CPU clocks
+in cached RDRAM and 240 in either SP bank. The final JR stays
+in the same position for both prefix lengths.
+
+The ROM grades absolute elapsed time, the matched ORI–NOP and
+prefix contrasts, and the signed SP–cached difference at each
+realized DPC phase. Each reciprocal order takes 96 visits per
+bank, with 48 in Default. The PZF1 dependent data close anchors
+launch without supplying the expected closing residue. Checks
+use a fresh BANK bracket and the blank VI line aperture. The
+pair matches exclude a one-clock SP early closure even if the
+tag, the link, and the ORI–NOP difference agree.
+
+The warm control executes #501 before measuring both banks with
+an inherited SI DMA-error bit. All subsequent timed SI snapshots
+and restoration checks retain that bit. The caller rejects
+active or interrupting SI when acquiring the PIF data anchor.
+
 ### LSF1 immediate IMEM return followers
 
 #4148 keeps the PSR1 leaf and the two caller reload PCs fixed. It

@@ -7742,6 +7742,34 @@ store penalties against the corresponding no-store producers.
 `tools/check_sp_rdram_product_return.py MAILBOX --check` decodes
 each scope. [Console qualification](qualification/memory-map.md#rpt1-product-stores-before-a-rdram-return)
 
+### Short returns from halted SP memory
+
+SSR1 uses the cached PZF1 call and the first cached Count triplet
+at its return PC. Tests #4179 and #4180 call the same aligned
+JR and delay slot in halted SP DMEM and IMEM, respectively. Each
+bank has a matched cached RDRAM control. The ORI arm starts with
+zero in the tag register and sets it in the delay slot. The NOP
+arm starts with the tag already in that register. Both check the
+cached link and an independent count of any prefix instructions.
+
+The long arm adds eight serial register instructions before the
+same two-word return. The CPU takes a settled PIF data read as a
+launch anchor. A guarded DPC origin identifies the six actual
+CPU/RCP phases, and each measure checks the opening and first
+cached close with Count triplets. A fresh RI BANK bracket and
+blank VI horizontal aperture protect the launch with refresh
+enabled. The saved SP words, DMA addresses, and VI state are
+checked after restoration. The fixture also preserves the
+inherited SI status, including an idle sticky DMA-error bit.
+
+Default uses all six openings once per arm. Parameters 1 and 2
+reverse both the visits and the two horizontal leads. Parameter 3
+reverses the compact order. Decode a captured scope using
+`tools/check_sp_short_return.py MAILBOX --check`.
+
+[VR4300 User's Manual §§4.6.7 and 6.3.3 and chapter 19](https://hack64.net/docs/VR43XX.pdf) ·
+[Console qualification](qualification/memory-map.md#ssr1-short-returns-from-halted-sp-memory)
+
 ## Single dirty read victim during VI scanout
 
 [Test 4001](test-index.md) compares a cached word load replacing a
