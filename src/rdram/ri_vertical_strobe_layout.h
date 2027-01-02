@@ -1,0 +1,26 @@
+#ifndef ACCU64_RI_VERTICAL_STROBE_LAYOUT_H
+#define ACCU64_RI_VERTICAL_STROBE_LAYOUT_H
+
+#define RVS_PERIOD 2979
+#define RVS_CODE_BYTES 0xc00
+#define RVS_STACK 0x300
+#define RVS_DATA 0xa01b2a00
+#define RVS_BEAM_BEFORE 0
+#define RVS_COMPARE 12
+#define RVS_BEAM_AFTER 20
+#define RVS_PRE 32
+#define RVS_POST 104
+#define RVS_BEFORE 152
+#define RVS_AFTER 164
+#define RVS_MID 176
+#define RVS_FIRST 188
+#define RVS_SECOND 216
+#define RVS_TARGET 244
+#define RVS_LINE 248
+#define RVS_CUT 252
+#define RVS_BANK 256
+#define RVS_GAP 260
+#define RVS_PRIME 264
+#define RVS_COMPLETE 268
+
+#endif

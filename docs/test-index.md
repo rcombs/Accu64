@@ -2078,6 +2078,7 @@ ID | Test | Run | Registration
 4167 | pi.rom-read-start-lanes | [`prl_test`](../src/pi/cart_read_lanes.inc#L169) | [`pi.c`](../src/pi/pi.c#L562)
 4168 | si.eeprom-status-reply-recovery (Count) | [`epr_scope`](../src/si/si_eeprom_recovery.inc#L232) | [`si_eeprom_recovery.inc`](../src/si/si_eeprom_recovery.inc#L336)
 4169 | ri.first-blank-observer | [`first_blank`](../src/rdram/ri_first_blank.c#L271) | [`ri_first_blank.c`](../src/rdram/ri_first_blank.c#L333)
+4170 | ri.vertical-strobe-collision | [`test`](../src/rdram/ri_vertical_strobe.c#L295) | [`ri_vertical_strobe.c`](../src/rdram/ri_vertical_strobe.c#L388)
 
 ## 65500–65599
 
