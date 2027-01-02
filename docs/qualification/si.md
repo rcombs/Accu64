@@ -3096,6 +3096,36 @@ intervals are in the Accu64Validation archive named by the ROM hash.
 
 [Fixture and decoder](../si.md#cpu-interrupt-delivery-for-read-only-eeprom)
 
+### EPR1 EEPROM STATUS and the next WR64B recovery
+
+#4168 puts the next READ upload inside or beyond the roughly 3,856
+Count interval from the preceding RD64B IRQ. The short-gap floor
+persists after padded ready STATUS, unpadded ready STATUS, channel-5
+STATUS with untouched bytes, and an ordinary EEPROM READ. With
+SummerCart64 save emulation disabled it also persists when channel-4
+STATUS returns the explicit `83` receive error. The final READ
+then returns `88` and has a shorter download service. The channel-5
+control replaces a parser pad with a channel skip, and independently
+the EEPROM-disabled case keeps the exact channel-4 command.
+
+Delaying the predecessor ACK by 768 Count at the same completion-to-WR
+gap retains the floor. Moving the STATUS download from the early to
+the settled aperture also retains it. An equal-dwell STATUS upload
+without the download leaves ordinary next-WR service. These controls
+locate the visible floor relative to RD64B completion before the ACK
+for the measured packet family. Internal firmware readiness and
+the next WR's acceptance or release remain unobserved.
+
+The ROM requires the full realized Count bracket to lie in
+3,760–4,010 Count for short-gap completion measured from the preceding
+RD64B IRQ. For the later gaps and omitted download it requires
+2,210–2,480 Count for WR64B issue to IRQ. The transition gap is bracketed
+by the 1,408 and 1,536 Count programmed waits. The bounds include
+the retained poll brackets and measured serial and refresh effects.
+Both qualified EEPROM configurations retain the same floor verdict.
+The separate final READ interval and the busy-reply case remain
+observations. The earlier SC64 write receipts returned only ready
+STATUS. This scope uses read-only packets.
 
 ## Steady RD64B streaming
 

@@ -4224,6 +4224,40 @@ python3 -B tools/check_si_eeprom_irq.py 589-00000008.bin \
 
 [Console qualification](qualification/si.md#cpu-irq-delivery-for-read-only-eeprom)
 
+### EEPROM STATUS and the next WR64B recovery
+
+**#4168 EPR1** measures the next WR64B after a completed RD64B.
+Four separate SI transfers upload and download a predecessor
+packet and then upload and download the same block-`0x30` READ.
+The predecessor is padded STATUS, unpadded STATUS, or a channel-5
+STATUS with untouched receive bytes. Full scopes add a READ
+predecessor and a matched dwell that omits the STATUS download.
+They also move the STATUS download and its ACK independently.
+Only read-only Joybus commands run.
+
+The assembly sampler warms its complete path before taking a fresh
+rising RI BANK bracket. It gates each DMA offer to the guarded DPC
+origin and retains the Count issue, raw MI.SI and ACK brackets, the
+final cursor and both IRQ state reads. The four fixed buffers retain
+the actual transmit and receive bytes and adjacent guards. Video is
+quiet and refresh remains enabled. The signed spacing is measured from
+raw completion before the ACK, with CPU interrupts masked.
+
+Default crosses the three STATUS shapes at short and long gaps in
+all six phases on direct NTSC SummerCart64 with 4 Kbit EEPROM.
+Parameters 1 and 2 expand the matrix in opposite orders. Parameters
+3 and 4 use the same orders with save emulation disabled. In those
+scopes the channel-4 STATUS and READ return receive headers `83` and
+`88`. Each profile checks the reply it is configured to receive.
+The ROM scores the next WR completion aperture and retains final
+READ service for inspection.
+
+```sh
+python3 -B tools/check_si_eeprom_recovery.py mailbox.bin --check
+```
+
+[Console qualification](qualification/si.md#epr1-eeprom-status-and-the-next-wr64b-recovery)
+
 ## Cartridge EEPROM write timing
 
 ID 585 is an on-demand Joybus channel 4 test. It probes EEPROM
