@@ -192,12 +192,10 @@ static unsigned redirect_prefix(const struct redirect_packet *p, struct row *r)
            s->epc == pc && (!(s->cause & TRD_BD) || at_jump) ? 0 : BAD_PREFIX;
 }
 
-static unsigned redirect_inspect(const struct redirect_packet *p, struct row *r)
+static unsigned redirect_opening(const struct redirect_packet *p, struct row *r, bool paused)
 {
     const struct sample *const s = &r->time;
     const unsigned open_half = s->open[1] - s->open[0] - 1;
-    const uint32_t masked = p->status & ~STATUS_IM_IE;
-    const bool paused = p->id == TRD_DRAM_HOT_ID;
     const unsigned age = UTR_BANK_AGE + (p->profile == 2 ? UTR_AGE_STEP : 0) +
                          (paused ? UTR_PAUSE_LEAD : 0);
     const uint32_t expected_ri = paused ? RI_CONFIG & ~RI_ENABLE : RI_CONFIG;
@@ -210,6 +208,14 @@ static unsigned redirect_inspect(const struct redirect_packet *p, struct row *r)
         (s->ri_before & ~BANK) != expected_ri || (!paused && !(s->ri_before & BANK)) ||
         s->ri_after != s->ri_before || s->ri_end - s->bank[0] >= (paused ? PAUSED_BANK_MAX : BANK_MAX))
         flags |= BAD_PHASE;
+    return flags;
+}
+
+static unsigned redirect_inspect(const struct redirect_packet *p, struct row *r)
+{
+    const struct sample *const s = &r->time;
+    const uint32_t masked = p->status & ~STATUS_IM_IE;
+    unsigned flags = redirect_opening(p, r, p->id == TRD_DRAM_HOT_ID);
     const uint32_t armed_status = r->masked ? masked : masked | UTR_IP7 | 1;
     if (s->done != 1 || s->final_work[0] != (TRD_MARK_MASK & EVEN_BITS) ||
         s->final_work[1] != (TRD_MARK_MASK & ODD_BITS) ||
@@ -230,6 +236,55 @@ static void redirect_finish(struct accu_result *result)
     if (result->kind != ACCU_FAULT)
         accu_exact(result, p->flags | (p->count == p->expected ? 0 : BAD_SETUP), 0);
     accu_probe_capture(p->id, p, offsetof(struct redirect_packet, row) + p->count * sizeof(struct row));
+}
+
+static bool redirect_prepare(struct accu_result *result, struct redirect_packet *p,
+                             const uint32_t *image, bool sp_code, bool paused, void (*restore)(void))
+{
+    p->mi_before = redirect_mi[2];
+    redirect_sp_state(p->sp_state);
+    if (!accu_probe_claim_sp_video(result))
+        return false;
+    saved.vector_installed = saved.sp_installed = false;
+    accu_on_cleanup(restore);
+    accu_after_cleanup(redirect_finish);
+    p->status = C0_STATUS();
+    redirect_vi[3] = 1023;
+    if ((p->status & STATUS_REJECT) || !accu_guard_rcp_origin(&p->origin) ||
+        !accu_probe_quiet_ntsc_video() || (*ri & ~BANK) != RI_CONFIG ||
+        (sp[4] & 0xd) != 1 || sp[5] || sp[6]) {
+        p->flags = BAD_SETUP;
+        return false;
+    }
+
+    if (paused && !accu_refresh_begin_horizontal(result, 3093)) {
+        p->flags = BAD_SETUP;
+        return false;
+    }
+    if (sp_code) {
+        const uint32_t *const stream = image + UTR_STREAM_OFFSET / 4;
+        const unsigned words = sizeof saved.sp / sizeof *saved.sp;
+        for (unsigned i = 0; i < words; ++i) {
+            saved.sp[i] = sp_image[i];
+            sp_image[i] = stream[i];
+        }
+        saved.sp_installed = true;
+        __asm__ volatile("sync" ::: "memory");
+        for (unsigned i = 0; i < words; ++i)
+            if (sp_image[i] != stream[i]) {
+                p->flags |= BAD_SETUP;
+                return false;
+            }
+    }
+    accu_install_code((void *)UTR_CODE, image, UTRD_CODE_BYTES);
+    C0_WRITE_STATUS(p->status & ~STATUS_IM_IE);
+    p->compare = C0_COMPARE();
+    memcpy(saved.vector, VECTOR, sizeof saved.vector);
+    __asm__ volatile("mfc0 %0,$14; mfc0 %1,$28; mfc0 %2,$29"
+                     : "=r"(saved.epc), "=r"(saved.taglo), "=r"(saved.taghi));
+    accu_install_code(VECTOR, utr_vector, UTR_VECTOR_BYTES);
+    saved.vector_installed = true;
+    return true;
 }
 
 static void redirect_run(struct accu_result *result, unsigned route, unsigned id)
@@ -256,49 +311,8 @@ static void redirect_run(struct accu_result *result, unsigned route, unsigned id
         if (visits[phase] > longest)
             longest = visits[phase];
     }
-    p->mi_before = redirect_mi[2];
-    redirect_sp_state(p->sp_state);
-    if (!accu_probe_claim_sp_video(result))
+    if (!redirect_prepare(result, p, utrd_image, sp_source || sp_target, paused, redirect_cleanup))
         return;
-    saved.vector_installed = saved.sp_installed = false;
-    accu_on_cleanup(redirect_cleanup);
-    accu_after_cleanup(redirect_finish);
-    p->status = C0_STATUS();
-    redirect_vi[3] = 1023;
-    if ((p->status & STATUS_REJECT) || !accu_guard_rcp_origin(&p->origin) ||
-        !accu_probe_quiet_ntsc_video() || (*ri & ~BANK) != RI_CONFIG ||
-        (sp[4] & 0xd) != 1 || sp[5] || sp[6]) {
-        p->flags = BAD_SETUP;
-        return;
-    }
-
-    if (paused && !accu_refresh_begin_horizontal(result, 3093)) {
-        p->flags = BAD_SETUP;
-        return;
-    }
-    if (sp_source || sp_target) {
-        const uint32_t *const image = utrd_image + UTR_STREAM_OFFSET / 4;
-        const unsigned words = sizeof saved.sp / sizeof *saved.sp;
-        for (unsigned i = 0; i < words; ++i) {
-            saved.sp[i] = sp_image[i];
-            sp_image[i] = image[i];
-        }
-        saved.sp_installed = true;
-        __asm__ volatile("sync" ::: "memory");
-        for (unsigned i = 0; i < words; ++i)
-            if (sp_image[i] != image[i]) {
-                p->flags |= BAD_SETUP;
-                return;
-            }
-    }
-    accu_install_code((void *)UTR_CODE, utrd_image, UTRD_CODE_BYTES);
-    C0_WRITE_STATUS(p->status & ~STATUS_IM_IE);
-    p->compare = C0_COMPARE();
-    memcpy(saved.vector, VECTOR, sizeof saved.vector);
-    __asm__ volatile("mfc0 %0,$14; mfc0 %1,$28; mfc0 %2,$29"
-                     : "=r"(saved.epc), "=r"(saved.taglo), "=r"(saved.taghi));
-    accu_install_code(VECTOR, utr_vector, UTR_VECTOR_BYTES);
-    saved.vector_installed = true;
 
     /* Reuse the warmed launch and its independent BANK and DPC
        witnesses. The only live input added by the redirect is the

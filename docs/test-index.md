@@ -2089,11 +2089,15 @@ ID | Test | Run | Registration
 4178 | si.pif-ram-return-stamps | [`pfst_test`](../src/memory/pif_return_stamp.inc#L254) | [`pif_return_stamp.inc`](../src/memory/pif_return_stamp.inc#L323)
 4179 | sp.short-return-dmem (CPU clocks) | [`dmem`](../src/sp/sp_short_return.c#L327) → [`scope`](../src/sp/sp_short_return.c#L264) | [`sp_short_return.c`](../src/sp/sp_short_return.c#L331)
 4180 | sp.short-return-imem (CPU clocks) | [`imem`](../src/sp/sp_short_return.c#L328) → [`scope`](../src/sp/sp_short_return.c#L264) | [`sp_short_return.c`](../src/sp/sp_short_return.c#L333)
-4181 | cpu.ip7.redirect-hot-to-hot | [`redirect_hot_hot`](../src/cpu/uncached_timer_redirect.inc#L346) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L235) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L353)
-4182 | cpu.ip7.redirect-hot-to-imem | [`redirect_hot_sp`](../src/cpu/uncached_timer_redirect.inc#L347) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L235) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L355)
-4183 | cpu.ip7.redirect-imem-to-hot | [`redirect_sp_hot`](../src/cpu/uncached_timer_redirect.inc#L348) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L235) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L357)
-4184 | cpu.ip7.redirect-imem-to-imem | [`redirect_sp_sp`](../src/cpu/uncached_timer_redirect.inc#L349) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L235) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L359)
-4185 | cpu.ip7.redirect-uncached-dram-to-hot | [`redirect_dram_hot`](../src/cpu/uncached_timer_redirect.inc#L350) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L235) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L361)
+4181 | cpu.ip7.redirect-hot-to-hot | [`redirect_hot_hot`](../src/cpu/uncached_timer_redirect.inc#L360) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L290) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L367)
+4182 | cpu.ip7.redirect-hot-to-imem | [`redirect_hot_sp`](../src/cpu/uncached_timer_redirect.inc#L361) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L290) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L369)
+4183 | cpu.ip7.redirect-imem-to-hot | [`redirect_sp_hot`](../src/cpu/uncached_timer_redirect.inc#L362) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L290) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L371)
+4184 | cpu.ip7.redirect-imem-to-imem | [`redirect_sp_sp`](../src/cpu/uncached_timer_redirect.inc#L363) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L290) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L373)
+4185 | cpu.ip7.redirect-uncached-dram-to-hot | [`redirect_dram_hot`](../src/cpu/uncached_timer_redirect.inc#L364) → [`redirect_run`](../src/cpu/uncached_timer_redirect.inc#L290) | [`uncached_timer_redirect.inc`](../src/cpu/uncached_timer_redirect.inc#L375)
+4186 | cpu.ip7.first-redirect-hot | [`first_hot`](../src/cpu/uncached_timer_first_redirect.inc#L269) → [`first_run`](../src/cpu/uncached_timer_first_redirect.inc#L198) | [`uncached_timer_first_redirect.inc`](../src/cpu/uncached_timer_first_redirect.inc#L275)
+4187 | cpu.ip7.first-redirect-imem | [`first_imem`](../src/cpu/uncached_timer_first_redirect.inc#L270) → [`first_run`](../src/cpu/uncached_timer_first_redirect.inc#L198) | [`uncached_timer_first_redirect.inc`](../src/cpu/uncached_timer_first_redirect.inc#L277)
+4188 | cpu.ip7.first-redirect-dmem | [`first_dmem`](../src/cpu/uncached_timer_first_redirect.inc#L271) → [`first_run`](../src/cpu/uncached_timer_first_redirect.inc#L198) | [`uncached_timer_first_redirect.inc`](../src/cpu/uncached_timer_first_redirect.inc#L279)
+4189 | cpu.ip7.first-redirect-uncached-dram | [`first_rdram`](../src/cpu/uncached_timer_first_redirect.inc#L272) → [`first_run`](../src/cpu/uncached_timer_first_redirect.inc#L198) | [`uncached_timer_first_redirect.inc`](../src/cpu/uncached_timer_first_redirect.inc#L281)
 
 ## 65500–65599
 

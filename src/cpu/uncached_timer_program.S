@@ -7,7 +7,7 @@
     .set noat
     .section .rodata.uncached_timer,"a",@progbits
     .balign 32
-    .globl utr_image, utr_stream, utr_vector, utrd_image
+    .globl utr_image, utr_stream, utr_vector, utrd_image, utrf_image
 
 /* a0 is the fixed live record, a1 masked Status, a2 the stream alias,
    and a3 the launch residue (and the masked-control bit). */
@@ -28,7 +28,9 @@
     .endif
     addiu   $s2,$t0,.Lexit\@-\image
     addiu   $t8,$t0,.Ltrap\@-\image
-    .if \redirect
+    .if \redirect == 2
+    addiu   $s3,$t0,UTR_STREAM_OFFSET + UTRD_BODY_WORDS * 4
+    .elseif \redirect
     addiu   $s3,$a2,UTRD_BODY_WORDS * 4
     .else
     addiu   $s3,$a2,UTR_WORDS * 4
@@ -283,6 +285,13 @@
      ld     $s5,40($a0)
 
     .if \redirect
+    .if \redirect == 2
+    /* Enter at either of these words to add one or two independent
+       markers without moving the original body, JR or delay slot. */
+    .org \image+UTR_STREAM_OFFSET-8
+    xori    $s0,$s0,0x4000
+    xori    $s1,$s1,0x8000
+    .endif
     .org \image+UTR_STREAM_OFFSET
     .set mark,1
     .rept UTRD_BODY_WORDS / 2
@@ -334,4 +343,5 @@ utr_vector:
     .org utr_vector+UTR_VECTOR_BYTES
 
     utr_worker utrd_image,1
+    utr_worker utrf_image,2
     .set pop
