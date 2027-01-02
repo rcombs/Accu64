@@ -10,7 +10,7 @@ enum { RVW_SAMPLE_HAZARD = 1, RVW_CLEAN, RVW_LOOP_CONTROL, RVW_CHECKPOINT_PREPAR
 
 static bool rit_vector_profile(unsigned profile)
 {
-    return profile >= RVW_FIRST && profile <= RVF_LAST;
+    return profile >= RVW_FIRST && profile <= RVQ_LAST;
 }
 
 static uint32_t rvw_pc(const uint32_t *site)
@@ -80,7 +80,8 @@ static unsigned rvw_grade(struct rvw_record *r, unsigned profile, uint32_t budge
         failed |= RIT_BAD_COUNT;
 
     const struct rvw_hit *const hit = &r->reset;
-    if (!rvw_prepared(hit, profile & RVW_HOT) || !rvw_tag(hit->after[0], RIT_VECTOR) ||
+    const bool hot = !rit_first_resource(profile) && (profile & RVW_HOT);
+    if (!rvw_prepared(hit, hot) || !rvw_tag(hit->after[0], RIT_VECTOR) ||
         !rvw_tag(hit->after[1], RVW_GUARD_LINE))
         failed |= RIT_BAD_SETUP;
     if (hit->error_epc != error_epc || (error_epc & 3u))
@@ -149,7 +150,8 @@ static void rvw_wait_reset(struct rit_packet *p)
     accu_install_code((void *)RIT_VECTOR, rvw_vector, vector_bytes);
 
     void (*const visit)(unsigned, unsigned, unsigned) = (void *)RVW_WAIT;
-    const bool reverse = !rit_first_read(p->profile) && (p->profile & RVW_REVERSE);
+    const bool resource = rit_first_resource(p->profile);
+    const bool reverse = !resource && !rit_first_read(p->profile) && (p->profile & RVW_REVERSE);
     for (unsigned i = 0; i < 2; ++i) {
         const unsigned hot = i ^ reverse;
         RVW_LIVE = (struct rvw_hit){0};
@@ -168,7 +170,7 @@ static void rvw_wait_reset(struct rit_packet *p)
         RVW_LIVE = (struct rvw_hit){0};
         RIT_EARLY = (struct rit_early_record){.arm = C0_COUNT()};
         rit_write_watch(RIT_SP_STATUS_WATCH, 0);
-        visit(p->profile & RVW_HOT, p->budget, 0);
+        visit(!resource && (p->profile & RVW_HOT), p->budget, 0);
     }
     rit_write_watch(p->watch_lo, p->watch_hi);
     accu_install_code((void *)RIT_VECTOR, saved, vector_bytes);

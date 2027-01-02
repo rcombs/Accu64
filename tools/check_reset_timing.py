@@ -13,13 +13,19 @@ try:
 except ImportError:
     from scope_mailbox import decode as decode_mailbox
 
-VECTOR_CASES = range(0xD8, 0xE6)
-DIVIDER_CASES = range(0xDC, 0xE6)
+VECTOR_CASES = range(0xD8, 0xEB)
+DIVIDER_CASES = range(0xDC, 0xEB)
 FIRST_READ_CASES = range(0xE0, 0xE6)
+FIRST_RESOURCE_CASES = {
+    0xE6: (0xBFC007C0, 0), 0xE7: (0xBFC007BC, 0), 0xE8: (0xA4300004, 0),
+    0xE9: (0xBFC007C0, 8768), 0xEA: (0xBFC007BC, 8768),
+}
 FIRST_READ_TAPS = Struct(">3I")
+FIRST_RESOURCE_SUFFIX = Struct(">5I")
 SERIAL_PERIOD = 96
 FIRST_READ_RELEASE = 259 * SERIAL_PERIOD
 FIRST_READ_EARLY_LEAD = 24 * SERIAL_PERIOD
+FIRST_RESOURCE_FAST_LEAD = 8 * SERIAL_PERIOD
 DIVIDER_READS = 7
 DIVIDER_TRACE = Struct(">48I")
 DIVIDER_MASKS = Struct(">2I")
@@ -192,7 +198,8 @@ def decode(raw):
             or not (profile in range(1, 7) or early_watch or vector_case)
             or stage >= len(STAGES)
             or len(raw) != PACKET.size + (VECTOR_SIZE + DIVIDER_SIZE * (profile in DIVIDER_CASES)
-                                          + FIRST_READ_TAPS.size * (profile in FIRST_READ_CASES)
+                                          + FIRST_READ_TAPS.size * (profile in FIRST_READ_CASES or profile in FIRST_RESOURCE_CASES)
+                                          + FIRST_RESOURCE_SUFFIX.size * (profile in FIRST_RESOURCE_CASES)
                                           if vector_case else CALL.size if call else SI.size if staged_si else
                                           REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
                                           PHASE.size if phase_case or pair_case else ENTRY.size if entry_case else
@@ -321,6 +328,8 @@ def decode(raw):
             phase_payload["serial_divider"] = decode_divider(raw, vector)
         if profile in FIRST_READ_CASES:
             phase_payload["first_read"] = decode_first_read(raw, vector, phase_payload["serial_divider"], profile)
+        if profile in FIRST_RESOURCE_CASES:
+            phase_payload["first_resource"] = decode_first_resource(raw, vector, phase_payload["serial_divider"], profile)
     return dict(version=version, profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
                 watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
@@ -437,34 +446,72 @@ def clock_choices(taps, origin):
     return (base, base + 1) if half is None else (base + half,)
 
 
-def decode_first_read(raw, vector, divider, profile):
-    delay = FIRST_READ_TAPS.unpack_from(raw, PACKET.size + VECTOR_SIZE + DIVIDER_SIZE)
-    first = divider["early"]["cuts"][0]
-    reset = vector["reset"]
+def divider_grids(divider, start=0):
     origin = divider["epoch"]
     grids = []
     for train in (divider["pre"], divider["early"]):
         choices = set(range(SERIAL_PERIOD))
-        for cut in train["cuts"]:
+        for cut in train["cuts"][start:]:
             choices &= {t % SERIAL_PERIOD for t in clock_choices(cut["close"], origin)}
         grids.append(sorted(choices))
-    restart = None
+    return grids
+
+
+def divider_restart(vector, origin):
+    reset = vector["reset"]
     if vector["region"] == 2 and reset["issue_half"] is not None:
-        restart = 2 * elapsed(reset["issue"][2], origin) + reset["issue_half"] + vector["slots"]
-    watch = clock_choices(reset["vector"], origin)
+        return 2 * elapsed(reset["issue"][2], origin) + reset["issue_half"] + vector["slots"]
+    return None
+
+
+def divider_first(first, vector, origin, restart):
+    watch = clock_choices(vector["reset"]["vector"], origin)
     issue = tuple(t + 9 for t in clock_choices(first["open"], origin))
     close = clock_choices(first["close"], origin)
     fitted_close = [] if restart is None else [t - restart for t in close if (t - restart) % SERIAL_PERIOD == 0]
-    return dict(delay_taps=delay, extra_clocks=((profile - 0xE0) // 2) * 6 * SERIAL_PERIOD,
-                runway_clocks=tap_clocks(delay, first["open"]),
-                pre_grid=grids[0], early_grid=grids[1],
-                common_grid=sorted(set(grids[0]) & set(grids[1])),
-                restart_residue=None if restart is None else restart % SERIAL_PERIOD,
-                watch_to_issue=sorted({t - w for t in issue for w in watch}),
+    return dict(watch_to_issue=sorted({t - w for t in issue for w in watch}),
                 watch_to_dependent_close=sorted({t - w for t in close for w in watch}),
                 inferred_restart_to_issue=None if restart is None else [t - restart for t in issue],
                 inferred_restart_to_close=None if restart is None else [t - restart for t in close],
                 inferred_restart_to_grid_close=fitted_close)
+
+
+def decode_first_read(raw, vector, divider, profile):
+    delay = FIRST_READ_TAPS.unpack_from(raw, PACKET.size + VECTOR_SIZE + DIVIDER_SIZE)
+    first = divider["early"]["cuts"][0]
+    origin = divider["epoch"]
+    pre, early = divider_grids(divider)
+    restart = divider_restart(vector, origin)
+    return dict(delay_taps=delay, extra_clocks=((profile - 0xE0) // 2) * 6 * SERIAL_PERIOD,
+                runway_clocks=tap_clocks(delay, first["open"]),
+                pre_grid=pre, early_grid=early, common_grid=sorted(set(pre) & set(early)),
+                restart_residue=None if restart is None else restart % SERIAL_PERIOD,
+                **divider_first(first, vector, origin, restart))
+
+
+def decode_first_resource(raw, vector, divider, profile):
+    offset = PACKET.size + VECTOR_SIZE + DIVIDER_SIZE
+    early_taps = FIRST_READ_TAPS.unpack_from(raw, offset)
+    *pre_taps, pre_target, early_target = FIRST_RESOURCE_SUFFIX.unpack_from(raw, offset + FIRST_READ_TAPS.size)
+    target, gap = FIRST_RESOURCE_CASES[profile]
+    origin = divider["epoch"]
+    restart = divider_restart(vector, origin)
+    pre_grid, early_grid = divider_grids(divider, int(target != 0xBFC007C0))
+    trains = []
+    for side, taps, address in (("pre", pre_taps, pre_target), ("early", early_taps, early_target)):
+        first, following = divider[side]["cuts"][:2]
+        closes = clock_choices(first["close"], origin)
+        next_open = clock_choices(following["open"], origin)
+        next_close = clock_choices(following["close"], origin)
+        trains.append(dict(target=address, delay_taps=taps, runway_clocks=tap_clocks(taps, first["open"]),
+                           close_to_ram_issue=sorted({t + 9 - c for t in next_open for c in closes}),
+                           close_to_ram_close=sorted({t - c for t in next_close for c in closes})))
+    return dict(target=target, early_gap_count=gap, pre_grid=pre_grid, early_grid=early_grid,
+                common_grid=sorted(set(pre_grid) & set(early_grid)),
+                restart_residue=None if restart is None else restart % SERIAL_PERIOD,
+                pre=trains[0], early=trains[1],
+                first=divider_first(divider["early"]["cuts"][0], vector, origin, restart),
+                following_ram=divider_first(divider["early"]["cuts"][1], vector, origin, restart))
 
 
 def decode_retrap(raw, first, first_ipl3):
@@ -1114,7 +1161,8 @@ def check_vector(packet):
         raise ValueError("RIT1 local cold vector does not follow the primed vector")
     pc = reset["error_epc"]
     trap = packet["reset_watch"]["trap"]
-    if (not setup(reset, packet["profile"] & 1) or pc != packet["error_epc"]
+    hot = packet["profile"] not in FIRST_RESOURCE_CASES and packet["profile"] & 1
+    if (not setup(reset, hot) or pc != packet["error_epc"]
             or pc & 3 or not packet["poll_pc"][0] <= pc < packet["poll_pc"][1]
             or not tag(reset["after"][0], 0x180) or not tag(reset["after"][1], 0x41c0)
             or reset["vector"][0] != trap["first_count"] or reset["cause"] != trap["cause"]
@@ -1137,17 +1185,34 @@ def check_vector(packet):
 def check_divider(packet):
     divider = packet["serial_divider"]
     first_read = packet.get("first_read")
-    reverse = first_read is None and packet["profile"] & 2
+    resource = packet.get("first_resource")
+    reverse = first_read is None and resource is None and packet["profile"] & 2
+    if resource is not None and any(resource[k]["target"] != resource["target"] or resource[k]["runway_clocks"] != 13
+                                    for k in ("pre", "early")):
+        raise ValueError("RIT1 resource visitor misses the selected target or cached runway")
     if first_read is not None and first_read["runway_clocks"] != 13 + first_read["extra_clocks"]:
         raise ValueError("RIT1 first-read delay misses its cached runway")
-    if first_read is not None and first_read["restart_residue"] is not None:
-        if first_read["restart_residue"] not in first_read["common_grid"]:
-            raise ValueError("RIT1 first-read trains do not share the clean restart grid")
-        close, = first_read["inferred_restart_to_grid_close"]
-        issue, = first_read["inferred_restart_to_issue"]
+    def check_recovery(witness):
+        close, = witness["inferred_restart_to_grid_close"]
+        issue, = witness["inferred_restart_to_issue"]
         if close < FIRST_READ_RELEASE or (issue <= FIRST_READ_RELEASE - FIRST_READ_EARLY_LEAD
                                           and close != FIRST_READ_RELEASE):
             raise ValueError("RIT1 first read misses the warm recovery edge")
+
+    phase = first_read if first_read is not None else resource
+    if phase is not None and phase["restart_residue"] is not None:
+        if phase["restart_residue"] not in phase["common_grid"]:
+            raise ValueError("RIT1 first-read trains do not share the clean restart grid")
+        if first_read is not None:
+            check_recovery(first_read)
+        elif resource["target"] == 0xBFC007C0:
+            check_recovery(resource["first"])
+        else:
+            check_recovery(resource["following_ram"])
+            fast = resource["first"]
+            issue, = fast["inferred_restart_to_issue"]
+            if issue <= FIRST_READ_RELEASE - FIRST_RESOURCE_FAST_LEAD and min(fast["inferred_restart_to_close"]) >= FIRST_READ_RELEASE:
+                raise ValueError("RIT1 ROM-address or MI read waits for the RAM recovery edge")
     epoch = divider["epoch"]
     for trace, mask in zip((divider["pre"], divider["early"]), divider["masks"], strict=True):
         if (trace["done"] != DIVIDER_READS or (trace["pre_si"] | trace["post_si"]) & 3
@@ -1160,10 +1225,18 @@ def check_divider(packet):
         for i, cut in enumerate(trace["cuts"]):
             low = divider_phase(cut["close"][0], 0, epoch)
             half = cut["return_half"]
-            possible &= {low, (low + 1) % 6} if half is None else {(low + half) % 6}
+            ram = i or resource is None or resource["target"] == 0xBFC007C0
+            if ram:
+                possible &= {low, (low + 1) % 6} if half is None else {(low + half) % 6}
             delay = first_read["extra_clocks"] // 2 if first_read and trace is divider["early"] and not i else 0
-            if (cut["issue_half"] is None or not 8192 <= elapsed(cut["open"][0], previous) - delay <= 8448
-                    or not 16 <= elapsed(cut["close"][0], cut["open"][2]) <= 65536
+            quiet = 8192
+            if resource is not None:
+                if i == 1:
+                    quiet = 4096
+                if not i and trace is divider["early"]:
+                    quiet = resource["early_gap_count"]
+            if (cut["issue_half"] is None or not quiet <= elapsed(cut["open"][0], previous) - delay <= quiet + 256
+                    or not (16 if ram else 0) <= elapsed(cut["close"][0], cut["open"][2]) <= 65536
                     or not 0 < elapsed(cut["close"][1], cut["close"][0]) < elapsed(cut["close"][2], cut["close"][0]) < 8192
                     or i and divider_phase(cut["open"][0], cut["issue_half"], anchor) != (6-i if reverse else i-1)):
                 raise ValueError("RIT1 divider trace has a missing realized issue phase")

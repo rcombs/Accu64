@@ -8,6 +8,7 @@
     .balign 32
     .globl rvd_exception, rvd_visit, rvd_end, rvd_jump
     .globl rvd_first_cut, rvd_first_close, rvf_delay, rvf_save
+    .globl rvq_initial, rvq_begin, rvq_save
 
     .macro rvd_regs op
     lui     $k0,RVD_SAVE>>16
@@ -81,6 +82,7 @@ rvd_visit:
     addiu   $t8,$a0,RVD_CUTS
     move    $v0,$zero
     sll     $a1,$a1,1
+rvq_initial:
     ori     $t0,$zero,1
     subu    $a1,$t0,$a1
 
@@ -174,12 +176,44 @@ rvf_delay:
     b       .Lopen
      nop
 
-rvf_save:
+    .macro rvd_save_runway
     sw      $k0,RVF_TAPS($a0)
     sw      $k1,RVF_TAPS+4($a0)
     sw      $t7,RVF_TAPS+8($a0)
+    .endm
+
+rvf_save:
+    rvd_save_runway
     b       .Lnext
      move   $a3,$zero
+
+    /* Both visits select their first address and Count wait before the
+       fixed opening. Keep the original LW/consumer at .Lopen in use. */
+rvq_begin:
+    lui     $a2,RVQ_GAP>>16
+    lw      $v1,(RVQ_TARGET&0xffff)($a2)
+    lw      $a2,(RVQ_GAP&0xffff)($a2)
+    ori     $a1,$zero,1
+    mfc0    $t0,$9
+    nop
+    nop
+    b       .Lhold
+     addu   $t0,$t0,$a2
+
+    /* Restore the RAM target after the first close. The second read can
+       still reach the warm edge after a fast predecessor. Later reads
+       follow the original settled gap and six-phase gate. */
+rvq_save:
+    rvd_save_runway
+    sw      $v1,RVQ_ADDRESS($a0)
+    li      $v1,RVD_PIF_DATA
+    ori     $v0,$zero,1
+    move    $a3,$zero
+    mfc0    $t0,$9
+    nop
+    nop
+    b       .Lhold
+     addiu  $t0,$t0,RVQ_NEXT
 rvd_end:
 
 rvd_jump:
