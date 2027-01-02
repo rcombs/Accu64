@@ -1889,7 +1889,7 @@ signed contrasts, and the complete scorer replay are retained in
 
 #4149 and #4150 keep the CPU worker and Count bracket in warm
 RDRAM. The worker pairs a register sham or SW in DMEM or IMEM
-with a distinct LW at the same PC. The halted scope uses zero or
+with a distinct LW at the same PC. The original halted scopes use zero or
 one intervening instruction. The running scope retains the zero-gap
 quartets while an RSP loop changes no registers and performs no data
 accesses after its launch marker. Both layouts cross the target bank
@@ -1925,6 +1925,47 @@ of 144 running visits. Assigning the DMEM timing to IMEM fails
 same-bank accesses fails 48 and 24. The cold and warm packets,
 signed comparisons and scorer replay are retained in
 `Accu64Validation/runs/sp-local-launch-resident-a8e842d9f094-scoped/`.
+
+### Resident SW recovery distance with halted SP
+
+The #4149 selectors `/3` and `/4` use a longer warmed RDRAM runway in
+opposite visit orders. The independent SW moves earlier while the
+distinct DMEM LW, immediate XOR, and return stay at the original PCs.
+For each gap and each of the six phases, the ROM requires a common BANK
+age across the six store-and-load treatments. It scores the absolute
+clocks and the two signed interaction terms.
+
+| Intervening slots | DMEM SW × LW | IMEM SW × LW |
+| ---: | --- | --- |
+| 0 | 4, 6, 6 | 9, 10, 11 |
+| 1 | 4, 4, 5 | 9, 9, 9 |
+| 2 | 3, 4, 3 | 7, 9, 8 |
+| 3 | 1, 3, 3 | 6, 7, 8 |
+| 4 | 1, 1, 2 | 6, 6, 6 |
+| 5 | 0, 1, 0 | 4, 6, 5 |
+| 6 | 0, 0, 0 | 3, 4, 5 |
+| 7 | 0, 0, 0 | 3, 3, 3 |
+| 8 | 0, 0, 0 | 1, 3, 2 |
+| 9 | 0, 0, 0 | 0, 1, 2 |
+| 10–12 | 0, 0, 0 | 0, 0, 0 |
+
+Entries are extra CPU clocks in phase order 0–2 and again at 3–5.
+The independent LW retains its quiet cost, and the immediate XOR adds
+one clock for every prior store placement. The SW × dependency term is
+zero at every measured distance.
+
+Selectors `/5` and `/6` place MULTU before the SW slot and MFLO one
+slot after it. The no-load control measures four extra clocks, with the
+product checked through both halves of HI/LO. The independent and
+dependent load arms retain the original instruction-distance contrasts
+at the shifted read residue. Four additional independent slots would
+instead reduce the SW × LW term in 38 of the 48 phase comparisons. The
+timing resolves the difference between these paths while leaving the
+actual store acceptance and local-port release times open.
+
+Default adds the two sides of each all-phase recovery edge and one
+arithmetic comparison per store bank to the original matrix. Use
+`tools/check_sp_local_resident.py MAILBOX --check` for both packet versions.
 
 ## Dependent SP-local CPU accesses by instruction issuer
 
