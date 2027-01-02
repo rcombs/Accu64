@@ -19,6 +19,7 @@ enum { REGISTERS, LATE_USE, NOW_USE, MODES };
 enum { CACHED_CACHED, CACHED_IMEM, IMEM_CACHED, IMEM_IMEM, CACHED_UNCACHED, IMEM_UNCACHED };
 enum {
     PORT_ID = 4154, USE_ID = 4155, MAGIC = 0x53524331, /* SRC1 */
+    TURN_ID = 4158, TURN_MAGIC = 0x53524a31, /* SRJ1 */
     PHASES = 6, COMPACT_ROUTES = 4, ROUTES = 8, CELLS = MODES * 2 * PHASES,
     MAX_ROWS = ROUTES * CELLS,
     SP_BODY = 0xa4001100u, GUARD = 0xaac3ec9d, SEED = 0xcbf0692a,
@@ -27,7 +28,15 @@ enum {
     BAD_SETUP = 1, BAD_PHASE = 2, BAD_DATA = 4, BAD_TIMING = 8,
 };
 
-static const struct route { uint8_t depart, arrive; bool straight; } routes[ROUTES] = {
+struct route { uint8_t depart, arrive; bool straight; };
+
+static const struct route turn_routes[] = {
+    {IMEM, IMEM, false}, {IMEM, UNCACHED, false}, {UNCACHED, IMEM, false}, {UNCACHED, UNCACHED, false},
+    {IMEM, IMEM, true}, {UNCACHED, UNCACHED, true},
+};
+enum { TURN_CELLS = 2 * PHASES, TURN_ROWS = sizeof turn_routes / sizeof turn_routes[0] * TURN_CELLS };
+
+static const struct route routes[ROUTES] = {
     {WARM, WARM, false}, {WARM, IMEM, false}, {IMEM, WARM, false}, {IMEM, IMEM, false},
     {WARM, UNCACHED, false}, {IMEM, UNCACHED, false}, {WARM, WARM, true}, {IMEM, IMEM, true},
 };
@@ -50,6 +59,7 @@ static volatile uint32_t *const data = (void *)(SRC_SOURCE - 4);
 static uint32_t saved[5], saved_body[SRC_BODY_BYTES / 4];
 extern const uint32_t src_runner[], src_runner_end[], src_body[], src_body_end[];
 extern const uint32_t src_store_sham[], src_load_sham[], src_fallthrough[];
+extern const uint32_t src_turn_body[];
 #define REPORT (*(struct src_packet *)ACCU_SCRATCH(probe_packet))
 
 _Static_assert(SRC_RUN_BYTES + SRC_BODY_BYTES <= ACCU_dcr_code_BYTES &&
@@ -57,22 +67,29 @@ _Static_assert(SRC_RUN_BYTES + SRC_BODY_BYTES <= ACCU_dcr_code_BYTES &&
                offsetof(struct src_packet, rows) == 56 && sizeof REPORT <= ACCU_probe_packet_BYTES &&
                SRC_SOURCE + 8 == SRC_SINK, "SRC1 code, trace and guarded words");
 
-static void install(unsigned mode, bool store, bool straight, void *cached)
+static void install(unsigned mode, bool store, bool straight, bool turn, void *cached)
 {
     uint32_t body[SRC_BODY_BYTES / 4];
-    memcpy(body, src_body, sizeof body);
-    if (!store)
-        body[STORE_SLOT] = *src_store_sham;
-    if (straight) {
-        body[LOAD_SLOT - 2] = *src_fallthrough;
-        body[LOAD_SLOT - 1] = body[STORE_SLOT];
-    }
-    if (mode == REGISTERS)
-        body[LOAD_SLOT] = *src_load_sham;
-    if (mode != NOW_USE) {
-        const uint32_t xor = body[USE_SLOT];
-        body[USE_SLOT] = body[USE_SLOT + 1];
-        body[USE_SLOT + 1] = xor;
+    memcpy(body, turn ? src_turn_body : src_body, sizeof body);
+    if (turn) {
+        if (straight)
+            body[DEPART] = *src_fallthrough;
+        if (mode == REGISTERS)
+            body[STORE_SLOT] = *src_load_sham;
+    } else {
+        if (!store)
+            body[STORE_SLOT] = *src_store_sham;
+        if (straight) {
+            body[LOAD_SLOT - 2] = *src_fallthrough;
+            body[LOAD_SLOT - 1] = body[STORE_SLOT];
+        }
+        if (mode == REGISTERS)
+            body[LOAD_SLOT] = *src_load_sham;
+        if (mode != NOW_USE) {
+            const uint32_t xor = body[USE_SLOT];
+            body[USE_SLOT] = body[USE_SLOT + 1];
+            body[USE_SLOT + 1] = xor;
+        }
     }
     accu_install_code(cached, body, sizeof body);
     for (unsigned i = 0; i < sizeof body / sizeof *body; ++i)
@@ -101,8 +118,9 @@ static unsigned check_row(const struct src_packet *p, struct src_row *r)
 
 static unsigned measure(const struct src_packet *p, struct src_row *r, void *code)
 {
-    const struct route path = routes[r->route];
-    install(r->mode, r->store, path.straight, (void *)(uintptr_t)p->pc[WARM]);
+    const bool turn = p->id == TURN_ID;
+    const struct route path = turn ? turn_routes[r->route] : routes[r->route];
+    install(r->mode, r->store, path.straight, turn, (void *)(uintptr_t)p->pc[WARM]);
     data[0] = GUARD;
     data[1] = SRC_WORD;
     data[2] = ~GUARD;
@@ -110,7 +128,7 @@ static unsigned measure(const struct src_packet *p, struct src_row *r, void *cod
     data[4] = GUARD;
     __asm__ volatile("sync" ::: "memory");
     r->trace.origin = p->origin;
-    const unsigned departure = path.straight ? LOAD_SLOT - 2 : DEPART;
+    const unsigned departure = !turn && path.straight ? LOAD_SLOT - 2 : DEPART;
     ((void (*)(struct src_trace *, uintptr_t, uintptr_t, unsigned))code)(
         &r->trace, p->pc[path.depart] + departure * 4, p->pc[path.arrive] + LOAD_SLOT * 4, r->phase);
     for (unsigned i = 0; i < 5; ++i)
@@ -202,6 +220,51 @@ static void grade(struct src_packet *p)
             grade_phase(p, route, phase);
 }
 
+/* The route contrast subtracts the branch and target fetch cost in the
+   register sham. All routes at a given DPC phase share a BANK opening.
+   JR executes its delay slot before transferring control (VR4300 UM
+   §4.2). The independent instruction after it isolates the result from
+   the load-use interlock (§4.6.5). */
+static void grade_turn(struct src_packet *p)
+{
+    /* Sham clocks from the cold SRJ1 controls, in the order
+       [uncached issuer][uncached successor][phase % 3]. The straight
+       and JR controls agree at the same source and phase. */
+    static const uint16_t sham[2][2][3] = {
+        {{182, 181, 183}, {195, 194, 196}},
+        {{188, 190, 189}, {201, 203, 202}},
+    };
+    for (unsigned phase = 0; phase < PHASES; ++phase) {
+        uint32_t latest = 0, earliest = UINT32_MAX;
+        for (unsigned cell = phase; cell < p->expected; cell += PHASES) {
+            struct src_row *const r = &p->rows[p->profile == 2 ? p->expected - 1 - cell : cell];
+            const struct src_trace *const t = &r->trace;
+            const uint32_t low = t->stamp[2] - t->edge[1], high = t->stamp[2] - t->edge[0];
+            if (low > latest)
+                latest = low;
+            if (high < earliest)
+                earliest = high;
+        }
+        if (latest > earliest) {
+            p->flags |= BAD_PHASE;
+            return;
+        }
+        for (unsigned route = 0; route < sizeof turn_routes / sizeof turn_routes[0]; ++route) {
+            const unsigned off = route * TURN_CELLS + phase;
+            const unsigned on = off + PHASES;
+            struct src_row *const a = &p->rows[p->profile == 2 ? p->expected - 1 - off : off];
+            struct src_row *const b = &p->rows[p->profile == 2 ? p->expected - 1 - on : on];
+            const bool ri_depart = turn_routes[route].depart == UNCACHED;
+            const bool ri_arrive = turn_routes[route].arrive == UNCACHED;
+            const int base = sham[ri_depart][ri_arrive][phase % 3];
+            const int increment = ri_arrive ? 30 : 27;
+            exact(p, a, a->clocks, base);
+            exact(p, b, b->clocks, base + increment);
+            exact(p, b, (int)b->clocks - (int)a->clocks, increment);
+        }
+    }
+}
+
 static void capture(struct accu_result *result)
 {
     struct src_packet *const p = &REPORT;
@@ -231,11 +294,12 @@ static void run(struct accu_result *result, unsigned id)
     C0_WRITE_STATUS(C0_STATUS() & ~1u);
     struct src_packet *const p = &REPORT;
     const unsigned profile = accu_test_argument();
+    const bool turn = id == TURN_ID;
     const uintptr_t code = (uintptr_t)ACCU_SCRATCH(dcr_code);
     const uintptr_t warm = code + SRC_RUN_BYTES;
     *p = (struct src_packet){
-        .magic = MAGIC, .version = 1, .id = id, .profile = profile, .stride = sizeof p->rows[0],
-        .expected = (profile ? ROUTES : COMPACT_ROUTES) * CELLS,
+        .magic = turn ? TURN_MAGIC : MAGIC, .version = 1, .id = id, .profile = profile, .stride = sizeof p->rows[0],
+        .expected = turn ? TURN_ROWS : (profile ? ROUTES : COMPACT_ROUTES) * CELLS,
         .pc = {warm, SP_BODY, warm | 0x20000000u},
     };
     for (unsigned i = 0; i < 5; ++i)
@@ -244,7 +308,8 @@ static void run(struct accu_result *result, unsigned id)
         saved_body[i] = sp_body[i];
     accu_after_cleanup(capture);
     if (!accu_guard_rcp_origin(&p->origin) || !accu_probe_quiet_ntsc_video() || accu_refresh_devices_busy() ||
-        (src_runner_end - src_runner) * 4 != SRC_RUN_BYTES || (src_body_end - src_body) * 4 != SRC_BODY_BYTES) {
+        (src_runner_end - src_runner) * 4 != SRC_RUN_BYTES || (src_body_end - src_body) * 4 != SRC_BODY_BYTES ||
+        (turn && warm % SRC_BODY_BYTES)) {
         p->flags = BAD_SETUP;
         return;
     }
@@ -254,16 +319,20 @@ static void run(struct accu_result *result, unsigned id)
         const unsigned k = profile == 2 ? p->expected - 1 - i : i;
         struct src_row *const r = &p->rows[p->count++];
         r->phase = k % PHASES;
-        r->mode = k / PHASES % MODES;
-        r->store = k / (PHASES * MODES) % 2;
-        r->route = k / CELLS;
+        r->mode = k / PHASES % (turn ? 2 : MODES);
+        r->store = !turn && k / (PHASES * MODES) % 2;
+        r->route = k / (turn ? TURN_CELLS : CELLS);
         r->flags = measure(p, r, (void *)code);
         p->flags |= r->flags;
     }
     if (accu_refresh_devices_busy())
         p->flags |= BAD_SETUP;
-    if (!p->flags)
-        grade(p);
+    if (!p->flags) {
+        if (turn)
+            grade_turn(p);
+        else
+            grade(p);
+    }
 }
 
 static void store_load(struct accu_result *result)
@@ -276,15 +345,23 @@ static void dependent_use(struct accu_result *result)
     run(result, USE_ID);
 }
 
+static void ri_turnaround(struct accu_result *result)
+{
+    run(result, TURN_ID);
+}
+
 static const struct accu_parameter_range ranges[] = {{1, 2, 1, "Crossed streams and holdouts in reciprocal order"}};
 static const struct accu_parameters parameters = {.ranges = ranges, .range_count = 1};
 const struct accu_test_meta accu_meta_4154 = {.parameters = &parameters};
 const struct accu_test_meta accu_meta_4155 = {.parameters = &parameters};
+const struct accu_test_meta accu_meta_4158 = {.parameters = &parameters};
 
 ACCU_TEST_TABLE(accu_sp_return_stream_cross_tests) = {
     {PORT_ID, "sp.return-stream-store-load (CPU clocks)", store_load,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4154},
     {USE_ID, "sp.return-stream-dependent-use (CPU clocks)", dependent_use,
      .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4155},
+    {TURN_ID, "sp.ri-delay-slot-load-turnaround (CPU clocks)", ri_turnaround,
+     .flags = ACCU_TEST_RCP_PHASE_ENTRY | ACCU_TEST_CLEAR_PI, .meta = &accu_meta_4158},
     {0},
 };

@@ -140,3 +140,22 @@ src_load_sham:
     or      $v0,$t4,$zero
 src_fallthrough:
     or      $s4,$s7,$zero
+
+    .globl src_turn_body
+src_turn_body:
+    /* The test enters at +0x18. For the straight control the branch is
+       replaced with a register OR. LW stays at +0x1c and the successor
+       starts a new line in the same row in either path. */
+    .space 24,0
+    jr      $s7
+     lw     $v0,0($a1)
+    .macro src_turn_target
+    or      $t6,$t5,$zero
+    xor     $v1,$v0,$t5
+    jr      $s5
+     ori    $t7,$zero,SRC_MARK
+    .endm
+    src_turn_target
+    .org src_turn_body + SRC_TARGET
+    src_turn_target
+    .org src_turn_body + SRC_BODY_BYTES

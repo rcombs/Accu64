@@ -2063,8 +2063,9 @@ ID | Test | Run | Registration
 4151 | sp.prebranch-fetch-window (CPU clocks) | [`pbw_test`](../src/sp/sp_prebranch_window.inc#L177) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L417)
 4152 | sp.imem-consumer-endpoint (CPU clocks) | [`cep_test`](../src/sp/sp_consumer_endpoint.inc#L176) | [`sp_narrow_loads.c`](../src/sp/sp_narrow_loads.c#L435)
 4153 | pi.sp-copy-lat (CPU clocks) | [`sp_copy_lat`](../src/boot/sp_copy_lat.c#L303) | [`sp_copy_lat.c`](../src/boot/sp_copy_lat.c#L402)
-4154 | sp.return-stream-store-load (CPU clocks) | [`store_load`](../src/sp/sp_return_stream_cross.c#L269) → [`run`](../src/sp/sp_return_stream_cross.c#L223) | [`sp_return_stream_cross.c`](../src/sp/sp_return_stream_cross.c#L285)
-4155 | sp.return-stream-dependent-use (CPU clocks) | [`dependent_use`](../src/sp/sp_return_stream_cross.c#L274) → [`run`](../src/sp/sp_return_stream_cross.c#L223) | [`sp_return_stream_cross.c`](../src/sp/sp_return_stream_cross.c#L287)
+4154 | sp.return-stream-store-load (CPU clocks) | [`store_load`](../src/sp/sp_return_stream_cross.c#L338) → [`run`](../src/sp/sp_return_stream_cross.c#L286) | [`sp_return_stream_cross.c`](../src/sp/sp_return_stream_cross.c#L360)
+4155 | sp.return-stream-dependent-use (CPU clocks) | [`dependent_use`](../src/sp/sp_return_stream_cross.c#L343) → [`run`](../src/sp/sp_return_stream_cross.c#L286) | [`sp_return_stream_cross.c`](../src/sp/sp_return_stream_cross.c#L362)
+4158 | sp.ri-delay-slot-load-turnaround (CPU clocks) | [`ri_turnaround`](../src/sp/sp_return_stream_cross.c#L348) → [`run`](../src/sp/sp_return_stream_cross.c#L286) | [`sp_return_stream_cross.c`](../src/sp/sp_return_stream_cross.c#L364)
 
 ## 65500–65599
 
