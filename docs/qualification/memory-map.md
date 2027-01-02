@@ -6958,3 +6958,66 @@ cannot recover a blocked access. The reciprocal SPO1 scopes and the
 existing #1457 compact parameter-zero path pass on the same build.
 
 [Scoped ROMs, raw packets, and native comparison](</Volumes/TAS-Mini External/Accu64Validation/runs/sp-dma-uncached-instruction-port-9ff018b99cfe-scoped/README.md>)
+
+## Scalar MI and SP register return lanes
+
+MRL1 uses separate Default rows for MI_VERSION (#4159) and halted
+SP_STATUS (#4160). #4160 also checks a known SP DMEM pattern on the same
+sampler. Each target has LW, LB/LBU at byte offsets 0–3, LH/LHU at
+halfword offsets 0 and 2, and a register-only control. The fixtures use
+a fixed warm cached instruction image. Each variant has equal placement
+and swaps only the load slots and the dependent-use position. The
+isolated read has either an immediate consumer or one independent
+instruction between the load and use. The train uses four consecutive
+reads to distinct GPRs at the same address and drains their results.
+The sampler writes the packet only after the closing Count triplet. The SP status signals and known DMEM word exercise signed
+results, and the lane signatures include the first result's upper word.
+
+The RCP-phase entry supplies the DPC origin. The sampler primes with
+an aligned LW, observes a fresh rising RI BANK edge with refresh
+enabled, and verifies the actual opening against that origin in both
+Count halves. VI is stopped after an empty vertical field. The
+standard RI refresh geometry keeps the measurement inside the quiet
+age range following the edge. The guest and every explicit selector
+use the same witness and absolute checks.
+
+| Target | Delayed-use single | Immediate-use single | Four consecutive reads |
+| --- | --- | --- | --- |
+| MI_VERSION | 28 / 29 / 29 | 29 / 30 / 30 | 61 / 62 / 62 |
+| SP_STATUS | 39 / 39 / 40 | 40 / 40 / 41 | 103 / 104 / 104 |
+| SP DMEM | 45 / 45 / 46 | 46 / 46 / 47 | 127 / 128 / 128 |
+
+These are CPU-clock window lengths in the three origin-relative
+residues. Both Count halves agree. The register control takes 18
+clocks in every window. Every narrow form matches its same-phase LW.
+Immediate use adds one clock to the matched delayed-use window. The
+four-read window adds 33 clocks to the delayed-use MI_VERSION window
+and 64–65 to SP_STATUS. The stamps bound load-and-use and train
+throughput through the same fixed observer. The individual external
+data arrival edge inside the window remains unresolved.
+
+The CPU rules are in the VR4300 User's Manual §3.2.2 and the Chapter 16
+load instruction entries for alignment, lane selection and sign
+extension, §4.6.5 for the load-use slot, and §6.3.3 for Count. The
+manual does not specify the peripheral return cadence.
+[NEC VR4300 User's Manual](https://hack64.net/docs/VR43XX.pdf)
+
+MRS2 (#4161) tests the SP_SEMAPHORE read side effect separately. The fixture clears the latch before each lane, then performs a word
+read first for the held control. The lane returns the
+corresponding part of the previous aligned word. An independent LW
+then sees the latch set, and an explicit clear returns it to zero.
+Cleanup restores the incoming latch value. Equal-valued byte lanes
+cannot distinguish permutations of those lanes on a given register.
+The distinct DMEM pattern controls lane selection by the fixture.
+
+Both reciprocal cold orders and the Default dispatches bracketing
+`#4008/1` passed on original hardware. The BANK bracket was 30–32 Count
+wide and the actual stamped opening was 96–99 Count after its upper
+edge. Maximum complete USB dispatch times were 124.934 ms for #4159,
+126.124 ms for #4160 and 33.701 ms for #4161. The ROM grades all 252
+timing visits in #4159, all 504 in #4160, and all 26 functional visits
+in #4161 on each invocation. The replay checks extra narrow-read
+clocks, common delays across all widths, misplaced lanes, and
+semaphore acquisition, old-value return and clearing.
+
+[ROM, raw packets, and scorer replay](</Volumes/TAS-Mini External/Accu64Validation/runs/scalar-register-return-lanes-69e53871cced-scoped/README.md>)
