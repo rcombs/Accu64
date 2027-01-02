@@ -41,7 +41,7 @@ static __attribute__((noinline)) bool mds_trial(struct mds_row *row, const struc
                                                const struct dmem_bw_geometry *g)
 {
     const unsigned arm = MAX_CPU | (row->visible ? MAX_VI : 0) | (row->running ? 0 : MAX_PARK_SP);
-    return max_trial_body(&row->trial, v, g, max_cpu_words, arm, MAX_PROGRESS_SAMPLES, NULL, false, row->clock);
+    return max_trial_body(&row->trial, v, g, max_cpu_words, arm, MAX_PROGRESS_SAMPLES, NULL, false, row->clock, false);
 }
 
 static unsigned mds_checks(const struct mds_row *row)

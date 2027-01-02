@@ -586,7 +586,7 @@ static bool max_submit(struct max_trial *t, const struct dmem_bw_video *v, uint3
 static inline __attribute__((always_inline)) bool max_trial_body(
     struct max_trial *t, const struct dmem_bw_video *v, const struct dmem_bw_geometry *g,
     const uint32_t *words, unsigned arm, unsigned points, const uint32_t *expected, bool train,
-    struct mds_clock *clocks)
+    struct mds_clock *clocks, bool warm_before)
 {
     const bool live = arm & MAX_DP;
     const bool running = !clocks || !(arm & MAX_PARK_SP);
@@ -614,7 +614,13 @@ static inline __attribute__((always_inline)) bool max_trial_body(
     if (!wait_line(32))
         goto setup;
     const uint32_t epoch = TICKS_READ();
-    if ((!live && !max_submit(t, v, epoch, false)) || !wait_line(PHASE - 2) || !wait_line(PHASE))
+    if ((!live && !max_submit(t, v, epoch, false)) || !wait_line(PHASE - 2))
+        goto setup;
+    /* Reuse the live trace slot and sampler while the SP and DPC are
+       idle. The scored sample still follows the next VI boundary. */
+    if (warm_before)
+        max_edge(&t->before, TICKS_READ());
+    if (!wait_line(PHASE))
         goto setup;
 
     if (live && !max_submit(t, v, epoch, true))
@@ -727,13 +733,13 @@ static bool max_trial(struct max_trial *t, const struct dmem_bw_video *v,
                       const struct dmem_bw_geometry *g, const uint32_t *words, unsigned arm,
                       unsigned points, const uint32_t *expected)
 {
-    return max_trial_body(t, v, g, words, arm, points, expected, false, NULL);
+    return max_trial_body(t, v, g, words, arm, points, expected, false, NULL, false);
 }
 
 static bool max_rate_trial(struct max_trial *t, const struct dmem_bw_video *v,
                            const struct dmem_bw_geometry *g, unsigned arm)
 {
-    return max_trial_body(t, v, g, max_cpu_words, arm, MAX_PROGRESS_SAMPLES, NULL, true, NULL);
+    return max_trial_body(t, v, g, max_cpu_words, arm, MAX_PROGRESS_SAMPLES, NULL, true, NULL, false);
 }
 
 enum { PAIR_ACTIVE = 1, PAIR_PHASE = 2 };
@@ -1237,6 +1243,15 @@ struct match_trace {
 };
 static struct match_trace *match_trace;
 
+/* Only the matched matrix uses the warmed pre-release checkpoint.
+   The legacy maximal-DMA and register-prefix schedules stay separate. */
+static __attribute__((noinline, section(".text.accu64.after_scopes.final.351.match_trial")))
+bool match_trial(struct max_trial *trial, const struct dmem_bw_video *video,
+                 const struct dmem_bw_geometry *geometry, const uint32_t *words, const uint32_t *expected)
+{
+    return max_trial_body(trial, video, geometry, words, MAX_CPU, MATCH_POINTS, expected, false, NULL, true);
+}
+
 #include "wrapping_dma_prefix.inc"
 
 static uint32_t match_contrasts(const struct match_trace *trace)
@@ -1351,7 +1366,7 @@ __attribute__((cold)) static void matched_bandwidth(struct accu_result *result)
                 expected[word] = tail[word];
             struct max_trial *const t = &match_trace->trial[repeat][arm];
             ++match_trace->trials;
-            const bool drained = max_trial(t, &v, g, cpu[!!(arm & MATCH_CPU_BANK)], MAX_CPU, MATCH_POINTS, expected);
+            const bool drained = match_trial(t, &v, g, cpu[!!(arm & MATCH_CPU_BANK)], expected);
             for (unsigned point = 0; point < MATCH_POINTS; ++point) {
                 const struct max_edge *const e = &t->points[point];
                 if (e->dram_after >= BANK_SPLIT)

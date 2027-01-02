@@ -3529,6 +3529,11 @@ DPC state, MI and cumulative CPU reads. Bytes and loads are
 reported as upper CPU minus lower CPU, 256 rows minus 64 rows,
 and `3C0000` minus `24F0E8` at matched beam phase.
 
+After the prior DP drains, the matched matrix reads the idle register
+train into the live trace slot at VI_CURRENT 190. At 192 it takes the
+scored pre-release sample at the same address. This warms the sampler
+and its stores before they can shift the RSP release phase.
+
 At each checkpoint, the guest scores the CPU-placement contrast
 for each length and SP source, and the length contrast for each
 fixed CPU and SP address. The source-placement contrasts are
