@@ -16,6 +16,9 @@
 #define PSR_HI 0x097b7918
 #define PSR_LO 0x74001cbf
 #define PSR_GATE_AGE 320
+#define PCP_GATE_AGE 96
+#define PCP_LINK (PSR_TARGET + 0x1c)
+#define PCP_WORD_OFFSET 12
 
 #define PSR_SAVE 0
 #define PSR_ORIGIN 72

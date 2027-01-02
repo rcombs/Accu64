@@ -276,6 +276,7 @@ static void grade(bool reverse)
 #include "sp_redirect_multiply.inc"
 #include "sp_sustained_mixed.inc"
 #include "sp_product_store_return.inc"
+#include "sp_return_caller_phase.inc"
 
 static void test(struct accu_result *result)
 {
@@ -412,5 +413,8 @@ ACCU_TEST_TABLE(accu_sp_narrow_load_tests) = {
     {ID, "sp.narrow-loads", test,
      .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY,
      .meta = &accu_meta_4008},
+    {PCP_ID, "sp.imem-call-predecessor", pcp_test,
+     .flags = ACCU_TEST_QUIET | ACCU_TEST_CLEAR_PI | ACCU_TEST_RCP_PHASE_ENTRY,
+     .meta = &accu_meta_4147},
     {0},
 };

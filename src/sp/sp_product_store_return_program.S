@@ -6,7 +6,7 @@
     .set noat
     .section .rodata.sp_product_store_return,"a",@progbits
     .balign 32
-    .globl psr_runner
+    .globl psr_runner, psr_gate
 
 psr_runner:
     /* Both hot Count triplets stay in registers (VR4300 UM §6.3.3).
@@ -46,6 +46,7 @@ psr_runner:
     sw    $v0,PSR_BANK($s0)
     sw    $t7,PSR_BANK+4($s0)
     beqz  $v1,.Lrestore
+psr_gate:
      addiu $s3,$t7,PSR_GATE_AGE
     lw    $t4,16($t9)
     sw    $t4,PSR_RI_OPEN($s0)
@@ -148,6 +149,23 @@ psr_runner:
     .endr
     .endm
 
+    .macro caller_check link, repeat
+    or    $s6,$s6,$a3
+    or    $s6,$s6,$s1
+    xor   $a3,$t6,$t4
+    xor   $s1,$t7,$t5
+    or    $s6,$s6,$a3
+    or    $s6,$s6,$s1
+    li    $s1,\link
+    xor   $a3,$ra,$s1
+    or    $s6,$s6,$a3
+    addiu $a0,$a0,-1
+    bnez  $a0,\repeat
+     nop
+    jr    $s5
+     nop
+    .endm
+
     .globl psr_image,psr_reload,psr_reload1,psr_reload2,psr_leaf
     .globl psr_alu,psr_hi_pre,psr_lo_pre,psr_no_store,psr_jump,psr_gap
     .globl psr_early,psr_delay
@@ -157,20 +175,7 @@ psr_image:
      nop
 psr_reload:
     reload_pair 0
-    or    $s6,$s6,$a3
-    or    $s6,$s6,$s1
-    xor   $a3,$t6,$t4
-    xor   $s1,$t7,$t5
-    or    $s6,$s6,$a3
-    or    $s6,$s6,$s1
-    li    $s1,PSR_LINK
-    xor   $a3,$ra,$s1
-    or    $s6,$s6,$a3
-    addiu $a0,$a0,-1
-    bnez  $a0,.Lcall
-     nop
-    jr    $s5
-     nop
+    caller_check PSR_LINK,.Lcall
     .org psr_image+PSR_LEAF_OFFSET
 psr_leaf:
     multu $t2,$t3
@@ -249,3 +254,37 @@ psr_return_late:
     lw    $v1,0($a1)
     xor   $a3,$v0,$t5
     xor   $s1,$v1,$t4
+
+    /* The first word redirects to one of three target PCs. Always link
+       from +0x14 and always enter the original leaf at +0x100.
+       See VR4300 UM §4.2 for execution of the branch and JAL slots. */
+    .globl pcp_caller, pcp_caller_end, pcp_prefix_store, pcp_branches, pcp_gate
+pcp_caller:
+    b     .Lgap0
+     addu $a3,$t4,$t5
+.Lgap2:
+    addu  $a3,$t4,$t5
+.Lgap1:
+    addu  $a3,$t4,$t5
+.Lgap0:
+    addu  $a3,$t4,$t5
+    imem_jump 3,PSR_TARGET+PSR_LEAF_OFFSET
+     addu $s1,$t4,$t5
+    addu  $v0,$t5,$zero
+    addu  $v1,$t4,$zero
+    xor   $a3,$v0,$t5
+    xor   $s1,$v1,$t4
+    nop
+    nop
+    caller_check PCP_LINK,pcp_caller
+pcp_caller_end:
+
+pcp_prefix_store:
+    sw    $t4,PCP_WORD_OFFSET($a1)
+pcp_branches:
+    /* Branch encodings relative to the destination's first word.
+       The straight-line control matches gap 2's executed word count. */
+    .word 0x10000003, 0x10000002, 0x10000001
+    addu  $a3,$t4,$t5
+pcp_gate:
+    addiu $s3,$t7,PCP_GATE_AGE

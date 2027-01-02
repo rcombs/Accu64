@@ -66,7 +66,7 @@ struct psr_packet {
     uint32_t magic, version, profile, stride, expected, count, flags, origin, elapsed,
              runner, caller, leaf, output, h_sync, leap, restored;
     struct snl_state before, after;
-    struct psr_row rows[PSR_ROWS];
+    struct psr_row rows[];
 };
 
 #define PSR_STATE (*(struct psr_live *)(accu_scratch + PSR_LIVE_OFFSET))
@@ -80,7 +80,8 @@ _Static_assert(sizeof PSR_STATE == PSR_LIVE_BYTES &&
     PSR_LIVE_OFFSET + PSR_LIVE_BYTES <= CACHED_TARGET_OFFSET &&
     PSR_TARGET + PSR_IMAGE_BYTES < PSR_DATA - 4 && PSR_DATA + 8 < IMEM + 4096 &&
     offsetof(struct psr_packet, rows) == 120 && sizeof(struct psr_row) == 120 &&
-    sizeof(struct psr_packet) + sizeof(struct snl_packet) + sizeof(struct spd_packet) +
+    sizeof(struct psr_packet) + PSR_ROWS * sizeof(struct psr_row) +
+        sizeof(struct snl_packet) + sizeof(struct spd_packet) +
         sizeof(struct spu_packet) <= ACCU_probe_packet_BYTES, "PSR1 fixed live, code and report placement");
 
 static volatile uint32_t *const psr_code = (void *)PSR_TARGET;
@@ -110,9 +111,8 @@ static bool psr_same_sp(struct snl_state a, struct snl_state b)
            a.interrupt == b.interrupt && !((a.ri ^ b.ri) & ~RI_BANK);
 }
 
-static void psr_capture(struct accu_result *result)
+static bool psr_restored(void)
 {
-    struct psr_packet *const p = psr_report;
     /* Run after the shared SP and VI cleanup, against the entry snapshot. */
     const struct snl_state state = snl_state();
     bool restored = psr_same_sp(state, psr_original.state) &&
@@ -124,6 +124,13 @@ static void psr_capture(struct accu_result *result)
         restored &= psr_code[(int)i - 1] == psr_original.image[i];
     for (unsigned i = 0; i < 4; ++i)
         restored &= psr_data[(int)i - 1] == psr_original.data[i];
+    return restored;
+}
+
+static void psr_capture(struct accu_result *result)
+{
+    struct psr_packet *const p = psr_report;
+    const bool restored = psr_restored();
     p->restored = restored;
     if (!restored)
         p->flags |= BAD_DEVICE;
@@ -145,10 +152,9 @@ static void psr_capture(struct accu_result *result)
         accu_exact_scored(result, flags, BAD_TIMING);
 }
 
-static void psr_install(unsigned form)
+static void psr_prepare_image(uint32_t image[PSR_WORDS], unsigned form)
 {
-    uint32_t image[PSR_WORDS];
-    memcpy(image, psr_image, sizeof image);
+    memcpy(image, psr_image, PSR_IMAGE_BYTES);
     uint32_t *const leaf = image + PSR_LEAF_OFFSET / 4;
     if (form & PSR_ALU)
         memcpy(leaf, psr_alu, 4 * sizeof *leaf);
@@ -175,6 +181,10 @@ static void psr_install(unsigned form)
         memcpy(image + (psr_reload - psr_image), psr_return_reg, 2 * sizeof *image);
     if (form & PSR_RETURN_LATE)
         memcpy(image + (psr_reload - psr_image), psr_return_late, 6 * sizeof *image);
+}
+
+static void psr_install_image(const uint32_t image[PSR_WORDS])
+{
     psr_code[-1] = GUARD;
     psr_code[PSR_WORDS] = GUARD;
     for (unsigned i = 0; i < PSR_WORDS; ++i)
@@ -182,7 +192,14 @@ static void psr_install(unsigned form)
     dma_barrier();
 }
 
-static void psr_visit(struct psr_packet *p, struct psr_row *r)
+static void psr_install(unsigned form)
+{
+    uint32_t image[PSR_WORDS];
+    psr_prepare_image(image, form);
+    psr_install_image(image);
+}
+
+static void psr_visit(const struct psr_packet *p, struct psr_row *r, unsigned age, uint32_t link)
 {
     psr_data[-1] = GUARD;
     psr_data[0] = r->form & (PSR_SHAM | PSR_NO_HI) ? PSR_HI : 0x2cbfa162;
@@ -214,7 +231,7 @@ static void psr_visit(struct psr_packet *p, struct psr_row *r)
         2 * ((stamp[2] - p->origin) % 3) + half != r->phase)
         r->flags |= BAD_PHASE;
     if (r->bank[1] - r->bank[0] > PSR_EDGE_MAX ||
-        stamp[2] - (r->bank[1] + PSR_GATE_AGE) > PSR_OPEN_SLACK ||
+        stamp[2] - (r->bank[1] + age) > PSR_OPEN_SLACK ||
         r->ri_stamp - r->bank[0] >= PSR_BANK_LIMIT ||
         r->ri_open != (PSR_REFRESH | RI_BANK) || r->ri_open != r->ri_close)
         r->flags |= BAD_DEVICE;
@@ -227,7 +244,7 @@ static void psr_visit(struct psr_packet *p, struct psr_row *r)
         r->data[3] != ~GUARD || r->fence[0] != GUARD || r->fence[1] != GUARD)
         r->flags |= BAD_DATA;
     if (r->timing.mismatch || r->timing.product_hi != PSR_HI || r->timing.product_lo != PSR_LO ||
-        r->timing.lo != PSR_LO || r->timing.hi != PSR_HI || r->timing.link != PSR_LINK ||
+        r->timing.lo != PSR_LO || r->timing.hi != PSR_HI || r->timing.link != link ||
         r->timing.returned != r->calls)
         r->flags |= BAD_RESULT;
 }
@@ -252,6 +269,38 @@ static void psr_grade(struct psr_packet *p)
     }
 }
 
+static void psr_begin(struct psr_packet *p, unsigned profile, bool settle_video)
+{
+    p->version = 1;
+    p->profile = profile;
+    p->elapsed = TICKS_READ();
+    p->runner = PSR_RUNNER;
+    p->caller = PSR_TARGET;
+    p->leaf = PSR_TARGET + PSR_LEAF_OFFSET;
+    p->output = PSR_DATA;
+
+    C0_WRITE_STATUS(C0_STATUS() & ~1u);
+    if (!accu_guard_rcp_origin(&p->origin))
+        p->flags |= BAD_PHASE;
+    if (settle_video && !accu_probe_quiet_ntsc_video())
+        p->flags |= BAD_DEVICE;
+    p->before = snl_state();
+    p->h_sync = vi[7];
+    p->leap = vi[8];
+    if (!quiet(p->before) || p->before.video || (p->before.ri & ~RI_BANK) != PSR_REFRESH ||
+        p->h_sync != REFRESH_NTSC_TOTAL || p->leap != 0x0c150c15 || vi[9] || vi[10] != 0x03ff0000)
+        p->flags |= BAD_DEVICE;
+}
+
+static void psr_finish(struct psr_packet *p)
+{
+    p->after = snl_state();
+    if (!quiet(p->after) || !psr_same_sp(p->before, p->after) || p->after.video ||
+        vi[7] != p->h_sync || vi[8] != p->leap || vi[9] || vi[10] != 0x03ff0000)
+        p->flags |= BAD_DEVICE;
+    p->elapsed = TICKS_READ() - p->elapsed;
+}
+
 static void psr_run(struct psr_packet *p, unsigned profile)
 {
     const bool compact = !profile;
@@ -264,29 +313,11 @@ static void psr_run(struct psr_packet *p, unsigned profile)
     accu_probe_clear_buffers(p, offsetof(struct psr_packet, rows) +
                             forms * lengths * PHASES * sizeof *p->rows);
     p->magic = PSR_MAGIC;
-    p->version = 1;
-    p->profile = profile;
     p->stride = sizeof *p->rows;
     p->expected = forms * lengths * PHASES;
-    p->elapsed = TICKS_READ();
-    p->runner = PSR_RUNNER;
-    p->caller = PSR_TARGET;
-    p->leaf = PSR_TARGET + PSR_LEAF_OFFSET;
-    p->output = PSR_DATA;
     psr_report = p;
     accu_after_cleanup(psr_capture);
-
-    C0_WRITE_STATUS(C0_STATUS() & ~1u);
-    if (!accu_guard_rcp_origin(&p->origin))
-        p->flags |= BAD_PHASE;
-    if (!compact && !accu_probe_quiet_ntsc_video())
-        p->flags |= BAD_DEVICE;
-    p->before = snl_state();
-    p->h_sync = vi[7];
-    p->leap = vi[8];
-    if (!quiet(p->before) || p->before.video || (p->before.ri & ~RI_BANK) != PSR_REFRESH ||
-        p->h_sync != REFRESH_NTSC_TOTAL || p->leap != 0x0c150c15 || vi[9] || vi[10] != 0x03ff0000)
-        p->flags |= BAD_DEVICE;
+    psr_begin(p, profile, !compact);
     if (!p->flags) {
         accu_install_code((void *)PSR_RUNNER, psr_runner, SCT_RUNNER_BYTES);
         for (unsigned i = 0; i < p->expected; ++i) {
@@ -299,13 +330,9 @@ static void psr_run(struct psr_packet *p, unsigned profile)
             r->form = form;
             r->calls = load ? psr_load_lengths[length] : prefix ? length + 1 : length ? 4 : 1;
             r->phase = k % PHASES;
-            psr_visit(p, r);
+            psr_visit(p, r, PSR_GATE_AGE, PSR_LINK);
         }
         psr_grade(p);
     }
-    p->after = snl_state();
-    if (!quiet(p->after) || !psr_same_sp(p->before, p->after) || p->after.video ||
-        vi[7] != p->h_sync || vi[8] != p->leap || vi[9] || vi[10] != 0x03ff0000)
-        p->flags |= BAD_DEVICE;
-    p->elapsed = TICKS_READ() - p->elapsed;
+    psr_finish(p);
 }
