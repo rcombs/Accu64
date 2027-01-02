@@ -169,7 +169,33 @@ static unsigned rvd_grade(struct rvd_record *r, bool reverse, unsigned delay, ui
 enum {
     RVF_LOAD_SLOT = 9, RVF_RELEASE = 259 * RVF_PERIOD, RVF_EARLY_LEAD = 24 * RVF_PERIOD,
     RVQ_FAST_LEAD = 8 * RVF_PERIOD,
+    /* The earliest admitted console Watch-to-close is 21978 clocks.
+       Leave one serial period for CPU-visible response phase. */
+    RVD_WATCH_RELEASE = 21978,
+    RVD_WATCH_PRIOR_PERIOD = RVD_WATCH_RELEASE - RVF_PERIOD,
 };
+
+static unsigned rvd_watch_recovery(const struct rvd_cut *ram, const uint32_t watch[3])
+{
+    const int open_half = rvw_half(ram->open);
+    if (open_half < 0)
+        return RIT_BAD_COUNT;
+
+    const int watch_half = rvw_half(watch);
+    const unsigned first_half = watch_half == 1, last_half = watch_half != 0;
+    const uint32_t issue = 2 * (ram->open[0] - watch[0]) + open_half + RVF_LOAD_SLOT;
+    const uint32_t latest_close = 2 * (ram->close[0] - watch[0]) + (rvw_half(ram->close) != 0);
+
+    /* Keep the same Watch half for the offer and return. An unresolved
+       close needs only one admissible half, so its latest half suffices
+       for the lower bound. The absolute restart checks run separately. */
+    for (unsigned half = first_half; half <= last_half; ++half) {
+        if (issue - half > RVD_WATCH_RELEASE - RVF_EARLY_LEAD ||
+            latest_close - half > RVD_WATCH_PRIOR_PERIOD)
+            return 0;
+    }
+    return RIT_BAD_COUNT;
+}
 
 static bool rvf_grid(const struct rvd_trace *train, uint32_t epoch, unsigned restart_phase)
 {
@@ -274,8 +300,10 @@ static void rvd_read_reset(struct rit_packet *p)
     const bool resource = rit_first_resource(p->profile);
     const struct rvq_plan plan = resource ? rvq_plan(p->profile) : (struct rvq_plan){0};
     const unsigned delay = first_read ? rvf_extra_count(p->profile) : 0;
+    const unsigned ram = resource && plan.target != RVD_PIF_DATA;
     p->failed |= rvd_grade(r, !resource && !first_read && (p->profile & RVW_REVERSE), delay,
                            p->watch_start, p->trap[0], p->ipl3_first, p->budget, resource ? &plan : NULL);
+    p->failed |= rvd_watch_recovery(&r->train[1].cut[ram], r->vector.reset.vector);
     if (first_read || resource) {
         const volatile uint32_t *const taps = (const void *)(RVD_EARLY + RVF_TAPS);
         for (unsigned i = 0; i < 3; ++i)

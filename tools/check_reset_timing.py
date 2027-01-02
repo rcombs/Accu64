@@ -26,6 +26,9 @@ SERIAL_PERIOD = 96
 FIRST_READ_RELEASE = 259 * SERIAL_PERIOD
 FIRST_READ_EARLY_LEAD = 24 * SERIAL_PERIOD
 FIRST_RESOURCE_FAST_LEAD = 8 * SERIAL_PERIOD
+RAM_WATCH_RELEASE = 21978
+RAM_WATCH_EARLY_ISSUE = RAM_WATCH_RELEASE - FIRST_READ_EARLY_LEAD
+RAM_WATCH_PRIOR_PERIOD = RAM_WATCH_RELEASE - SERIAL_PERIOD
 DIVIDER_READS = 7
 DIVIDER_TRACE = Struct(">48I")
 DIVIDER_MASKS = Struct(">2I")
@@ -325,7 +328,7 @@ def decode(raw):
         vector = decode_vector(raw)
         phase_payload["vector_residency"] = vector
         if profile in DIVIDER_CASES:
-            phase_payload["serial_divider"] = decode_divider(raw, vector)
+            phase_payload["serial_divider"] = decode_divider(raw, vector, profile)
         if profile in FIRST_READ_CASES:
             phase_payload["first_read"] = decode_first_read(raw, vector, phase_payload["serial_divider"], profile)
         if profile in FIRST_RESOURCE_CASES:
@@ -401,7 +404,7 @@ def divider_phase(count, half, origin):
     return (2 * elapsed(count, origin) + half) % 6
 
 
-def decode_divider(raw, vector):
+def decode_divider(raw, vector, profile):
     offset = PACKET.size + VECTOR_SIZE
     pre = divider_trace(DIVIDER_TRACE.unpack_from(raw, offset))
     early = divider_trace(DIVIDER_TRACE.unpack_from(raw, offset + DIVIDER_TRACE.size))
@@ -432,7 +435,10 @@ def decode_divider(raw, vector):
                                    vector_from_pre=(entry - pre_phase) % 6,
                                    vector_from_early=(entry - early_phase) % 6,
                                    restart_to_vector_phase=None if restart is None else (entry - restart) % 6))
-    return dict(epoch=origin, masks=masks, pre=pre, early=early, joint=phases)
+    resource = FIRST_RESOURCE_CASES.get(profile)
+    first_ram = int(resource is not None and resource[0] != 0xBFC007C0)
+    watch = divider_watch_ram(early["cuts"][first_ram], reset["vector"], first_ram)
+    return dict(epoch=origin, masks=masks, pre=pre, early=early, joint=phases, watch_ram=watch)
 
 
 def count_half(tap):
@@ -444,6 +450,21 @@ def clock_choices(taps, origin):
     half = count_half(taps)
     base = 2 * elapsed(taps[0], origin)
     return (base, base + 1) if half is None else (base + half,)
+
+
+def divider_watch_ram(cut, taps, index):
+    origin = taps[0]
+    candidates = []
+    if cut["issue_half"] is not None:
+        issue = 2 * elapsed(cut["open"][0], origin) + cut["issue_half"] + 9
+        for watch_half in clock_choices(taps, origin):
+            for close in clock_choices(cut["close"], origin):
+                ram_issue, ram_close = issue - watch_half, close - watch_half
+                early = ram_issue <= RAM_WATCH_EARLY_ISSUE
+                candidates.append(dict(watch_half=watch_half, issue=ram_issue, close=ram_close,
+                                       early=early, passes=not early or ram_close > RAM_WATCH_PRIOR_PERIOD))
+    return dict(cut_index=index, early_issue_max=RAM_WATCH_EARLY_ISSUE,
+                close_min=RAM_WATCH_PRIOR_PERIOD + 1, candidates=candidates)
 
 
 def divider_grids(divider, start=0):
@@ -1184,6 +1205,11 @@ def check_vector(packet):
 
 def check_divider(packet):
     divider = packet["serial_divider"]
+    candidates = divider["watch_ram"]["candidates"]
+    if not candidates:
+        raise ValueError("RIT1 first RAM read has no usable Watch-relative issue stamp")
+    if not any(c["passes"] for c in candidates):
+        raise ValueError("RIT1 first RAM read closes before the Watch-relative recovery bound")
     first_read = packet.get("first_read")
     resource = packet.get("first_resource")
     reverse = first_read is None and resource is None and packet["profile"] & 2
