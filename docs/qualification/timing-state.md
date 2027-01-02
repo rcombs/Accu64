@@ -3316,6 +3316,49 @@ retains the exact ROM, decoder, standalone raw packets, original SBE1
 hardware and a44/m44 background packets, and handoff revision
 `7c9f40f927ff9024f1d138554fbb35315a8879730b41917abf26dccb561da8fb`.
 
+## RVS1 steady progressive RI strobe and BANK timing
+
+The NTSC Expansion Pak console completed 6,288 expanded visits across
+both V_START settings, BANK directions and visit orders. Both windows
+use the same programmed central VI compare lines. Selecting BANK
+direction can move the target to the adjacent whole line. Each compare
+bracket is seven Count wide. A fixed runway places the first read two
+CPU clocks after its requested cut relative to the projected compare
+center. In the paired arm the second read follows by 67–72 CPU clocks.
+
+| Original console | Empty V_START | Passing V_START |
+| --- | ---: | ---: |
+| Visible target omissions | 53 | 67 |
+| RI issue on omitted targets, CPU clocks from projected compare | −9…+2 | +24…+45 |
+| Old BANK at +18…+24 CPU clocks | 0 of 112 | 114 of 114 |
+| Interior RAM dependent return, CPU clocks from projected compare | +110…+120 | +140…+165 |
+| RAM duration following an omitted target, CPU clocks | 35–36 | 35–36 |
+
+The passing window also has slow old-bit RI replies that retain the
+ordinary toggle. They occur at measured openings from −13 to +29
+CPU clocks. The passing window moves the observed suppression aperture,
+the ordinary BANK read cutoff and the independent RAM service window
+relative to the VI compare reference. RAM following an omission remains
+at its quiet cost. The source of the early long RI replies and the exact
+internal strobe relative to the raw horizontal signal remain unresolved.
+[Fixture and scope decoder](../refresh.md#bank-observation-under-steady-progressive-scanout)
+
+The compact test covers the BANK state at the separated cut, quiet
+flanks and the interior RAM return bands. All 72 visits passed in the
+cold mailbox run, reverse compact menu run and both Default menu runs
+around the legacy holdouts. Menu dispatch to completion took 150.415–
+162.354 ms, including the reverse compact run. Legacy RBP1 #1595
+parameters 0 and 1 and RBO1 #4007 parameter 2 passed. The executable ROM
+SHA-256 is `8127077d0222f89e5d63609917984c35671de996297cdb9f9a1b4a80ac0ec494`.
+
+Both pinned ares builds pass compact. Ares `db47aaec` also passes both
+passing-window directions on the scored ROM. Ares `bb3b5d82` reports
+13 and 12 failing visits. Its omissions at early cuts precede the
+original-console passing-window aperture. In seven of those visits the
+successor RAM demand still stalls. The supplied earlier RBP1 packet from
+that revision also shows two BANK changes separated by 32 Count in rows
+10 and 11 and a 434-Count first change in row 12.
+
 ## RVB1 BANK phase across VI blanking
 
 Two original NTSC cold boots passed all 14 visits in

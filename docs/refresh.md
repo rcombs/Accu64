@@ -1651,6 +1651,49 @@ python3 tools/check_ri_vi_blank.py raw.bin --json bank-vi.json
 
 [Original-console and emulator results](qualification/timing-state.md#rvb1-bank-phase-across-vi-blanking)
 
+### BANK observation under steady progressive scanout
+
+RVS1 (#4170) compares the same warmed RI read slot under two versions of
+the NTSC progressive raster. H_START stays closed and VI_ORIGIN stays at
+`0x601dc0`, in Expansion Pak RAM away from the RBP1 BANK test device.
+VI_CONTROL, H_SYNC 3093, V_SYNC 525 and equal LEAP are held throughout the
+comparison. The two arms set V_START to an empty window and to the RBP1
+passing window. Each crosses a field boundary before taking central
+measurements.
+
+Both windows use the same central VI compare line schedule. The sampler
+confirms the preceding VI_CURRENT value, brackets the masked Cause.IP2
+edge and projects four or five line periods to the target. The guarded
+DPC origin and adjacent Count reads identify the CPU/RCP issue phase
+and dependent reply. A fixed NOP runway steps the realized opening by
+one CPU clock. Three preceding and two following BANK brackets constrain
+the cadence. Distant early, late and midpoint reads establish the
+expected direction and the stable state of the target line.
+
+The first opcode slot contains a register sham, RI_REFRESH read or
+independent KSEG1 demand. The second slot can read RI_REFRESH one
+polling iteration later, or make the matched RAM demand after a sham
+or RI read. Both slots have their own issue, dependent reply and
+payload witnesses. An omitted BANK toggle requires a slow old-bit RI
+reply at the target aperture. The late read and midpoint must agree
+where both see the settled state. The next two toggles retain their
+original line ordinals. The RAM demand measures the memory service
+window independently of the RI reply.
+
+Default samples both windows and BANK directions, including quiet
+flanks and a central service-window demand. Parameter 1 reverses the
+compact visit order. Parameters 2–5 expand the empty window in both
+BANK directions and visit orders. Parameters 6–9 do the same for the
+passing window. The expanded scopes sweep −64 through +64 CPU clocks
+and keep the wider −128 and +144 controls.
+[VR4300 User’s Manual §6.3.3](https://hack64.net/docs/VR43XX.pdf#page=164)
+[RCP Video Interface registers](https://ultra64.ca/files/documentation/online-manuals/man/header/rcp.htm#L476)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 vertical-strobe.z64 4170 6
+python3 -B tools/check_ri_vertical_strobe.py mailbox.bin --rows
+```
+
 ### Isolated BANK observer
 
 ID 4007 (RBO1) uses the same running empty raster as RVB1. A
