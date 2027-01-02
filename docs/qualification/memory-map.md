@@ -1664,6 +1664,55 @@ holdouts passed warm. Compact dispatched in 217.456 and
 170.058 ms with the existing Default schedule. The sustained
 IMEM holdout passed 576 visits on its separate cold boot.
 
+### LSF1 immediate IMEM return followers
+
+#4148 keeps the PSR1 leaf and the two caller reload PCs fixed. It
+crosses the leaf's two stores, including the JR delay-slot store, with
+a register replacement at each store PC. The return path uses either
+both loads, either load alone, or register replacements. With its
+first load intact, the next slot uses an independent or dependent XOR,
+a load of a distinct word, or a checked store and its register control.
+The first load selects the last stored word or a separate word carrying
+a different value. See the [VR4300 User's Manual §4.6.5](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf)
+for the load-result dependency.
+
+| Return slots | Leaf register sham, CPU clocks per call | Leaf stores, CPU clocks per call |
+| --- | ---: | ---: |
+| Original pair | 894 | 912 |
+| Either original load alone | 867 | 885 |
+| Both register replacements | 840 | 858 |
+| First load and independent XOR | 867 | 885 |
+| First load and dependent XOR | 867 | 888 |
+| First load and independent LW | 894 | 912 |
+| First load and SW, or its slot sham | 876 / 867 | 894 / 885 |
+
+The two separately measured load increments sum to the original pair
+increment in both leaf arms. Relative to the independent XOR, the
+dependent XOR adds three clocks only when the leaf stores execute.
+The effect is the same at both first-load addresses. The independent
+LW and SW retain their respective 27- and nine-clock follower increments
+across both leaf arms. This resolves the interaction for the enclosed
+instruction sequence. It leaves the internal issue and grant edges open.
+
+Two independent reciprocal NTSC cold boots passed all 336 visits each.
+Cold and warm Default run the same 336 controls in forward order.
+The actual Count openings cover the six phases of the guarded DPC
+origin, with the upper RI BANK bracket 357–360 Count before the open.
+The final RI read is at most 2,263 Count after the lower bracket.
+#4008 /1e, /1f and Default matched the original controls on the same
+ROM. The original pair and register substitutions also match 24
+legacy visits in each full LSF1 order. The ROM checks the Count
+triplets, product and return values, distinct read words, store
+target, guard words and cleanup restoration.
+
+The production scorer replay rejects the reported three-clock
+pair shortfall at all 12 applicable visits and a lost dependent
+XOR penalty at all 24 per packet. It also rejects making the
+dependent penalty alias-only and inventing a shared stall for
+independent memory followers. Exact ROMs, packets, signed contrasts
+and complete verdict checks are in
+`Accu64Validation/runs/sp-return-lsu-followers-ba2751c2583c-scoped/`.
+
 ### PSR1 return-side reload controls
 
 Selectors `0x1e` and `0x1f` cross the original reload pair, two
