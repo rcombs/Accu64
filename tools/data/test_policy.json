@@ -1933,6 +1933,11 @@
     {"id": 4187, "name": "cpu.ip7.first-redirect-imem", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4188, "name": "cpu.ip7.first-redirect-dmem", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 4189, "name": "cpu.ip7.first-redirect-uncached-dram", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4190, "name": "cpu.exception.hot-syscall", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4191, "name": "cpu.exception.hot-break", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4192, "name": "cpu.exception.hot-reserved", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4193, "name": "cpu.exception.hot-trap", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
+    {"id": 4194, "name": "cpu.exception.hot-overflow", "flags": 16400, "on_demand": false, "expansion": false, "observation": false},
     {"id": 65535, "name": "vi.cpu-vi-ratio.late (ppb)", "flags": 131089, "on_demand": false, "expansion": false, "observation": true, "signed_observation": true}
   ]
 }

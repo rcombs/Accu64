@@ -2098,6 +2098,11 @@ ID | Test | Run | Registration
 4187 | cpu.ip7.first-redirect-imem | [`first_imem`](../src/cpu/uncached_timer_first_redirect.inc#L270) → [`first_run`](../src/cpu/uncached_timer_first_redirect.inc#L198) | [`uncached_timer_first_redirect.inc`](../src/cpu/uncached_timer_first_redirect.inc#L277)
 4188 | cpu.ip7.first-redirect-dmem | [`first_dmem`](../src/cpu/uncached_timer_first_redirect.inc#L271) → [`first_run`](../src/cpu/uncached_timer_first_redirect.inc#L198) | [`uncached_timer_first_redirect.inc`](../src/cpu/uncached_timer_first_redirect.inc#L279)
 4189 | cpu.ip7.first-redirect-uncached-dram | [`first_rdram`](../src/cpu/uncached_timer_first_redirect.inc#L272) → [`first_run`](../src/cpu/uncached_timer_first_redirect.inc#L198) | [`uncached_timer_first_redirect.inc`](../src/cpu/uncached_timer_first_redirect.inc#L281)
+4190 | cpu.exception.hot-syscall | [`sync_syscall`](../src/cpu/hot_sync_redirect.inc#L156) → [`sync_run`](../src/cpu/hot_sync_redirect.inc#L107) | [`hot_sync_redirect.inc`](../src/cpu/hot_sync_redirect.inc#L167)
+4191 | cpu.exception.hot-break | [`sync_breakpoint`](../src/cpu/hot_sync_redirect.inc#L157) → [`sync_run`](../src/cpu/hot_sync_redirect.inc#L107) | [`hot_sync_redirect.inc`](../src/cpu/hot_sync_redirect.inc#L169)
+4192 | cpu.exception.hot-reserved | [`sync_undefined`](../src/cpu/hot_sync_redirect.inc#L158) → [`sync_run`](../src/cpu/hot_sync_redirect.inc#L107) | [`hot_sync_redirect.inc`](../src/cpu/hot_sync_redirect.inc#L171)
+4193 | cpu.exception.hot-trap | [`sync_conditional`](../src/cpu/hot_sync_redirect.inc#L159) → [`sync_run`](../src/cpu/hot_sync_redirect.inc#L107) | [`hot_sync_redirect.inc`](../src/cpu/hot_sync_redirect.inc#L173)
+4194 | cpu.exception.hot-overflow | [`sync_integer_overflow`](../src/cpu/hot_sync_redirect.inc#L160) → [`sync_run`](../src/cpu/hot_sync_redirect.inc#L107) | [`hot_sync_redirect.inc`](../src/cpu/hot_sync_redirect.inc#L175)
 
 ## 65500–65599
 

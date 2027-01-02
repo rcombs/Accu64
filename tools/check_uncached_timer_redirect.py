@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode TRD1's timer redirect, saved frame and retirement markers."""
+"""Decode timer and hot synchronous redirect captures."""
 import argparse
 import json
 from pathlib import Path
@@ -13,6 +13,8 @@ else:
 HEADER = Struct(">4s23I")
 ROW = Struct(">37I")
 MASK = 0xffffffff
+SYNC_ARMS = ("straight-control", "branch-control", "first", "second", "slot",
+            "straight-marked", "branch-marked")
 
 
 def decode(raw):
@@ -21,19 +23,28 @@ def decode(raw):
         mailbox, raw = decode_mailbox(raw)
     (magic, version, ident, profile, count, expected, flags, origin, source, target,
      status, compare, restored_status, restored_compare, mi_before, mi_after, *sp) = HEADER.unpack_from(raw)
-    if ((magic, version) != (b"TRD1", 1) or ident not in range(4181, 4186) or profile not in (0, 1, 2)
+    sync = magic == b"HSR1" and ident in range(4190, 4195)
+    timer = magic == b"TRD1" and ident in range(4181, 4186)
+    if (not (sync or timer) or version != 1 or profile not in (0, 1, 2)
             or not 0 <= count <= expected or len(raw) != HEADER.size + count * ROW.size):
-        raise ValueError("Invalid TRD1 header or packet length")
+        raise ValueError("Invalid redirect header or packet length")
     if mailbox and (mailbox["id"], mailbox["parameter"]) != (ident, profile):
-        raise ValueError("Mailbox selection disagrees with TRD1")
+        raise ValueError("Mailbox selection disagrees with redirect capture")
     rows = []
-    for w in ROW.iter_unpack(raw[HEADER.size:]):
+    for i, w in enumerate(ROW.iter_unpack(raw[HEADER.size:])):
         rows.append(dict(phase=w[0], ticks=w[1], masked=w[2], flags=w[3], retired=w[4], entry_clocks=w[5],
                          exit_clocks=w[6], bank=w[7:9], ri=w[9:12], goal=w[12], compare=w[13], readback=w[14],
                          arm_cause=w[15], opening=w[16:19], entry=w[19:22], epc=w[22], cause=w[23],
                          bd=bool(w[23] & 0x80000000), status=w[24], retire=w[25:27], hit=w[27],
                          exit=w[28:31], final_work=w[31:33], final_status=w[33], final_cause=w[34],
                          ack_cause=w[35], done=w[36]))
+        if sync:
+            cell = expected - 1 - i if profile == 2 else i
+            arm, lead = divmod(cell // 6, 3 if profile else 1)
+            valid_arms = len(SYNC_ARMS) if ident == 4193 else 5
+            if expected != valid_arms * (18 if profile else 6) or cell % 6 != w[0]:
+                raise ValueError("Invalid synchronous redirect visit order")
+            rows[-1].update(arm=SYNC_ARMS[arm], lead=lead, retired_mask=rows[-1].pop("retired"))
     return dict(id=ident, profile=profile, count=count, expected=expected, flags=flags, origin=origin,
                 source=source, target=target, status=status, compare=compare, restored_status=restored_status,
                 restored_compare=restored_compare, mi=(mi_before, mi_after), sp_before=sp[:4], sp_after=sp[4:],
