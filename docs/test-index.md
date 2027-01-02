@@ -2071,6 +2071,9 @@ ID | Test | Run | Registration
 4159 | mi.version-scalar-lanes (CPU clocks) | [`mi_lanes`](../src/sp/scalar_register_lanes.c#L261) → [`run`](../src/sp/scalar_register_lanes.c#L178) | [`scalar_register_lanes.c`](../src/sp/scalar_register_lanes.c#L361)
 4160 | sp.status-scalar-lanes (CPU clocks) | [`sp_lanes`](../src/sp/scalar_register_lanes.c#L262) → [`run`](../src/sp/scalar_register_lanes.c#L178) | [`scalar_register_lanes.c`](../src/sp/scalar_register_lanes.c#L363)
 4161 | sp.semaphore-scalar-lanes | [`sem_lanes`](../src/sp/scalar_register_lanes.c#L318) | [`scalar_register_lanes.c`](../src/sp/scalar_register_lanes.c#L365)
+4162 | sp.store-width-return (CPU clocks) | [`store_only`](../src/sp/sp_store_width_turn.c#L278) → [`run`](../src/sp/sp_store_width_turn.c#L227) | [`sp_store_width_turn.c`](../src/sp/sp_store_width_turn.c#L300)
+4163 | sp.store-width-load-turn (CPU clocks) | [`store_load`](../src/sp/sp_store_width_turn.c#L283) → [`run`](../src/sp/sp_store_width_turn.c#L227) | [`sp_store_width_turn.c`](../src/sp/sp_store_width_turn.c#L302)
+4164 | sp.store-width-dependent-use (CPU clocks) | [`store_use`](../src/sp/sp_store_width_turn.c#L288) → [`run`](../src/sp/sp_store_width_turn.c#L227) | [`sp_store_width_turn.c`](../src/sp/sp_store_width_turn.c#L304)
 4166 | rcp.word-consumers (CPU clocks) | [`test`](../src/sp/sp_word_consumers.c#L190) | [`sp_word_consumers.c`](../src/sp/sp_word_consumers.c#L263)
 
 ## 65500–65599

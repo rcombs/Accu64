@@ -113,7 +113,7 @@ bool accu_probe_claim_rdp_ai_video(struct accu_result *result)
     return true;
 }
 
-void accu_probe_restore_sp_video(void)
+static void restore_sp_video(bool restore_dma_addresses)
 {
     sp[4] = SP_WSTATUS_SET_HALT;
     const uint32_t start = TICKS_READ();
@@ -121,11 +121,18 @@ void accu_probe_restore_sp_video(void)
     if (!(sp[5] | sp[6])) {
         for (unsigned i = 0; i < sizeof saved_sp_memory / sizeof *saved_sp_memory; ++i)
             sp_memory[i] = saved_sp_memory[i];
-        sp[0] = saved_mem_addr;
-        sp[1] = saved_dram_addr;
+        if (restore_dma_addresses) {
+            sp[0] = saved_mem_addr;
+            sp[1] = saved_dram_addr;
+        }
     }
     accu_overlap_sp_restore();
     accu_probe_restore_video();
+}
+
+void accu_probe_restore_sp_video(void)
+{
+    restore_sp_video(true);
 }
 
 bool accu_probe_claim_sp_video(struct accu_result *result)
@@ -141,14 +148,19 @@ bool accu_probe_claim_sp_video(struct accu_result *result)
     return true;
 }
 
-void accu_probe_restore_rdp_sp_video(void)
+static void restore_rdp_sp_video(bool restore_dma_addresses)
 {
     accu_rdp_restore();
-    accu_probe_restore_sp_video();
+    restore_sp_video(restore_dma_addresses);
     uint32_t mask = 0;
     for (unsigned i = 0; i < 6; ++i)
         mask |= (saved_mi_mask & (1u << i) ? 2u : 1u) << (2 * i);
     *mi_mask = mask;
+}
+
+void accu_probe_restore_rdp_sp_video(void)
+{
+    restore_rdp_sp_video(true);
 }
 
 bool accu_probe_claim_rdp_sp_video(struct accu_result *result)
@@ -157,6 +169,21 @@ bool accu_probe_claim_rdp_sp_video(struct accu_result *result)
     if (!accu_probe_claim_rdp_video(result) || !accu_probe_claim_sp_video(result))
         return false;
     accu_on_cleanup(accu_probe_restore_rdp_sp_video);
+    return true;
+}
+
+static void restore_rdp_sp_ram_video(void)
+{
+    /* Address readback reports the completed cursor. Writing it back
+       would change the pending address of a probe that only used RAM. */
+    restore_rdp_sp_video(false);
+}
+
+bool accu_probe_claim_rdp_sp_ram_video(struct accu_result *result)
+{
+    if (!accu_probe_claim_rdp_sp_video(result))
+        return false;
+    accu_on_cleanup(restore_rdp_sp_ram_video);
     return true;
 }
 

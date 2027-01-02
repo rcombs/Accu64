@@ -14,6 +14,8 @@
 
 #define SRC_DYNAMIC_SINK   -8
 #define SRC_DYNAMIC_SOURCE -4
+#define SWT_DYNAMIC_VALUE  -16
+#define SWT_BODY_BYTES     0xa0
 
 #define SRC_ORIGIN      0
 #define SRC_OPEN        4

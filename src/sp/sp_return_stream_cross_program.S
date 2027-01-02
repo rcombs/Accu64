@@ -9,7 +9,7 @@
     .globl src_runner,src_runner_end,src_body,src_body_end
     .globl src_store_sham,src_load_sham,src_fallthrough
 
-    .macro return_sampler name,dynamic=0
+    .macro return_sampler name,dynamic=0,wide=0,body_bytes=SRC_BODY_BYTES
 \name:
     /* a0 trace, a1 departing PC, a2 arriving PC, a3 desired phase.
        The launch lives in the header of the copied cached image. */
@@ -32,12 +32,15 @@
     lw      $a0,SRC_DYNAMIC_SINK($s0)
     lw      $a1,SRC_DYNAMIC_SOURCE($s0)
     .endif
+    .if \wide
+    ld      $a2,SWT_DYNAMIC_VALUE($s0)
+    .endif
     bal     1f
      nop
 1:  addiu   $t0,$ra,\name-1b
     addiu   $s5,$t0,.Lclose\@-\name
     addiu   $s2,$t0,.Lrunway\@-\name+20
-    addiu   $t1,$t0,SRC_RUN_BYTES+SRC_BODY_BYTES
+    addiu   $t1,$t0,SRC_RUN_BYTES+\body_bytes
 2:  cache   0x14,0($t0)
     addiu   $t0,$t0,32
     bne     $t0,$t1,2b
@@ -73,7 +76,12 @@
     li      $a0,SRC_SINK
     li      $a1,SRC_SOURCE
     .endif
+    .if \wide
+    move    $t2,$a2
+    nop
+    .else
     li      $t2,SRC_STORE_WORD
+    .endif
     li      $t4,SRC_WORD
     li      $t5,SRC_KEY
     move    $t7,$zero
@@ -181,3 +189,13 @@ src_gap_slot:
 
     .balign 32
     return_sampler srb_runner,1
+
+    .globl swt_runner,swt_runner_end,swt_stores
+swt_stores:
+    sb      $t2,0($a0)
+    sh      $t2,0($a0)
+    sw      $t2,0($a0)
+    sd      $t2,0($a0)
+
+    .balign 32
+    return_sampler swt_runner,1,1,SWT_BODY_BYTES
