@@ -18,6 +18,11 @@ DIVIDER_CASES = range(0xDC, 0xEB)
 WARM_DMA_CASES = {0xEB: 0, 0xEC: 6144, 0xED: 12288}
 WARM_DMA_TRACE = Struct(">53I")
 WARM_DMA_TIMEOUT = 524288
+WARM_DMA_GATE = (236 * 96, 240 * 96)
+WARM_DMA_WATCH = (2884 - 96, 2886 + 96)
+WARM_DMA_SETTLED = (134 * 96, 146 * 96)
+WARM_DMA_RAM = (18 * 96, 25 * 96)
+WARM_DMA_MARGIN = 4 * 96
 FIRST_READ_CASES = range(0xE0, 0xE6)
 FIRST_RESOURCE_CASES = {
     0xE6: (0xBFC007C0, 0), 0xE7: (0xBFC007BC, 0), 0xE8: (0xA4300004, 0),
@@ -572,6 +577,49 @@ def warm_dma_apertures(trace, origin):
                 next_ram_close=clock_choices(trace["ram_close"], origin))
 
 
+def interval_intersection(a, b):
+    return (max(a[0], b[0]), min(a[1], b[1]))
+
+
+def interval_difference(a, b):
+    return (a[0] - b[-1], a[-1] - b[0])
+
+
+def warm_dma_timing(report, vector):
+    pre = report["settled"]
+    early = report["early"]
+    settled = {kind: interval_intersection(interval_difference(pre[kind], pre["offer_window"]), WARM_DMA_SETTLED)
+               for kind in ("irq", "busy_clear")}
+    pre_ram = interval_intersection(interval_difference(pre["next_ram_close"], pre["next_ram_issue"]), WARM_DMA_RAM)
+    raw_ram = interval_difference(report["warm"]["next_ram_close"], report["warm"]["next_ram_issue"])
+    ram = interval_intersection(raw_ram, WARM_DMA_RAM)
+    ram_passes = (pre_ram[0] <= pre_ram[1] and ram[0] <= ram[1]
+                  and ram[0] <= pre_ram[1] + WARM_DMA_MARGIN and ram[1] >= pre_ram[0] - WARM_DMA_MARGIN)
+
+    issue_origin = vector["reset"]["issue"][2]
+    restart = divider_restart(vector, issue_origin)
+    clean = restart is not None
+    origin = issue_origin if clean else vector["reset"]["vector"][0]
+    offsets = [restart] if clean else clock_choices(vector["reset"]["vector"], origin)
+    apertures = warm_dma_apertures(early, origin)
+    implied = {kind: interval_difference(apertures[kind], (service[0] - WARM_DMA_MARGIN, service[1] + WARM_DMA_MARGIN))
+               for kind, service in settled.items()}
+    shared = interval_intersection(implied["irq"], implied["busy_clear"])
+    offers = apertures["offer_window"]
+    candidates = []
+    for offset in offsets:
+        gate = (offset + WARM_DMA_GATE[0] - (0 if clean else WARM_DMA_WATCH[1]),
+                offset + WARM_DMA_GATE[1] - (0 if clean else WARM_DMA_WATCH[0]))
+        eligible = (max(offers[0], gate[0]), max(offers[1], gate[1]))
+        common = interval_intersection(eligible, shared)
+        candidates.append(dict(anchor_offset=offset, eligible=eligible, common=common, passes=common[0] <= common[1]))
+    return dict(anchor="restart" if clean else "watch", settled_service=settled, ram_service=raw_ram,
+                ram_passes=ram_passes, implied_start=implied, candidates=candidates,
+                ram_close_residues=None if not clean else sorted({(t - restart) % SERIAL_PERIOD
+                                                                  for t in apertures["next_ram_close"]}),
+                passes=all(lo <= hi for lo, hi in settled.values()) and ram_passes and any(c["passes"] for c in candidates))
+
+
 def decode_warm_dma(raw, vector):
     offset = PACKET.size + VECTOR_SIZE
     pre = warm_dma_trace(raw, offset)
@@ -592,6 +640,8 @@ def decode_warm_dma(raw, vector):
         if restart is not None:
             absolute = warm_dma_apertures(early, origin)
             report["from_restart"] = {key: [clock - restart for clock in clocks] for key, clocks in absolute.items()}
+        if "settled" in report:
+            report["timing_grade"] = warm_dma_timing(report, vector)
     return report
 
 
@@ -1383,6 +1433,8 @@ def check_warm_dma(packet):
             or elapsed(report["early"]["pre"]["before"], packet["vector_residency"]["reset"]["vector"][0]) >= packet["budget"]
             or elapsed(packet["ipl3"]["first"], report["early"]["ram_close"][2]) >= packet["budget"]):
         raise ValueError("RIT1 warm RD64B leaves the original reset Count epoch")
+    if not report["timing_grade"]["passes"]:
+        raise ValueError("RIT1 warm RD64B cannot fit the settled service and warm release window")
 
 
 def check_entry(packet):
