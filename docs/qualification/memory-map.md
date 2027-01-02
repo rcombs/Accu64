@@ -1790,6 +1790,53 @@ independent memory followers. Exact ROMs, packets, signed contrasts
 and complete verdict checks are in
 `Accu64Validation/runs/sp-return-lsu-followers-ba2751c2583c-scoped/`.
 
+### SRC1 IMEM store and return instruction sources
+
+#4154 and #4155 cross the instruction sources of one JR delay-slot SW
+and the first target LW. The load reads a distinct IMEM word. Every row
+also measures the register shams and immediate and delayed dependent
+use. The SW × LW column subtracts the register-only baseline in each
+store arm, then subtracts the two load increments. The SW × use column
+subtracts delayed use from immediate use in each arm, then subtracts
+the resulting sham increment from the store increment.
+
+| Departing instructions | Target instructions | SW × LW, CPU clocks by phase modulo three | SW × use, CPU clocks |
+| --- | --- | ---: | ---: |
+| Cached RDRAM | Cached RDRAM | +10, +11, +9 | 0 |
+| Cached RDRAM | IMEM | 0, 0, 0 | +3 |
+| IMEM | Cached RDRAM | +10, +10, +10 | 0 |
+| IMEM | IMEM | 0, 0, 0 | +3 |
+| Cached RDRAM | Uncached RDRAM | +3, +3, +3 | 0 |
+| IMEM | Uncached RDRAM | +3, +3, +3 | 0 |
+
+The immediate-use increment is one clock in both cached-target arms,
+zero in both uncached-RDRAM target arms, and zero before a register
+sham versus three after SW for IMEM targets. Both homogeneous
+fall-through controls match the corresponding JR contrast and
+absolute clocks. For this fixture the three-clock dependency
+interaction follows the arriving IMEM instructions even when
+the preceding SW is supplied from RDRAM. The public timings leave
+the internal port grants and load-ready edge unresolved.
+
+Both reciprocal cold orders pass 288 visits per row at all six
+guarded DPC phases. The Count triplets preserve half-Count resolution.
+The upper rising BANK bracket precedes the opening by 230–234 Count
+ticks. The final RI read confirms the same BANK and refresh
+configuration within 413 Count ticks of the lower bracket. The ROM checks both distinct data
+words, the three guard words, the load and ALU results, the return
+marker, SP status and restoration. Both Default rows include the
+four crossed routes with 144 visits each. Cold menu dispatch takes
+109.053 ms for #4154 and 109.261 ms for #4155. Both pass before and
+after #4148 Default, #4149/3, #4150 Default and #4008/0x10 in one
+warm session. Those four holdouts also pass.
+
+The production scorer replay rejects a missing target slot in 192
+scope checks and 96 Default checks per packet for #4154. It rejects a
+missing consumer slot in 96 scope and 48 Default checks per packet
+for #4155. The replay also checks removed and invented interactions
+and verifies that changes confined to the other contrast preserve
+each row's independent verdict.
+
 ### PSR1 return-side reload controls
 
 Selectors `0x1e` and `0x1f` cross the original reload pair, two

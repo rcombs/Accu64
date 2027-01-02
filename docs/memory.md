@@ -7668,6 +7668,37 @@ python3 -B tools/scope_mailbox.py select accu64.z64 rsl1.z64 2859 1
 python3 -B tools/check_pi_resident_store_read.py mailbox.bin --check --json phases.json
 ```
 
+### SRC1 IMEM store and return instruction sources
+
+**#4154** and **#4155** run a JR with an IMEM word store or a
+register replacement in its delay slot. The target starts with a load
+from a different guarded IMEM word or a register replacement. An
+independent OR can run before or after the dependent XOR. The departing
+and arriving blocks run from warmed RDRAM or IMEM, with the same
+instructions and line offsets in all four pairs. JR is at line +0x18,
+the delay slot at +0x1c, and the target begins on a nonconsecutive line.
+Both targets return to the same warmed Count sampler.
+
+The sampler gates each launch to one of six phases of the guarded DPC
+origin after a rising RI BANK bracket. The RSP is halted and refresh
+stays enabled. The checks cover the store and source words, the nearby
+guards, both ALU results, return marker, and IMEM restoration. Each
+comparison uses a common BANK-age bracket.
+
+#4154 grades the exact register and delayed-use load timings and the
+signed store effect on the load increment. #4155 grades the exact
+immediate-use increment for each store treatment and the signed
+difference between them. Default runs the four crossed instruction
+sources. Parameters 1 and 2 add the cached and IMEM departures to an
+uncached RDRAM target and both homogeneous fall-through controls.
+They run the same cases in opposite orders.
+[Console qualification](qualification/memory-map.md#src1-imem-store-and-return-instruction-sources)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 src1.z64 4154 1
+python3 -B tools/check_sp_return_stream_cross.py mailbox.bin --check --json phases.json
+```
+
 ## Single dirty read victim during VI scanout
 
 [Test 4001](test-index.md) compares a cached word load replacing a
