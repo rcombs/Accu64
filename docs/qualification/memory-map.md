@@ -1918,6 +1918,63 @@ fetch, store and load banks in 48 cases. Pinned ares and
 Mupen64Plus runs reproduce an extra two-clock interaction
 on each of the six cached-target phases at zero gap.
 
+### SWT1 store width through a cached return
+
+Both original-console orders give identical absolute timing
+tuples for SB, SH, SW and aligned SD at every measured opening.
+The register sham takes `155 + 30 × gap − phase % 3` CPU
+clocks, where the gap is the number of independent OR slots at
+the IMEM target. The store-only excess is nine clocks for an
+IMEM destination and three for DMEM, through gaps zero to five.
+SD gives the same public delay as SW even on the register-only
+return path.
+
+| Store bank | Independent slots before LW | Store × LW, CPU clocks | Store × use, CPU clocks |
+| --- | --- | ---: | ---: |
+| IMEM | 0 | 0 | +3 |
+| DMEM | 0 | +3 | 0 |
+| IMEM | 1 | 0 | 0 |
+| DMEM | 1 | 0 | +3 |
+| Either | 2–5 | 0 | 0 |
+
+Every width follows this same curve. The delayed-use LW adds
+27 clocks except for the extra three after a DMEM store at
+gap zero. The immediate-use increment follows the entries in
+the last column. In both banks, offset-2 SB writes `32876b00`
+and offset-2 SH and SW write `7432876b` to the addressed word.
+SD writes its upper word `6d96a13c`. The adjacent word
+`596babde` survives all widths.
+
+#4162 grades the absolute register-only timings and signed
+store cost. #4163 grades both load increments and their
+signed interaction. #4164 grades both immediate-use increments
+and their signed interaction. All three check both banks'
+backing words, the instruction image, return data, SP status
+and restoration. The shared RAM and video cleanup preserves
+the staged SP DMA addresses. Each gap and phase requires intersecting
+RI BANK-age brackets across store widths, banks and shams. The
+upper rising edge bracket precedes the opening by 230–234 Count
+ticks, and the last RI read follows the lower bracket within 452
+Count ticks in the reciprocal scope.
+Both reciprocal modes run 576 visits per scoped selection.
+Default uses the same 576 visits for gaps zero and one. Cold menu
+dispatch takes 182.526, 180.927 and 185.221 ms for the three rows.
+Warm Default passes before and after #4155/2, #4156 Default,
+#4157 Default and #1262. The three timing holdouts match their
+earlier console packets.
+Both pinned native replays of #4164 reject SD at IMEM gap zero
+and DMEM gap one in all six phases, with valid data.
+
+The independent idle SP_MEM_ADDR scout compares SB at four
+lanes, SH at two lanes and SW against a register sham, with
+MI_VERSION as a peer. The store paths have identical timing
+across the tested lanes and widths. The sampled and settled
+SP_MEM_ADDR reads stay zero, including after the setup word
+write of `0x118`. This invalidates the scout's initial readback
+expectation. Without a recoverable incoming pending address,
+the visible readback cannot certify its restoration. The
+descriptor captures remain observations.
+
 ### PSR1 return-side reload controls
 
 Selectors `0x1e` and `0x1f` cross the original reload pair, two

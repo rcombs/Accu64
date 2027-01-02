@@ -4614,6 +4614,37 @@ python3 -B tools/scope_mailbox.py select accu64.z64 srb1.z64 4156 1
 python3 -B tools/check_sp_local_return_bank.py mailbox.bin --check
 ```
 
+#### SP store width through a cached return
+
+SWT1 (#4162–#4164) keeps a warmed RDRAM JR and an IMEM target.
+The predecessor delay slot runs SB, SH, SW, aligned SD or a register sham. SB and SH
+use offset 2 of the aligned destination word. The destination can
+be in IMEM or DMEM, with two identical seeded words and guards
+in each bank. The independent LW reads a distinct, fixed IMEM word.
+
+The target starts with zero through five independent OR slots,
+then the LW or its register substitute. Swapping the following OR
+and XOR supplies the immediate and delayed dependent uses. The
+three rows check the store-only duration, the predecessor's effect
+on the LW increment, and its effect on the immediate-use
+increment. The ROM also checks the complete affected words and
+guards, including the second word at the SD destination.
+[VR4300 User's Manual §§4.6.5, 4.9 and 12.6.3](https://hack64.net/docs/VR43XX.pdf#page=309)
+
+Default and parameters 1 and 2 measure gaps zero and one.
+Parameters 3 and 4 measure gaps two and three. Parameters 5
+and 6 measure gaps four and five. The even parameters reverse
+their entire visit order. All scopes check six DPC-relative
+opening phases and match rising RI BANK brackets. Refresh
+stays enabled and the SP remains halted.
+
+[Console qualification](qualification/memory-map.md#swt1-store-width-through-a-cached-return)
+
+```sh
+python3 -B tools/scope_mailbox.py select accu64.z64 swt1.z64 4162 1
+python3 -B tools/check_sp_store_width_turn.py mailbox.bin --check
+```
+
 #### Single store and load at short separation
 
 SMT1 version 3 keeps the halted IMEM image at `0xa4001800` and the
