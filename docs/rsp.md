@@ -697,6 +697,88 @@ trace retains each intermediate pair and wait count.
 
 [Console qualification](qualification/rsp-dma.md#rsp-side-512-byte-dma-visibility)
 
+### CPU access during RSP local-memory traffic
+
+Does an unrelated CPU address replace an RSP load, suppress a store
+or redirect DMA, as suggested by the
+[N64brew single-port warning](https://n64brew.dev/wiki/Reality_Signal_Processor/Interface#DMEM_and_IMEM)?
+Rows 2920–2926 test uncached, aligned CPU LW and SW. On the original
+console the disjoint tags stayed separate. Matching addresses expose
+the order in which the operations take effect. The results cover these
+streams and transfer sizes. They cannot distinguish internal stalls
+from arbitration, or establish what happens for every access width.
+
+The [CPU worker](../src/sp/sp_collision_worker.S) warms its copied
+image, loads the arguments, issues the launch store, executes 72 NOPs
+and then the selected loop delay. A dependent access follows the first
+tap. The worker takes a second tap and an independent STATUS sample,
+then polls STATUS for HALT with DMA idle. No stack, sample buffer,
+RDRAM or RI references intervene. The fixture stops VI after an empty
+field. It saves both memory banks and, for resident programs, all
+nonzero scalar registers.
+
+#### Resident programs
+
+Each delay group has eight visits. In order, CPU LW/SW pairs target
+another word in the active bank at `0x900`, the other bank at `0x900`,
+the second word of the first doubleword at `0x904`, and the matching
+address. STATUS must show the RSP running on both sides. The program
+must reach BREAK with the expected continuation PC. A live SP_PC
+sample can depend on prior DMA, as in [SPC1](#cpu-sp_pc-reads-while-running-and-at-break).
+
+* **2920** issues 31 consecutive scalar loads of DMEM `0x200`, each
+  into a separate register. Only then does the RSP store the replies.
+  A disjoint LW must return `24211000` on the CPU and `24210080` on
+  every RSP load. A matching CPU SW must split the replies into an
+  old prefix and a new suffix of `24210800`, both nonempty. Delays
+  of 0, 3, 6 and 9 loop iterations must move the split later each
+  time. The exact slot is diagnostic.
+* **2921** issues 192 consecutive stores of `5a37` starting at DMEM
+  `0x400`. Each destination starts with a distinct value so that a
+  later store cannot hide a dropped one. At slot 55, CPU reads see
+  the initial word for delays 0 and 17, and the RSP value for delays
+  34 and 51. A CPU write to that slot survives only in the latter pair.
+* **2922** executes 192 consecutive ADDIU increments. CPU accesses
+  to the unrelated IMEM word must leave the sum at 192. The matching
+  SW replaces increment 55 with an addition of 2048. The early pair
+  yields 2239, the late pair 192, and both leave the patch in IMEM.
+
+#### Halted RSP with DMA active
+
+| Bank | RDRAM to SP | SP to RDRAM |
+|---|---|---|
+| DMEM | 2923 | 2924 |
+| IMEM | 2925 | 2926 |
+
+Each transfer covers local bytes `0x200–0x5ff`. Each group visits
+`0x900`, its opposite-bank counterpart and `0x580` in the DMA range
+with LW then SW. The second group adds four delay iterations and
+addresses the other word of each doubleword. DMA_BUSY must be set
+before every access, including the opposite-bank controls.
+
+After LW, DMA_BUSY is clear. The load from an incoming destination
+returns the transferred word. After SW, DMA_BUSY remains set and
+STATUS shows IO_FULL even after SYNC. The CPU word wins in local
+memory, while the outgoing transfer copies the original word.
+The guest checks both terminal cursors, both LEN aliases, settled
+STATUS, the entire DMA bank, the probed word, the RDRAM payload and
+eight RDRAM guard words on each side. An emulator that completes DMA
+instantly can get the bytes right and still fail the first tap.
+
+#### Inspecting a collision
+
+Use [WCK1](sp-ibist.md) with the row's RAW capture, for example
+`python3 tools/decode_word_checks.py capture.bin --id 2920 --arm 7`.
+Fields 0–4 give the two taps, STATUS, CPU data and completion STATUS.
+The taps read STATUS for a resident program and DMA_BUSY for DMA.
+CPU store data is diagnostic. Local readback checks the actual write.
+For resident programs fields 5–11 cover the final PC, tags, guards
+and patch. Fields 12–13 record the split check and prefix length.
+Outputs begin at field 32. For DMA, fields 5–10 cover the cursors,
+CPU word, lengths and settled status. Local word zero starts at
+field 32 and the first RDRAM payload word at field 1132.
+
+
 ### CPU DMEM read during queued RSP DMA
 
 ID 1040 compares an RSP-issued 2,048-byte incoming DMEM

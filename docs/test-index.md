@@ -1901,6 +1901,13 @@ ID | Test | Run | Registration
 2915 | rdp.edge.aa-wrap | [`wrap_edges`](../src/rdp/rdp_edge_cases.c#L110) → [`run_edges`](../src/rdp/rdp_edge_cases.c#L65) | [`rdp_edge_cases.c`](../src/rdp/rdp_edge_cases.c#L121)
 2917 | cpu.watch.write-masks | [`watch_masks`](../src/cpu/watch_masks.c#L13) | [`watch_masks.c`](../src/cpu/watch_masks.c#L43)
 2918 | vi.test-addr.write-mask | [`address_mask`](../src/vi/vi_port_mask.c#L16) | [`vi_port_mask.c`](../src/vi/vi_port_mask.c#L45)
+2920 | sp.collision.rsp-load | [`loads`](../src/sp/sp_collision.c#L235) → [`resident`](../src/sp/sp_collision.c#L139) | [`sp_collision.c`](../src/sp/sp_collision.c#L307)
+2921 | sp.collision.rsp-store | [`stores`](../src/sp/sp_collision.c#L236) → [`resident`](../src/sp/sp_collision.c#L139) | [`sp_collision.c`](../src/sp/sp_collision.c#L307)
+2922 | sp.collision.rsp-fetch | [`fetches`](../src/sp/sp_collision.c#L237) → [`resident`](../src/sp/sp_collision.c#L139) | [`sp_collision.c`](../src/sp/sp_collision.c#L308)
+2923 | sp.collision.dma-into-dmem | [`into_dmem`](../src/sp/sp_collision.c#L299) → [`transfer`](../src/sp/sp_collision.c#L241) | [`sp_collision.c`](../src/sp/sp_collision.c#L308)
+2924 | sp.collision.dma-from-dmem | [`from_dmem`](../src/sp/sp_collision.c#L300) → [`transfer`](../src/sp/sp_collision.c#L241) | [`sp_collision.c`](../src/sp/sp_collision.c#L309)
+2925 | sp.collision.dma-into-imem | [`into_imem`](../src/sp/sp_collision.c#L301) → [`transfer`](../src/sp/sp_collision.c#L241) | [`sp_collision.c`](../src/sp/sp_collision.c#L309)
+2926 | sp.collision.dma-from-imem | [`from_imem`](../src/sp/sp_collision.c#L302) → [`transfer`](../src/sp/sp_collision.c#L241) | [`sp_collision.c`](../src/sp/sp_collision.c#L310)
 
 ## 4000–4099
 
