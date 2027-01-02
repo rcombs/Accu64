@@ -13,6 +13,10 @@ try:
 except ImportError:
     from scope_mailbox import decode as decode_mailbox
 
+VECTOR_CASES = range(0xD8, 0xDC)
+VECTOR_HIT = Struct(">18I")
+VECTOR_STATE = Struct(">15I")
+VECTOR_SIZE = 3 * VECTOR_HIT.size + VECTOR_STATE.size
 PACKET = Struct(">4s49I")
 CALL = Struct(">10I")
 SI = Struct(">8I")
@@ -155,6 +159,7 @@ def decode(raw):
      watch_vector, watch_restored, *tail) = PACKET.unpack_from(raw)
     call = profile in (5, 6)
     staged_si = profile in (16, 17)
+    vector_case = profile in VECTOR_CASES
     progress = profile in PROGRESS
     reply_case = REPLY_CASES.get(profile)
     reply_relay = reply_case is not None and reply_case[1] == 4
@@ -170,13 +175,13 @@ def decode(raw):
     bank_age = BANK_CASES.get(profile)
     bank_ordinals = bool(bank_age and version >= 3)
     bank_train = profile in BANK_TRAIN_CASES
-    early_watch = (profile in (4, 5, 6) or progress or reply_case or phase_case or pair_case or
+    early_watch = (vector_case or profile in (4, 5, 6) or progress or reply_case or phase_case or pair_case or
                    entry_case or retrap_case or cadence_case or long_case or split_case or tail_grid or timer_case)
     if (magic != b"RIT1" or version not in (1, 2, 3, 4) or (version == 3 and not bank_ordinals)
             or (version == 4) != bank_train
             or not (profile in range(1, 7) or early_watch)
             or stage >= len(STAGES)
-            or len(raw) != PACKET.size + (CALL.size if call else SI.size if staged_si else
+            or len(raw) != PACKET.size + (VECTOR_SIZE if vector_case else CALL.size if call else SI.size if staged_si else
                                           REPLY.size + REPLY_RELAY_HIT.size * reply_relay if reply_case else
                                           PHASE.size if phase_case or pair_case else ENTRY.size if entry_case else
                                           RETRAP_SIZE if retrap_case else
@@ -297,6 +302,8 @@ def decode(raw):
             phase_payload["bank_anchor"] = anchor
             if bank_train:
                 decode_bank_trains(raw, split, anchor, failed)
+    if vector_case:
+        phase_payload["vector_residency"] = decode_vector(raw)
     return dict(version=version, profile=profile, reset=reset, stage=STAGES[stage], failed=failed, flags=flags,
                 sp=sp, busy=busy, vi=vi, ri=ri, status=status, error_epc=error_epc,
                 watch_lo=watch_lo, watch_hi=watch_hi, poll_pc=[poll_start, poll_end],
@@ -333,6 +340,20 @@ def decode(raw):
                 result=mailbox["result"] if mailbox else None, **phase_payload,
                 **({"entry": decode_entry(raw, trap["first_count"])} if entry_case else {}),
                 **({"retrap": decode_retrap(raw, trap["first_count"], first)} if retrap_case else {}))
+
+
+def decode_vector(raw):
+    hits = []
+    for i in range(3):
+        w = VECTOR_HIT.unpack_from(raw, PACKET.size + i * VECTOR_HIT.size)
+        hits.append(dict(vector=w[:3], issue=w[3:6], committed=w[6], error_epc=w[7],
+                         before=w[8:10], after=w[10:12], returned=w[12], saved_tag=w[13:15],
+                         cause=w[15], epc=w[16], status=w[17],
+                         issue_half=count_half(w[3:6]), vector_half=count_half(w[:3])))
+    w = VECTOR_STATE.unpack_from(raw, PACKET.size + 3 * VECTOR_HIT.size)
+    return dict(reset=hits[0], local=hits[1:], sample=w[0], clean=[w[1], w[2]], update=w[3],
+                store=w[4], wait_return=w[5], local_access=w[6], region=w[7], slots=w[8],
+                reset_cycles=w[9:11], local_cycles=[w[11:13], w[13:15]])
 
 
 def count_half(tap):
@@ -913,6 +934,8 @@ def check(packet, nonce):
                 or trap["cause"] & 0x7c != 0x5c or trap["status"] & 0x00400006 != 2
                 or trap["epc"] != epc or watch["branch_delay"] != delay):
             raise ValueError("RIT1 early Watch failed a guard")
+        if profile in VECTOR_CASES:
+            check_vector(packet)
         if profile in ENTRY_CASES:
             check_entry(packet)
         if profile in RETRAP_CASES:
@@ -946,6 +969,61 @@ def check(packet, nonce):
                     or call["result_words"] != expected or call["guards"] != [0x416c12ab, 0xdfc32750]
                     or not open_age < close_age < watch["to_first_ipl3"]):
                 raise ValueError("RIT1 timed call failed a guard")
+
+
+def check_vector(packet):
+    r = packet["vector_residency"]
+    reset = r["reset"]
+
+    def tag(value, address):
+        return value & 0xc0 == 0x80 and value & 0x0fffff00 == (address >> 4) & 0x0fffff00
+
+    def setup(hit, hot):
+        first, guard = hit["before"]
+        return tag(guard, 0x41c0) and (tag(first, 0x180) if hot else not first & 0xc0)
+
+    def interval(hit, slots):
+        issue, vector = hit["issue_half"], hit["vector_half"]
+        if issue is None:
+            raise ValueError("RIT1 vector witness has no issue half")
+        delta = 2 * elapsed(hit["vector"][0], hit["issue"][2]) - issue - slots
+        if not 0 < delta < 2 * packet["budget"]:
+            raise ValueError("RIT1 vector witness has inconsistent Count age")
+        return delta + (vector == 1), delta + (vector != 0)
+
+    first, end = r["clean"]
+    pcs = [r["sample"], first, end, r["update"], r["store"], r["wait_return"], r["local_access"]]
+    if (any(pc & 3 for pc in pcs) or pcs != sorted(set(pcs))
+            or not packet["poll_pc"][0] <= pcs[0] < pcs[-1] < packet["poll_pc"][1]):
+        raise ValueError("RIT1 vector wait region changed")
+    for hot, hit in enumerate(r["local"]):
+        if (not setup(hit, hot) or not tag(hit["after"][0], 0x180)
+                or not tag(hit["after"][1], 0x41c0) or hit["epc"] != r["local_access"]
+                or hit["cause"] & 0x8000007c != 0x5c or hit["status"] & 0x00400006 != 2
+                or hit["returned"] & 13 != 1 or interval(hit, 3) != r["local_cycles"][hot]):
+            raise ValueError("RIT1 local Watch failed tag, return or phase guards")
+    if r["local_cycles"][0][0] <= r["local_cycles"][1][1]:
+        raise ValueError("RIT1 local cold vector does not follow the primed vector")
+    pc = reset["error_epc"]
+    trap = packet["reset_watch"]["trap"]
+    if (not setup(reset, packet["profile"] & 1) or pc != packet["error_epc"]
+            or pc & 3 or not packet["poll_pc"][0] <= pc < packet["poll_pc"][1]
+            or not tag(reset["after"][0], 0x180) or not tag(reset["after"][1], 0x41c0)
+            or reset["vector"][0] != trap["first_count"] or reset["cause"] != trap["cause"]
+            or reset["epc"] != trap["epc"] or reset["status"] != trap["status"]):
+        raise ValueError("RIT1 Reset Watch does not match the armed aperture")
+    limits = pcs[:5] + [r["store"] + 4, r["wait_return"]]
+    region = next((k for k, limit in enumerate(limits) if pc < limit), 0)
+    if r["region"] != region:
+        raise ValueError("RIT1 ErrorEPC region differs")
+    if region == 2:
+        slots = (pc - r["sample"]) // 4 - 6
+        if (pc & 3 or slots != r["slots"] or r["reset_cycles"] != interval(reset, slots)
+                or reset["committed"] != packet["retained"]["latest_checkpoint"]
+                or elapsed(reset["issue"][0], reset["committed"]) >= 2 * packet["period"]):
+            raise ValueError("RIT1 clean restart has no intact issue or checkpoint anchor")
+    elif r["slots"] or any(r["reset_cycles"]):
+        raise ValueError("RIT1 classified an ambiguous restart as timed")
 
 
 def check_entry(packet):

@@ -8,6 +8,7 @@
 #include "reset_timing_layout.h"
 #include "reset_retrap_layout.h"
 #include "reset_timing_train.h"
+#include "reset_vector_layout.h"
 #include "scope_mailbox.h"
 #include "scratch_code.h"
 #include "test_policy.h"
@@ -347,6 +348,28 @@ enum {
     RIT_ENTRY_SETTLE = 16, RIT_ENTRY_HOT_LIMIT = 7,
 };
 
+struct rvw_hit {
+    uint32_t vector[3], issue[3], committed, error_epc;
+    uint32_t before[2], after[2], returned, saved_tag[2], trap[3];
+};
+
+struct rvw_record {
+    struct rvw_hit reset, local[2];
+    uint32_t sample, clean_begin, clean_end, update, store, wait_return, local_access;
+    uint32_t region, slots, reset_cycles[2], local_cycles[2][2];
+};
+
+_Static_assert(sizeof(struct rvw_hit) == RVW_HIT_BYTES &&
+               offsetof(struct rvw_hit, issue) == RVW_ISSUE_TAPS &&
+               offsetof(struct rvw_hit, before) == RVW_BEFORE &&
+               offsetof(struct rvw_hit, after) == RVW_AFTER &&
+               offsetof(struct rvw_hit, saved_tag) == RVW_TAG_SAVE &&
+               RVW_TRACE + RVW_HIT_BYTES <= RIT_RETAIN &&
+               2 * RVW_HIT_BYTES <= RIT_BANK_TRAIN_STRIDE &&
+               RVW_WAIT == ACCU_SCRATCH_BASE + ACCU_semantic_rsp_code_OFFSET &&
+               RVW_WAIT_BYTES == ACCU_semantic_rsp_code_BYTES && RVW_WAIT + RVW_WAIT_BYTES <= RVW_HANDLER,
+               "Fixed Reset wait, disjoint handler and retained vector witnesses");
+
 struct rit_packet {
     uint32_t magic, version, profile, reset, stage, failed, flags;
     uint32_t sp, busy, vi, ri, cpu_status, error_epc, watch_lo, watch_hi;
@@ -369,6 +392,7 @@ struct rit_packet {
         struct rit_long_record long_cadence;
         struct rit_tail_grid_record tail_grid;
         struct rit_timer_record timer_train;
+        struct rvw_record vector;
     };
 };
 
@@ -1008,12 +1032,14 @@ static void rit_application_watch(struct rit_packet *p)
     p->stage = RIT_WATCH_RETURN;
 }
 
+#include "reset_vector.inc"
+
 static bool rit_cookie(const struct rit_record *record)
 {
     return record->cookie == RIT_COOKIE && record->version == 1 &&
            record->nonce && record->inverse == ~record->nonce &&
            record->guard == (RIT_TAIL ^ record->nonce) &&
-           (record->profile == RIT_RESET || record->profile == RIT_SDK_PRENMI ||
+           (record->profile == RIT_RESET || record->profile == RIT_SDK_PRENMI || rit_vector_profile(record->profile) ||
             (record->profile >= RIT_RESET_WATCH && record->profile <= RIT_PROGRESS_SI_SHAM) ||
             rit_reply_profile(record->profile) || rit_phase_profile(record->profile) ||
             rit_entry_profile(record->profile) || rit_retrap_profile(record->profile) ||
@@ -1575,6 +1601,10 @@ static void rit_read_reset_watch(struct rit_packet *p)
         p->trap[2] != expected_epc ||
         (p->trap[3] & 0x00400006u) != 2 || p->ipl3_magic != ACCU_IPL3_COUNT_MAGIC)
         p->failed |= RIT_BAD_WATCH;
+    if (rit_vector_profile(p->profile)) {
+        rvw_read_reset(p);
+        return;
+    }
     if (progress && (early.progress_watchlo != progress->watchlo || !(p->flags & 3u) ||
         !(p->flags & 4u) || early.progress_leave == p->trap[0] ||
         early.progress_leave - p->trap[0] >= p->ipl3_first - p->trap[0]))
@@ -1793,7 +1823,9 @@ static void rit_arm(struct rit_packet *p)
         return;
     }
 
-    accu_install_code((void *)RIT_WAIT_CODE, rit_wait, p->poll_end - p->poll_start);
+    const bool vector = rit_vector_profile(p->profile);
+    if (!vector)
+        accu_install_code((void *)RIT_WAIT_CODE, rit_wait, p->poll_end - p->poll_start);
     C0_WRITE_STATUS(p->cpu_status & ~0xff01u);
     struct rit_record armed = {
         .cookie = RIT_COOKIE, .nonce = C0_COUNT() | 1, .version = 1,
@@ -1820,7 +1852,9 @@ static void rit_arm(struct rit_packet *p)
             register_RESET_handler(rit_prenmi_callback);
             C0_WRITE_STATUS((p->cpu_status & ~0xff01u) | C0_INTERRUPT_PRENMI | 1u);
         }
-        if (p->profile >= RIT_RESET_WATCH)
+        if (vector)
+            rvw_wait_reset(p);
+        else if (p->profile >= RIT_RESET_WATCH)
             rit_wait_reset_watch(p);
         else
             ((void (*)(unsigned, unsigned))RIT_WAIT_CODE)(p->budget, sdk);
@@ -1868,6 +1902,10 @@ static void reset_timing(struct accu_result *result)
     p->ri = *rit_ri;
     p->poll_start = RIT_WAIT_CODE;
     p->poll_end = RIT_WAIT_CODE + (rit_wait_end - rit_wait) * sizeof(uint32_t);
+    if (rit_vector_profile(p->profile)) {
+        p->poll_start = RVW_WAIT;
+        p->poll_end = rvw_pc(rvw_wait_end);
+    }
     p->period = RIT_PERIOD;
     p->budget = TICKS_FROM_MS(18000);
     const volatile struct accu_ipl3_count *const count = (void *)ACCU_IPL3_COUNT_ADDRESS;
@@ -1893,7 +1931,9 @@ static void reset_timing(struct accu_result *result)
     else
         accu_exact(result, p->failed, 0);
     size_t bytes = offsetof(struct rit_packet, call);
-    if (rit_call_profile(p->profile))
+    if (rit_vector_profile(p->profile))
+        bytes += sizeof p->vector;
+    else if (rit_call_profile(p->profile))
         bytes += sizeof p->call;
     else if (rit_si_profile(p->profile))
         bytes += sizeof p->si;
@@ -1937,6 +1977,7 @@ static const struct accu_parameter_range reset_ranges[] = {
     {RIT_PHASE_ANCHORED, RIT_PHASE_ANCHORED + RIT_PHASE_VISITS - 1, 1, "PIF anchor, seven read targets by four store targets"},
     {RIT_PHASE_UNANCHORED, RIT_PHASE_UNANCHORED + RIT_PHASE_VISITS - 1, 1, "Unanchored PIF phase controls with the same targets"},
     {RIT_PHASE_TURNAROUND, RIT_PHASE_TURNAROUND + RIT_TURNAROUND_VISITS - 1, 1, "Independent early read and proxy store holdoffs"},
+    {RVW_FIRST, RVW_LAST, 1, "First IPL1 Watch with cold or primed vector and reciprocal local controls"},
     {RIT_ENTRY_FIRST, RIT_ENTRY_DPC, 1, "Live Reset Count and rearmed SP_STATUS, SP DMA busy and DPC reads"},
     {RIT_PAIR_UNINTERRUPTED, RIT_PAIR_TAIL, 1, "PIF write pair through relocation, command dwell and tail control"},
     {RIT_CADENCE_TIGHT, RIT_CADENCE_DELAY, 1, "Pre-exchange PIF LW cadence, annulled control and middle offer phase"},
